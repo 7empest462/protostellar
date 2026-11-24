@@ -1,3 +1,6 @@
+mod collisions;
+pub use collisions::{build_spatial_hash_bins, process_particle_collisions_and_sticking};
+
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use rayon::prelude::*;
@@ -30,7 +33,7 @@ pub struct ParticleIntegrationParams<'a> {
 }
 
 #[inline]
-fn compute_body_accretion_radius(
+pub(crate) fn compute_body_accretion_radius(
     p_m: f64,
     p_dist_au: f32,
     is_major_body: bool,
@@ -184,6 +187,227 @@ pub fn compute_gas_aerodynamic_drift(
     v_drift * gas_scale
 }
 
+#[inline]
+fn compute_cpu_newtonian_accel(
+    p_pos: Vec3,
+    star_v: Vec3,
+    is_massive_central: bool,
+    max_a: f32,
+    params: &ParticleIntegrationParams,
+) -> Vec3 {
+    let mut acc = Vec3::ZERO;
+    let softening_sq = 0.008f32 * 0.008f32;
+    if params.star_m > 0.0 {
+        let to_star = star_v - p_pos;
+        let d2 = (to_star.length_squared() + softening_sq).max(1.0e-8);
+        let m_eff = params.star_m * (1.0 - 0.0005);
+        acc += to_star * (params.g_const * m_eff / (d2 * d2.sqrt()));
+    }
+    for &(_ent, mb_pos, mb_mass_f64, _btype) in params.massive_bodies {
+        let m_body = mb_mass_f64 as f32;
+        if !m_body.is_finite() || m_body <= 0.0 {
+            continue;
+        }
+        let to_body = mb_pos.as_vec3() - p_pos;
+        let dist_sq = to_body.length_squared() + softening_sq;
+        let min_eff_sq = if is_massive_central {
+            0.04
+        } else if m_body >= 0.08 {
+            0.0004
+        } else {
+            0.000_001
+        };
+        let eff_d2 = dist_sq.max(min_eff_sq);
+        acc += to_body * (params.g_const * m_body / (eff_d2 * eff_d2.sqrt()));
+    }
+    if params.tractor_pos_mass[3] > 0.0 {
+        let trac_pos = Vec3::new(
+            params.tractor_pos_mass[0],
+            params.tractor_pos_mass[1],
+            params.tractor_pos_mass[2],
+        );
+        let to_trac = trac_pos - p_pos;
+        let d2 = to_trac.length_squared() + 0.005 * 0.005;
+        acc += to_trac * (params.g_const * params.tractor_pos_mass[3] / (d2 * d2.sqrt()));
+    }
+    let a_mag = acc.length();
+    if a_mag > max_a {
+        acc *= max_a / a_mag;
+    }
+    acc
+}
+
+struct CompanionDynamics {
+    max_mb_mass: f32,
+    is_dominated: bool,
+    dom_mass: f32,
+    dom_d: f32,
+}
+
+fn analyze_companion_dynamics(
+    pos_v: Vec3,
+    star_v: Vec3,
+    r_3d: f32,
+    safe_star_m: f32,
+    params: &ParticleIntegrationParams,
+) -> CompanionDynamics {
+    let mut dynamics = CompanionDynamics {
+        max_mb_mass: 0.0,
+        is_dominated: false,
+        dom_mass: 0.0,
+        dom_d: 1.0,
+    };
+    let mut best_comp_score = 0.0;
+
+    for &(_ent, mb_pos, mb_mass_f64, _btype) in params.massive_bodies {
+        let m_body = mb_mass_f64 as f32;
+        if !m_body.is_finite() || m_body <= 0.0 {
+            continue;
+        }
+        dynamics.max_mb_mass = dynamics.max_mb_mass.max(m_body);
+        if m_body >= 0.08 {
+            let mb_v = mb_pos.as_vec3();
+            let d_comp = (mb_v - pos_v).length().max(0.001);
+            let comp_r_star = (mb_v - star_v).length().max(0.001);
+            let comp_hill = comp_r_star * (m_body / (3.0 * safe_star_m)).cbrt();
+            let grav_dom = (m_body / (d_comp * d_comp)) >= (safe_star_m / (r_3d * r_3d)) * 0.25;
+            let in_capture_zone = d_comp < (comp_hill * 1.5).max(4.0).min(comp_r_star * 0.75);
+            dynamics.is_dominated |= grav_dom || in_capture_zone;
+            let score = m_body / (d_comp * d_comp);
+            if score > best_comp_score {
+                best_comp_score = score;
+                dynamics.dom_mass = m_body;
+                dynamics.dom_d = d_comp;
+            }
+        }
+    }
+    dynamics
+}
+
+fn step_particle_cpu_newtonian(
+    mut pos_v: Vec3,
+    mut vel_v_cur: Vec3,
+    star_v: Vec3,
+    m: f32,
+    dt: f32,
+    r_3d: f32,
+    outer_radius: f32,
+    max_mb_mass: f32,
+    is_massive_central: bool,
+    max_a: f32,
+    max_speed: f32,
+    dom_mass: f32,
+    dom_d: f32,
+    temp_slot: &mut f32,
+    col_slot: &mut [f32; 4],
+    mass_slot: &mut f32,
+    pos_slot: &mut [f32; 3],
+    vel_slot: &mut [f32; 3],
+    params: &ParticleIntegrationParams,
+    chunk_accretions: &mut Vec<(Entity, f64)>,
+) {
+    let mut min_period: f32 = 1.0e9;
+    if dom_mass > 0.0 {
+        min_period = min_period.min(
+            2.0 * PI as f32
+                * ((dom_d * dom_d * dom_d) / (params.g_const * dom_mass).max(1.0e-9)).sqrt(),
+        );
+    }
+    if params.star_m > 0.0 {
+        min_period = min_period.min(
+            2.0 * PI as f32
+                * ((r_3d * r_3d * r_3d) / (params.g_const * params.star_m).max(1.0e-9)).sqrt(),
+        );
+    }
+    let inner_steps = ((dt / (min_period * 0.05).max(1.0e-4)).ceil() as u32).clamp(1, 32);
+    let h = dt / (inner_steps as f32);
+    let half_h = 0.5 * h;
+    let mut acc = compute_cpu_newtonian_accel(pos_v, star_v, is_massive_central, max_a, params);
+
+    for _ in 0..inner_steps {
+        vel_v_cur += acc * half_h;
+        let v_half_mag = vel_v_cur.length();
+        if v_half_mag > max_speed {
+            vel_v_cur *= max_speed / v_half_mag;
+        }
+        pos_v += vel_v_cur * h;
+
+        acc = compute_cpu_newtonian_accel(pos_v, star_v, is_massive_central, max_a, params);
+        vel_v_cur += acc * half_h;
+        let v_end_mag = vel_v_cur.length();
+        if v_end_mag > max_speed {
+            vel_v_cur *= max_speed / v_end_mag;
+        }
+
+        for &(p_ent, p_pos, p_m, p_type) in params.massive_bodies {
+            if !p_m.is_finite() || p_m <= 0.0 {
+                continue;
+            }
+            let is_major_body = p_m >= 0.01 * EARTH_MASS_SOLAR
+                && !matches!(p_type, BodyType::Asteroid | BodyType::Comet);
+            let dist = (p_pos.as_vec3() - pos_v).length().max(0.001);
+            let p_dist_au = (p_pos.as_vec3() - star_v).length().max(0.001);
+            let acc_r = compute_body_accretion_radius(
+                p_m,
+                p_dist_au,
+                is_major_body,
+                params.star_m.max(max_mb_mass),
+                params.speed_mult,
+            );
+            if dist < acc_r {
+                chunk_accretions.push((p_ent, f64::from(m)));
+                *mass_slot = 0.0;
+                *pos_slot = [0.0, -5000.0, 0.0];
+                *vel_slot = [0.0, 0.0, 0.0];
+                return;
+            }
+        }
+    }
+
+    let rel_after = pos_v - star_v;
+    let p_r = (rel_after.x * rel_after.x + rel_after.z * rel_after.z).sqrt();
+    let p_r_3d = rel_after.length();
+    let deep_space_limit = (outer_radius * 12.0).max(600.0);
+    if (params.quasar_blown_out && p_r_3d < 25.0)
+        || p_r > deep_space_limit
+        || p_r_3d > deep_space_limit
+    {
+        *mass_slot = 0.0;
+        *pos_slot = [0.0, -5000.0, 0.0];
+        *vel_slot = [0.0, 0.0, 0.0];
+        if let Some(alpha) = col_slot.get_mut(3) {
+            *alpha = 0.0;
+        }
+        return;
+    }
+    let inner_floor = params.disk_params.inner_radius_au as f32 * 0.85;
+    if p_r_3d < inner_floor {
+        let clamped_r = params.disk_params.inner_radius_au as f32 * 0.95;
+        let unit_dir = if p_r > 1e-5 {
+            [rel_after.x / p_r, rel_after.z / p_r]
+        } else {
+            [1.0, 0.0]
+        };
+        pos_v.x = star_v.x + unit_dir[0] * clamped_r;
+        pos_v.z = star_v.z + unit_dir[1] * clamped_r;
+        let v_rad = vel_v_cur.x * unit_dir[0] + vel_v_cur.z * unit_dir[1];
+        if v_rad < 0.0 {
+            vel_v_cur.x -= unit_dir[0] * v_rad * 0.85;
+            vel_v_cur.z -= unit_dir[1] * v_rad * 0.85;
+        }
+    }
+
+    let r_temp = (pos_v - star_v).length().max(0.01);
+    let temp = (params.disk_params.reference_temp_1au as f32) * r_temp.powf(-0.5);
+    *temp_slot = temp;
+    let (br, bg, bb) = blackbody_to_srgb(f64::from(temp));
+    col_slot[0] = (br * 0.4 + col_slot[0] * 0.6).clamp(0.25, 1.0);
+    col_slot[1] = (bg * 0.4 + col_slot[1] * 0.6).clamp(0.2, 1.0);
+    col_slot[2] = (bb * 0.4 + col_slot[2] * 0.6).clamp(0.2, 1.0);
+    *pos_slot = pos_v.to_array();
+    *vel_slot = vel_v_cur.to_array();
+}
+
 fn step_particle_cpu_mode(
     mut pos: [f32; 3],
     mut vel: [f32; 3],
@@ -196,122 +420,92 @@ fn step_particle_cpu_mode(
     params: &ParticleIntegrationParams,
     chunk_accretions: &mut Vec<(Entity, f64)>,
 ) {
-    let dx = pos[0] - params.star_pos_f32[0];
-    let dz = pos[2] - params.star_pos_f32[2];
+    let dt = params.visual_flow_dt.max(0.0);
+    if dt <= 0.0 || !dt.is_finite() {
+        return;
+    }
+
+    let star_v = Vec3::from_array(params.star_pos_f32);
+    let pos_v = Vec3::from_array(pos);
+    let vel_v = Vec3::from_array(vel);
+    let rel_star = pos_v - star_v;
+    let dx = rel_star.x;
+    let dz = rel_star.z;
     let min_r = (params.disk_params.inner_radius_au as f32 * 0.5).max(0.001);
-    let mut r = (dx * dx + dz * dz).sqrt().max(min_r);
-    let mut phi = dz.atan2(dx);
-    let m_eff = params.star_m * (1.0 - 0.0005);
+    let r = (dx * dx + dz * dz).sqrt().max(min_r);
+    let r_3d = rel_star.length().max(min_r);
+    let safe_star_m = params.star_m.max(1.0e-9);
+    let is_massive_central = params.star_m > 10.0;
+    let prev_phi = dz.atan2(dx);
+    let phi = prev_phi;
+    let m_eff = params.star_m.max(0.0) * (1.0 - 0.0005);
     let omega = (params.g_const * m_eff / (r * r * r)).sqrt();
     let v_k = omega * r;
-    phi = (phi + omega * params.visual_flow_dt) % (2.0 * PI as f32);
-    if phi < 0.0 {
-        phi += 2.0 * PI as f32;
-    }
-    if params.enable_gas_drag && params.gas_scale > 0.001 {
-        let v_drift = compute_gas_aerodynamic_drift(
-            r,
-            v_k,
-            m,
-            params.base_mass,
-            params.disk_params.snow_line_au as f32,
-            params.gas_scale,
-        );
-        let max_inward = if r < 1.8 { -r * 0.002 } else { -r * 0.008 };
-        let migration = (v_drift * params.visual_flow_dt).clamp(max_inward, r * 0.004);
-        r = (r + migration).max(params.disk_params.inner_radius_au as f32 * 0.8);
-    }
-    if params.quasar_blown_out && r < 25.0 {
-        *mass_slot = 0.0;
-        *pos_slot = [0.0, -5000.0, 0.0];
-        if let Some(alpha) = col_slot.get_mut(3) {
-            *alpha = 0.0;
-        }
-        return;
-    } else if params.shockwave_r > 0.0 {
-        if r < params.shockwave_r {
-            let push_rate = 1.80 * params.visual_flow_dt;
-            r = (r + push_rate).min(params.disk_params.outer_radius_au as f32);
-        } else if (r - params.shockwave_r).abs() < 3.0 {
-            let shock_boost = (3.0 - (r - params.shockwave_r).abs()) / 3.0;
-            r += shock_boost * 2.2 * params.visual_flow_dt;
-        }
-    }
-
-    for &(p_ent, p_pos, p_m, p_type) in params.massive_bodies {
-        let is_major_body = p_m >= 0.01 * EARTH_MASS_SOLAR
-            && !matches!(p_type, BodyType::Asteroid | BodyType::Comet);
-
-        let pdx = pos[0] - p_pos.x as f32;
-        let pdz = pos[2] - p_pos.z as f32;
-        let p_dist = (pdx * pdx + pdz * pdz).sqrt().max(0.001);
-        let p_dist_au = p_pos.length() as f32;
-        let acc_r = compute_body_accretion_radius(
-            p_m,
-            p_dist_au,
-            is_major_body,
-            params.star_m,
-            params.speed_mult,
-        );
-
-        if p_dist < acc_r {
-            chunk_accretions.push((p_ent, f64::from(m)));
-            *mass_slot = 0.0;
-            *pos_slot = [0.0, -5000.0, 0.0];
-            return;
-        }
-
-        if is_major_body {
-            let hill_r =
-                p_pos.length() as f32 * ((p_m / (3.0 * f64::from(params.star_m))).cbrt() as f32);
-            if p_dist < hill_r * 2.5 {
-                let kick = (params.g_const * p_m as f32 / (p_dist * p_dist + 0.01))
-                    * params.visual_flow_dt.min(0.02);
-                r += (pdx * kick * 0.04).clamp(-0.08, 0.08);
-            }
-        }
-    }
-
-    if params.tractor_pos_mass[3] > 0.0 {
-        let tdx = params.tractor_pos_mass[0] - pos[0];
-        let tdz = params.tractor_pos_mass[2] - pos[2];
-        let t_dist = (tdx * tdx + tdz * tdz).sqrt().max(0.1);
-        let pull = (params.g_const * params.tractor_pos_mass[3] / (t_dist * t_dist + 0.1))
-            * params.visual_flow_dt.min(0.05);
-        r += (tdx * pull * 0.05).clamp(-0.2, 0.2);
-    }
-    if params.lhb_active && params.lhb_resonance && ((2.0..=3.8).contains(&r) || r >= 12.0) {
-        r -= (params.visual_flow_dt * 0.05).clamp(0.0, 0.02);
-    }
-    if params.star_is_ignited && r < 2.15 {
-        r += (params.visual_flow_dt * 0.08).clamp(0.0, 0.035);
-    }
-    r = r.clamp(
-        params.disk_params.inner_radius_au as f32 * 0.80,
-        params.disk_params.outer_radius_au as f32 * 1.05,
-    );
-    pos[0] = params.star_pos_f32[0] + r * phi.cos();
-    let h_disk = (0.030f32 * r * (r / 1.0f32).powf(0.25f32)).max(0.0002f32);
-    let mass_ratio = if params.base_mass > 0.0 {
-        (m / params.base_mass).cbrt().clamp(0.5, 8.0)
+    let v_circ_prev = Vec3::new(-v_k * prev_phi.sin(), 0.0, v_k * prev_phi.cos());
+    let cur_vel = if vel_v.length_squared() > 1.0e-10 {
+        vel_v
     } else {
-        1.0
+        v_circ_prev
     };
-    let stokes = (0.045 * mass_ratio).clamp(0.005, 0.40);
-    let settle = (-stokes * omega * params.visual_flow_dt).exp();
-    pos[1] = (pos[1] * settle).clamp(-h_disk * 2.5, h_disk * 2.5);
-    pos[2] = params.star_pos_f32[2] + r * phi.sin();
-    vel[0] = -v_k * phi.sin();
-    vel[1] = 0.0;
-    vel[2] = v_k * phi.cos();
-    let temp = (params.disk_params.reference_temp_1au as f32) * (r / 1.0).powf(-0.5);
-    *temp_slot = temp;
-    let (br, bg, bb) = blackbody_to_srgb(f64::from(temp));
-    col_slot[0] = (br * 0.4 + col_slot[0] * 0.6).clamp(0.25, 1.0);
-    col_slot[1] = (bg * 0.4 + col_slot[1] * 0.6).clamp(0.2, 1.0);
-    col_slot[2] = (bb * 0.4 + col_slot[2] * 0.6).clamp(0.2, 1.0);
-    *pos_slot = pos;
-    *vel_slot = vel;
+
+    let companions = analyze_companion_dynamics(pos_v, star_v, r_3d, safe_star_m, params);
+
+    let is_massive_system = params.star_m.max(companions.max_mb_mass) > 10.0;
+    let max_a: f32 = if is_massive_system { 45_000.0 } else { 2_500.0 };
+    let max_speed: f32 = if is_massive_system { 8_000.0 } else { 300.0 };
+    let outer_radius = params.disk_params.outer_radius_au as f32;
+    let specific_energy =
+        0.5 * cur_vel.length_squared() - params.g_const * params.star_m.max(0.0) / r_3d;
+    let is_unbound = specific_energy >= 0.0;
+    let use_newtonian = companions.is_dominated || (r > outer_radius * 1.10) || is_unbound;
+
+    if use_newtonian {
+        step_particle_cpu_newtonian(
+            pos_v,
+            cur_vel,
+            star_v,
+            m,
+            dt,
+            r_3d,
+            outer_radius,
+            companions.max_mb_mass,
+            is_massive_central,
+            max_a,
+            max_speed,
+            companions.dom_mass,
+            companions.dom_d,
+            temp_slot,
+            col_slot,
+            mass_slot,
+            pos_slot,
+            vel_slot,
+            params,
+            chunk_accretions,
+        );
+        return;
+    }
+
+    super::step_particle_cpu_keplerian(
+        &mut pos,
+        &mut vel,
+        m,
+        temp_slot,
+        col_slot,
+        mass_slot,
+        pos_slot,
+        vel_slot,
+        params,
+        chunk_accretions,
+        super::CpuKeplerianContext {
+            dt,
+            r,
+            phi,
+            omega,
+            v_k,
+            safe_star_m,
+            outer_radius,
+        },
+    );
 }
 
 pub fn integrate_particles_and_collect_accretions(
@@ -577,6 +771,37 @@ fn update_growing_body_name(body: &mut CelestialBody, mass: f64, r_au: f64) {
     };
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Applies accumulated particle accretion mass to a single celestial body"
+)]
+pub(crate) fn apply_single_body_accretion(
+    mass: &mut Mass,
+    radius: &mut Radius,
+    comp: &mut Composition,
+    body: &mut CelestialBody,
+    opt_vol: Option<&mut VolatileInventory>,
+    gain: f64,
+    r_au: f64,
+    star_mass: f64,
+    gas_scale: f32,
+    disk_params: &DiskParameters,
+) {
+    update_growing_body_physics(
+        mass,
+        radius,
+        comp,
+        body,
+        opt_vol,
+        gain,
+        r_au,
+        star_mass,
+        gas_scale,
+        disk_params,
+    );
+    update_growing_body_name(body, mass.0, r_au);
+}
+
 pub fn apply_particle_accretion_to_bodies(
     massive_query: &mut Query<
         (
@@ -629,244 +854,5 @@ pub fn apply_particle_accretion_to_bodies(
             );
             update_growing_body_name(&mut body, mass.0, r_au);
         }
-    }
-}
-
-pub fn build_spatial_hash_bins(data: &mut ParticleSwarmData, disk_params: &DiskParameters) {
-    let n = data.count;
-    let r_min = disk_params.inner_radius_au as f32;
-    let r_max = disk_params.outer_radius_au as f32;
-    let r_span = (r_max - r_min).max(1.0);
-    data.bin_heads.fill(-1);
-
-    for i in 0..n {
-        let Some(&m) = data.masses.get(i) else {
-            continue;
-        };
-        if m <= 0.0 {
-            continue;
-        }
-        let Some(&pos) = data.positions.get(i) else {
-            continue;
-        };
-        let r = (pos[0] * pos[0] + pos[2] * pos[2]).sqrt();
-        let phi = pos[2].atan2(pos[0]).rem_euclid(2.0 * PI as f32);
-        let r_norm = ((r - r_min) / r_span).clamp(0.0, 0.999);
-        let phi_norm = (phi / (2.0 * PI as f32)).clamp(0.0, 0.999);
-        let bin_idx = ((r_norm * 64.0) as usize) * 64 + ((phi_norm * 64.0) as usize);
-        if let Some(&head) = data.bin_heads.get(bin_idx)
-            && let Some(next) = data.bin_next.get_mut(i)
-        {
-            *next = head;
-        }
-        #[allow(clippy::cast_possible_wrap, reason = "index wrapping is safe here")]
-        let i_i32 = i as i32;
-        if let Some(head) = data.bin_heads.get_mut(bin_idx) {
-            *head = i_i32;
-        }
-    }
-}
-
-pub fn process_particle_collisions_and_sticking(
-    data: &mut ParticleSwarmData,
-    disk_params: &DiskParameters,
-    speed_mult: f32,
-) {
-    let b_mass = data.base_mass;
-    for r_b in 0..64usize {
-        for p_b in 0..64usize {
-            let bin_idx = r_b * 64 + p_b;
-            let mut curr = data.bin_heads.get(bin_idx).copied().unwrap_or(-1);
-
-            while curr >= 0 {
-                let idx_a = curr as usize;
-                let mut neighbor = data.bin_next.get(idx_a).copied().unwrap_or(-1);
-                let mut depth = 0;
-
-                while neighbor >= 0 && depth < 8 {
-                    let idx_b = neighbor as usize;
-
-                    let (m_a_opt, m_b_opt) = (
-                        data.masses.get(idx_a).copied(),
-                        data.masses.get(idx_b).copied(),
-                    );
-                    if let (Some(m_a), Some(m_b)) = (m_a_opt, m_b_opt)
-                        && m_a > 0.0
-                        && m_b > 0.0
-                    {
-                        let (pos_a_opt, pos_b_opt) = (
-                            data.positions.get(idx_a).copied(),
-                            data.positions.get(idx_b).copied(),
-                        );
-                        if let (Some(pos_a), Some(pos_b)) = (pos_a_opt, pos_b_opt) {
-                            let dx = pos_a[0] - pos_b[0];
-                            let dy = pos_a[1] - pos_b[1];
-                            let dz = pos_a[2] - pos_b[2];
-                            let dist_sq = dx * dx + dy * dy + dz * dz;
-
-                            let r_body = (pos_a[0] * pos_a[0] + pos_a[2] * pos_a[2]).sqrt();
-                            let is_beyond_snowline = r_body > disk_params.snow_line_au as f32;
-
-                            let comp_a_val = data.compositions.get(idx_a).copied();
-                            let dist_to_snow = (r_body - disk_params.snow_line_au as f32).abs();
-                            let snow_trap_boost = if dist_to_snow < 0.45 {
-                                2.2 * (1.0 - dist_to_snow / 0.45)
-                            } else {
-                                0.0
-                            };
-                            let inner_electrostatic_boost = if r_body < 2.0 {
-                                // Warm dense inner disk: electrostatic dipole sticking and high silicate/iron surface energy
-                                2.4 * (1.0 - (r_body / 2.0).clamp(0.0, 1.0)) + 1.2
-                            } else {
-                                0.0
-                            };
-                            let sticky_boost = if is_beyond_snowline {
-                                2.5 * (1.0 + comp_a_val.map_or(0.0, |c| c.ice_frac as f32) * 1.5)
-                                    + snow_trap_boost
-                            } else {
-                                1.0 + snow_trap_boost + inner_electrostatic_boost
-                            };
-                            let r_body_safe = if r_body.is_finite() && r_body > 0.0 {
-                                r_body
-                            } else {
-                                1.0
-                            };
-                            let zone_boost = if r_body_safe < 2.0 {
-                                (2.0 / r_body_safe).powf(0.35).clamp(1.2, 2.5)
-                            } else {
-                                (r_body_safe / 1.0).powf(0.55).clamp(1.0, 4.5)
-                            };
-                            let m_a_safe = if m_a.is_finite() && m_a > 0.0 {
-                                m_a
-                            } else {
-                                b_mass
-                            };
-                            let mass_factor = (m_a_safe / b_mass).cbrt().clamp(1.0, 6.0);
-                            let speed_mult_safe = if speed_mult.is_finite() && speed_mult > 0.0 {
-                                speed_mult
-                            } else {
-                                1.0
-                            };
-                            let warp_stick_boost =
-                                (1.0 + speed_mult_safe.log10().max(0.0) * 0.22).min(1.8);
-                            let raw_acc =
-                                0.012 * sticky_boost * zone_boost * mass_factor * warp_stick_boost;
-                            let r_acc = if raw_acc.is_finite() {
-                                raw_acc.clamp(0.005, 0.080)
-                            } else {
-                                0.012
-                            };
-
-                            if dist_sq < r_acc * r_acc {
-                                try_merge_particles(
-                                    data,
-                                    idx_a,
-                                    idx_b,
-                                    m_a,
-                                    m_b,
-                                    b_mass,
-                                    is_beyond_snowline,
-                                );
-                            }
-                        }
-                    }
-                    neighbor = data.bin_next.get(neighbor as usize).copied().unwrap_or(-1);
-                    depth += 1;
-                }
-                curr = data.bin_next.get(curr as usize).copied().unwrap_or(-1);
-            }
-        }
-    }
-}
-
-fn try_merge_particles(
-    data: &mut ParticleSwarmData,
-    idx_a: usize,
-    idx_b: usize,
-    m_a: f32,
-    m_b: f32,
-    b_mass: f32,
-    is_beyond_snowline: bool,
-) {
-    if b_mass > 0.0 && m_a >= 32.0 * b_mass {
-        return;
-    }
-    let (vel_a_opt, vel_b_opt) = (
-        data.velocities.get(idx_a).copied(),
-        data.velocities.get(idx_b).copied(),
-    );
-    let (Some(vel_a), Some(vel_b)) = (vel_a_opt, vel_b_opt) else {
-        return;
-    };
-
-    let dvx = vel_a[0] - vel_b[0];
-    let dvy = vel_a[1] - vel_b[1];
-    let dvz = vel_a[2] - vel_b[2];
-    let v_rel_sq = dvx * dvx + dvy * dvy + dvz * dvz;
-
-    let v_crit = if is_beyond_snowline { 0.85 } else { 0.50 };
-    if v_rel_sq >= v_crit * v_crit {
-        return;
-    }
-
-    let stick_prob = if is_beyond_snowline { 0.90 } else { 0.75 };
-    if fastrand::f32() >= stick_prob {
-        return;
-    }
-
-    let merged_vel = [
-        (vel_a[0] * m_a + vel_b[0] * m_b) / (m_a + m_b),
-        (vel_a[1] * m_a + vel_b[1] * m_b) / (m_a + m_b),
-        (vel_a[2] * m_a + vel_b[2] * m_b) / (m_a + m_b),
-    ];
-
-    let comp_a_val = data.compositions.get(idx_a).copied();
-    let comp_b_val = data.compositions.get(idx_b).copied();
-    let (Some(comp_a), Some(comp_b)) = (comp_a_val, comp_b_val) else {
-        return;
-    };
-
-    let mut merged_comp = comp_a.mass_weighted_merge(f64::from(m_a), &comp_b, f64::from(m_b));
-    if is_beyond_snowline && (m_a + m_b) > (2.0 * b_mass) {
-        merged_comp.gas_frac = (merged_comp.gas_frac + 0.06).min(0.92);
-        merged_comp.ice_frac = (merged_comp.ice_frac * 0.95).max(0.05);
-    }
-
-    let temp_a = data.temperatures.get(idx_a).copied().unwrap_or(300.0);
-    let temp_b = data.temperatures.get(idx_b).copied().unwrap_or(300.0);
-    let merged_temp = temp_a.max(temp_b) + 75.0;
-
-    if let Some(m_slot) = data.masses.get_mut(idx_a) {
-        *m_slot += m_b;
-    }
-    if let Some(v_slot) = data.velocities.get_mut(idx_a) {
-        *v_slot = merged_vel;
-    }
-    if let Some(c_slot) = data.compositions.get_mut(idx_a) {
-        *c_slot = merged_comp;
-    }
-    if let Some(t_slot) = data.temperatures.get_mut(idx_a) {
-        *t_slot = merged_temp;
-    }
-
-    let (br, bg, bb) = blackbody_to_srgb(f64::from(merged_temp));
-    let (cr, cg, cb) = merged_comp.visual_color_tint();
-    if let Some(col_slot) = data.colors.get_mut(idx_a) {
-        *col_slot = [
-            (br * 0.4 + cr * 0.85).clamp(0.4, 1.4),
-            (bg * 0.4 + cg * 0.85).clamp(0.35, 1.4),
-            (bb * 0.4 + cb * 0.85).clamp(0.3, 1.4),
-            1.0,
-        ];
-    }
-
-    if let Some(m_slot) = data.masses.get_mut(idx_b) {
-        *m_slot = 0.0;
-    }
-    if let Some(p_slot) = data.positions.get_mut(idx_b) {
-        *p_slot = [0.0, -5000.0, 0.0];
-    }
-    if let Some(v_slot) = data.velocities.get_mut(idx_b) {
-        *v_slot = [0.0, 0.0, 0.0];
     }
 }

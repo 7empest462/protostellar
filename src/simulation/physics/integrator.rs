@@ -288,36 +288,32 @@ pub fn advance_symplectic_leapfrog_drift_with_companion(
                         // Loop 2 drifts every detached (satellite.is_none()) body once this substep.
                         body.satellite = None;
                     } else {
-                        let omega_moon = if sat.orbital_period_years > 1e-8 {
-                            2.0 * std::f64::consts::PI / sat.orbital_period_years
-                        } else {
-                            (G_ASTRO * (parent_mass + body.mass.max(0.0))
-                                / (r_orbit * r_orbit * r_orbit))
-                                .sqrt()
-                        };
-                        let d_theta = omega_moon * sub_dt;
-                        let v_orb_mag = omega_moon * r_orbit;
-                        sat.true_anomaly =
-                            (sat.true_anomaly + d_theta).rem_euclid(2.0 * std::f64::consts::PI);
-
-                        // Advance in pre-drift parent-relative frame using conserved h_hat = (r x v).normalize()
-                        // so 3D orbital inclination never decays at ascending/descending nodes.
-                        let rel_pos = body.pos - pre_p_pos;
-                        let rel_vel = body.vel - pre_p_vel;
-                        let h_vec = rel_pos.cross(rel_vel);
-                        if rel_pos.length_squared() > 1e-12 && h_vec.length_squared() > 1e-18 {
-                            let h_hat = h_vec.normalize();
-                            let r_hat = rel_pos.normalize();
-                            let t_hat = h_hat.cross(r_hat).normalize_or_zero();
-                            let (s, c) = d_theta.sin_cos();
-                            let r_new_hat = (r_hat * c + t_hat * s).normalize();
-                            let t_new_hat = h_hat.cross(r_new_hat).normalize_or_zero();
-                            body.pos = r_new_hat * r_orbit;
-                            body.vel = t_new_hat * v_orb_mag;
-                        } else {
-                            let (sin_a, cos_a) = sat.true_anomaly.sin_cos();
-                            body.pos = DVec3::new(r_orbit * cos_a, 0.0, r_orbit * sin_a);
-                            body.vel = DVec3::new(-v_orb_mag * sin_a, 0.0, v_orb_mag * cos_a);
+                        let mut rel_pos = body.pos - pre_p_pos;
+                        let mut rel_vel = body.vel - pre_p_vel;
+                        kepler_drift_body(
+                            &mut rel_pos,
+                            &mut rel_vel,
+                            DVec3::ZERO,
+                            parent_mass,
+                            body.mass,
+                            sub_dt,
+                        );
+                        body.pos = rel_pos;
+                        body.vel = rel_vel;
+                        if let Some(elements) =
+                            crate::utils::math::state_vectors_to_orbital_elements(
+                                rel_pos,
+                                rel_vel,
+                                parent_mass,
+                                body.mass,
+                            )
+                        {
+                            sat.semi_major_axis_au = elements.semi_major_axis;
+                            sat.true_anomaly = elements.true_anomaly;
+                            let mu = G_ASTRO * (parent_mass + body.mass.max(0.0));
+                            sat.orbital_period_years = 2.0
+                                * std::f64::consts::PI
+                                * (elements.semi_major_axis.powi(3) / mu).sqrt();
                         }
                     }
                 } else {
@@ -330,7 +326,7 @@ pub fn advance_symplectic_leapfrog_drift_with_companion(
 
     for body in body_data.iter_mut() {
         if body.satellite.is_none() {
-            if body.is_central_star && !is_galaxy_collision {
+            if body.is_central_star && !is_galaxy_collision && !is_gmc_cluster {
                 body.pos = DVec3::ZERO;
                 body.vel = DVec3::ZERO;
                 body.acc = DVec3::ZERO;
@@ -411,13 +407,22 @@ pub fn sync_satellite_velocities_to_parents(
             b.vel += delta_v;
         }
     }
+
+    for b in body_data.iter() {
+        if b.satellite.is_none()
+            && let Ok(idx) = snapshot_buffer.binary_search_by_key(&b.entity, |&(e, ..)| e)
+            && let Some(slot) = snapshot_buffer.get_mut(idx)
+        {
+            slot.2 = b.vel;
+        }
+    }
 }
 
 pub fn apply_pert_kick(
     body: &mut PhysicsBodyEntry,
     half_dt: f64,
-    star_pos: DVec3,
-    star_mass: f64,
+    _star_pos: DVec3,
+    _star_mass: f64,
     is_bound: bool,
 ) {
     if body.satellite.is_some() {
@@ -428,36 +433,7 @@ pub fn apply_pert_kick(
         return;
     }
 
-    let r_rel = body.pos - star_pos;
-    let r = r_rel.length().max(0.0005);
-    let eff_body_mass = body.mass.max(0.0);
-    let mu = G_ASTRO * (star_mass + eff_body_mass);
-    let v_k = (mu / r).sqrt();
-    let t_orbit = 2.0 * std::f64::consts::PI * r / v_k.max(1e-6);
-    let eff_dt = half_dt.min(t_orbit * 0.05);
-    let kick = body.acc * eff_dt;
-    let kick_mag = kick.length();
-
-    let is_major_planet = matches!(
-        body.body_type,
-        BodyType::GasGiant
-            | BodyType::IceGiant
-            | BodyType::TerrestrialPlanet
-            | BodyType::SuperEarth
-            | BodyType::Protoplanet
-    );
-
-    let orbit_step_frac = (eff_dt / t_orbit.max(1e-9)).clamp(0.002, 0.05);
-    let max_kick = if is_major_planet {
-        0.08 * orbit_step_frac * v_k
-    } else {
-        0.06 * orbit_step_frac * v_k
-    };
-    if kick_mag > max_kick && max_kick > 0.0 {
-        body.vel += kick * (max_kick / kick_mag);
-    } else {
-        body.vel += kick;
-    }
+    body.vel += body.acc * half_dt;
 }
 
 pub fn apply_velocity_kick_and_limits(
@@ -498,7 +474,7 @@ pub fn apply_velocity_kick_and_limits_with_companion(
     let has_massive_gmc_anchor =
         is_gmc_cluster && (star_mass > 50.0 || body_data.iter().any(|b| b.mass > 50.0));
     for body in body_data.iter_mut() {
-        if body.is_central_star && !is_galaxy_collision {
+        if body.is_central_star && !is_galaxy_collision && !is_gmc_cluster {
             body.pos = DVec3::ZERO;
             body.vel = DVec3::ZERO;
             body.acc = DVec3::ZERO;

@@ -1,0 +1,248 @@
+use super::*;
+
+pub(super) struct PhysicsSystemContext {
+    pub(super) star_index: Option<usize>,
+    pub(super) star_mass: f64,
+    pub(super) star_pos: DVec3,
+    pub(super) inner_companion_radius: Option<f64>,
+    pub(super) is_little_red_dot: bool,
+    pub(super) is_compact_system: bool,
+    pub(super) is_gmc_cluster: bool,
+    pub(super) gmc_central_index: Option<usize>,
+    pub(super) is_galaxy_collision: bool,
+    pub(super) n_substeps: usize,
+    pub(super) sub_dt: f64,
+}
+
+fn compute_inner_stellar_companion_radius(
+    body_data: &[PhysicsBodyEntry],
+    star_pos: DVec3,
+    star_mass: f64,
+) -> Option<f64> {
+    if star_mass <= 1e-6 {
+        return None;
+    }
+    body_data
+        .iter()
+        .filter(|b| {
+            !b.is_central_star && b.body_type.is_star_or_remnant() && b.mass >= 0.05 * star_mass
+        })
+        .map(|b| (b.pos - star_pos).length())
+        .min_by(f64::total_cmp)
+}
+
+struct PhysicsSystemRegime {
+    star_index: Option<usize>,
+    star_mass: f64,
+    star_pos: DVec3,
+    is_little_red_dot: bool,
+    is_compact_system: bool,
+    is_gmc_cluster: bool,
+    gmc_central_index: Option<usize>,
+    is_galaxy_collision: bool,
+    is_smbh: bool,
+    has_black_hole: bool,
+}
+
+fn classify_physics_system(
+    body_data: &[PhysicsBodyEntry],
+    scenario_state: Option<&ActiveScenarioState>,
+    disk_params: &DiskParameters,
+) -> PhysicsSystemRegime {
+    let is_gmc_cluster =
+        scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::MolecularCloudCluster);
+    let gmc_central_index = is_gmc_cluster
+        .then(|| body_data.iter().position(|b| b.is_central_star))
+        .flatten();
+    let is_galaxy_collision = scenario_state
+        .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision)
+        || disk_params.outer_radius_au >= 10_000.0;
+    let star_index = if is_galaxy_collision || is_gmc_cluster {
+        None
+    } else {
+        body_data.iter().position(|b| b.is_central_star)
+    };
+    let (star_mass, star_pos, is_central_quasi) =
+        central_star_properties(body_data, star_index, is_gmc_cluster || is_galaxy_collision);
+    let has_black_hole = body_data.iter().any(|b| b.body_type == BodyType::BlackHole);
+    let is_little_red_dot = !is_gmc_cluster
+        && !is_galaxy_collision
+        && (scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::LittleRedDot)
+            || is_central_quasi);
+    let is_compact_system = (star_mass < 0.25 && disk_params.outer_radius_au < 1.0)
+        || scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::Trappist1System);
+    let is_smbh = !is_gmc_cluster && !is_galaxy_collision && star_mass > 100_000.0;
+    PhysicsSystemRegime {
+        star_index,
+        star_mass,
+        star_pos,
+        is_little_red_dot,
+        is_compact_system,
+        is_gmc_cluster,
+        gmc_central_index,
+        is_galaxy_collision,
+        is_smbh,
+        has_black_hole,
+    }
+}
+
+fn central_star_properties(
+    body_data: &[PhysicsBodyEntry],
+    star_index: Option<usize>,
+    has_no_central_star: bool,
+) -> (f64, DVec3, bool) {
+    if let Some(body) = star_index.and_then(|idx| body_data.get(idx)) {
+        (body.mass, body.pos, body.body_type == BodyType::QuasiStar)
+    } else if has_no_central_star {
+        (0.0, DVec3::ZERO, false)
+    } else {
+        (1.0, DVec3::ZERO, false)
+    }
+}
+
+struct PhysicsStepBudget {
+    max_substeps: usize,
+    effective_dt: f64,
+}
+
+fn physics_step_budget(
+    body_data: &[PhysicsBodyEntry],
+    regime: &PhysicsSystemRegime,
+    config: &SimulationConfig,
+    dt: f64,
+) -> PhysicsStepBudget {
+    let max_substeps = if regime.is_galaxy_collision {
+        64
+    } else if regime.is_gmc_cluster {
+        config.max_substeps_per_frame.clamp(1, 64)
+    } else if regime.is_smbh
+        || regime.is_little_red_dot
+        || regime.is_compact_system
+        || (regime.has_black_hole && !regime.is_gmc_cluster)
+    {
+        config.max_substeps_per_frame.max(128)
+    } else if body_data.len() > 300 {
+        config.max_substeps_per_frame.clamp(1, 16)
+    } else {
+        config.max_substeps_per_frame
+    };
+    let effective_dt = if regime.is_galaxy_collision {
+        0.25
+    } else if regime.is_gmc_cluster {
+        0.08
+    } else if regime.is_smbh {
+        dt.min(0.000_005)
+    } else if regime.is_little_red_dot || regime.is_compact_system || regime.has_black_hole {
+        dt.min(0.00004)
+    } else if body_data.len() > 300 {
+        (dt * 2.5).max(0.002)
+    } else {
+        dt
+    };
+    PhysicsStepBudget {
+        max_substeps,
+        effective_dt,
+    }
+}
+
+fn safe_physics_target_dt(
+    body_count: usize,
+    regime: &PhysicsSystemRegime,
+    budget: &PhysicsStepBudget,
+    target_dt: f64,
+    time_warp_multiplier: f64,
+    dyn_limit: Option<f64>,
+) -> f64 {
+    if regime.is_galaxy_collision {
+        target_dt.min(10.0)
+    } else if regime.is_gmc_cluster {
+        target_dt.min(budget.max_substeps as f64 * budget.effective_dt)
+    } else if body_count > 300 && time_warp_multiplier > 100_000.0 {
+        target_dt
+            .min(budget.max_substeps as f64 * budget.effective_dt)
+            .min(dyn_limit.map_or(f64::INFINITY, |cap| budget.max_substeps as f64 * cap))
+    } else if let Some(cap) = dyn_limit {
+        target_dt.min(budget.max_substeps as f64 * cap)
+    } else {
+        target_dt
+    }
+}
+
+fn physics_substep_parameters(
+    target_dt: f64,
+    dyn_limit: Option<f64>,
+    regime: &PhysicsSystemRegime,
+    budget: &PhysicsStepBudget,
+) -> (usize, f64) {
+    let step_dt = if regime.is_galaxy_collision || regime.is_gmc_cluster {
+        budget.effective_dt
+    } else {
+        dyn_limit.map_or(budget.effective_dt, |cap| budget.effective_dt.min(cap))
+    }
+    .max(1e-12);
+    let n_substeps = ((target_dt / step_dt).ceil() as usize).clamp(1, budget.max_substeps);
+    (n_substeps, target_dt / n_substeps as f64)
+}
+
+pub(super) fn analyze_physics_system(
+    body_data: &mut [PhysicsBodyEntry],
+    scenario_state: Option<&ActiveScenarioState>,
+    disk_params: &DiskParameters,
+    config: &SimulationConfig,
+    dt: f64,
+    target_dt: f64,
+    time_warp_multiplier: f64,
+    softening_sq: f64,
+    massive_indices: &mut Vec<usize>,
+) -> PhysicsSystemContext {
+    let regime = classify_physics_system(body_data, scenario_state, disk_params);
+    let budget = physics_step_budget(body_data, &regime, config, dt);
+    massive_indices.clear();
+    massive_indices.extend(
+        body_data
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| is_massive_gravity_source(b.mass, b.body_type, b.is_central_star))
+            .map(|(i, _)| i),
+    );
+    let dyn_limit = compute_dynamical_dt_limit(
+        body_data,
+        massive_indices,
+        regime.star_index,
+        regime.star_pos,
+        regime.star_mass,
+    );
+    let safe_target_dt = safe_physics_target_dt(
+        body_data.len(),
+        &regime,
+        &budget,
+        target_dt,
+        time_warp_multiplier,
+        dyn_limit,
+    );
+    let (n_substeps, sub_dt) =
+        physics_substep_parameters(safe_target_dt, dyn_limit, &regime, &budget);
+    let inner_companion_radius =
+        compute_inner_stellar_companion_radius(body_data, regime.star_pos, regime.star_mass);
+    initialize_zero_body_accelerations(
+        body_data,
+        regime.star_pos,
+        regime.star_mass,
+        softening_sq,
+        regime.is_gmc_cluster,
+        inner_companion_radius,
+    );
+    PhysicsSystemContext {
+        star_index: regime.star_index,
+        star_mass: regime.star_mass,
+        star_pos: regime.star_pos,
+        inner_companion_radius,
+        is_little_red_dot: regime.is_little_red_dot,
+        is_compact_system: regime.is_compact_system,
+        is_gmc_cluster: regime.is_gmc_cluster,
+        gmc_central_index: regime.gmc_central_index,
+        is_galaxy_collision: regime.is_galaxy_collision,
+        n_substeps,
+        sub_dt,
+    }
+}

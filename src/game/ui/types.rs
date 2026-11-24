@@ -611,6 +611,7 @@ pub enum UiButtonAction {
     LoadScenarioSagittariusAStar,
     LoadScenarioMolecularCloud,
     LoadScenarioGalacticCollision,
+    LoadScenarioTidalDisruption,
     // JWST Little Red Dot / Quasi-Star Experiments
     ToggleSuperEddington,
     TriggerBlowoutCocoon,

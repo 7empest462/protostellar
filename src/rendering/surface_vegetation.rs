@@ -31,6 +31,16 @@ pub fn generate_surface_vegetation_mesh(
     surface_g: f32,
     patch_radius: f32,
 ) -> Mesh {
+    let vis_rad = if vis_rad.is_finite() {
+        vis_rad.max(1e-6)
+    } else {
+        1e-6
+    };
+    let surface_g = if surface_g.is_finite() {
+        surface_g.max(1e-6)
+    } else {
+        1e-6
+    };
     let (u_east, u_up, u_north) = compute_surface_tangent_basis(unspun_center, Vec3::Y);
     let has_bio =
         opt_bio.is_some_and(|b| b.biomass_coverage_frac > 0.01 || b.habitability_score > 0.10);

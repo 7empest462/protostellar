@@ -292,12 +292,11 @@ fn resolve_giant_impact_moon(
 
     // 2. The Moon state update
     let moon_mass = 0.0123 * EARTH_MASS_SOLAR;
-    // Generous visual separation (~1,800,000 km) so Earth and Moon meshes never overlap or touch,
-    // while retaining the physical lunar orbital period (27.32 days = 0.0748 yr = ~655.7 hours).
-    let orbit_dist_au: f64 = 0.0120;
-    let phys_lunar_a_au: f64 = 0.002_569_5;
+    // True 1:1 physical Earth–Moon mean semi-major axis (384,400 km = 0.0025695 AU),
+    // yielding the exact 27.32-day orbital period and realistic 0.52° lunar disk from Earth's surface.
+    let orbit_dist_au: f64 = 0.002_569_5;
     let p_moon_yr =
-        2.0 * PI * (phys_lunar_a_au.powi(3) / (G_ASTRO * total_primary_mass.max(1e-8))).sqrt();
+        2.0 * PI * (orbit_dist_au.powi(3) / (G_ASTRO * total_primary_mass.max(1e-8))).sqrt();
     let v_moon_circ = (2.0 * PI / p_moon_yr.max(1e-8)) * orbit_dist_au;
 
     let tangent = rel_pos.cross(DVec3::Y).normalize_or_zero();

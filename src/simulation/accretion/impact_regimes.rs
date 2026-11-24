@@ -58,12 +58,11 @@ impl ImpactParams {
 /// Estimate visual radius using the same power-law as `SimulationConfig`
 /// defaults (size exaggeration 1.0, min floor 0.0006 AU).
 pub fn estimate_visual_radius_au(physical_radius_au: f64) -> f64 {
-    const REF: f32 = 0.00465;
-    const BASE: f32 = 0.025;
-    const POWER: f32 = 0.45;
-    const MIN: f32 = 0.0006;
-    let ratio = (physical_radius_au as f32 / REF).max(1e-6);
-    f64::from((BASE * ratio.powf(POWER)).max(MIN))
+    if physical_radius_au.is_finite() {
+        physical_radius_au.max(0.0)
+    } else {
+        0.0
+    }
 }
 
 /// Physical radius from mass + density (M_sun, M_sun/AU³ → AU).

@@ -276,6 +276,32 @@ pub fn update_thermodynamics(
     clippy::too_many_arguments,
     reason = "Thermodynamics iteration passes massive query sets and state parameters"
 )]
+type DiskBodyThermodynamicsItem<'w> = (
+    Entity,
+    Mut<'w, Mass>,
+    Option<Mut<'w, Radius>>,
+    &'w SimPosition,
+    Mut<'w, SimVelocity>,
+    Mut<'w, Temperature>,
+    Mut<'w, Composition>,
+    &'w CelestialBody,
+    Option<Mut<'w, InternalDifferentiation>>,
+    Option<&'w SpinState>,
+    (
+        Option<Mut<'w, VolatileInventory>>,
+        Option<Mut<'w, PlanetaryClimate>>,
+        Option<Mut<'w, BiosphereState>>,
+    ),
+    Option<&'w SatelliteOf>,
+    bool,
+    Option<&'w crate::simulation::atmosphere_escape::types::AtmosphericEscapeState>,
+);
+
+#[allow(
+    clippy::type_complexity,
+    clippy::too_many_arguments,
+    reason = "Thermodynamics iteration passes massive query sets and state parameters"
+)]
 fn update_disk_bodies_thermodynamics(
     commands: &mut Commands,
     bodies_query: &mut Query<
@@ -311,7 +337,33 @@ fn update_disk_bodies_thermodynamics(
     elapsed_years: f64,
     engulfment_events: &mut MessageWriter<PlanetaryEngulfmentEvent>,
 ) {
-    for (
+    for body in bodies_query.iter_mut() {
+        process_disk_body_thermodynamics(
+            commands,
+            body,
+            stars_info,
+            prev_steam_cache,
+            dt_yr,
+            elapsed_years,
+            engulfment_events,
+        );
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Per-body thermodynamics keeps the query item and shared update state together"
+)]
+fn process_disk_body_thermodynamics(
+    commands: &mut Commands,
+    body: DiskBodyThermodynamicsItem<'_>,
+    stars_info: &[StarThermoInfo],
+    prev_steam_cache: &mut rustc_hash::FxHashMap<Entity, (f32, f32)>,
+    dt_yr: f64,
+    elapsed_years: f64,
+    engulfment_events: &mut MessageWriter<PlanetaryEngulfmentEvent>,
+) {
+    let (
         body_ent,
         mut b_mass,
         mut opt_rad,
@@ -326,92 +378,187 @@ fn update_disk_bodies_thermodynamics(
         opt_sat,
         has_terraforming,
         opt_escape_state,
-    ) in bodies_query.iter_mut()
-    {
-        let Some(fallback_star) = stars_info.first() else {
-            continue;
-        };
-        let host_star = opt_sat
-            .and_then(|sat| stars_info.iter().find(|s| s.entity == sat.parent))
+    ) = body;
+    let Some(host_star) = select_host_star(pos.0, opt_sat, stars_info) else {
+        return;
+    };
+    let rel_pos = pos.0 - host_star.pos;
+    let irradiation_lum = compute_relative_irradiation(pos.0, rel_pos.length_squared(), stars_info);
+    let previous_composition = update_disk_body_thermal_state(
+        commands,
+        body_ent,
+        &mut b_mass,
+        opt_rad.as_deref().map_or(0.0, |r| r.0),
+        rel_pos,
+        &mut vel,
+        &mut p_temp,
+        &mut comp,
+        b_body,
+        &mut opt_diff,
+        opt_spin,
+        &mut opt_vol,
+        &mut opt_climate,
+        &mut opt_bio,
+        host_star,
+        irradiation_lum,
+        has_terraforming,
+        opt_escape_state,
+        prev_steam_cache,
+        dt_yr,
+        elapsed_years,
+        engulfment_events,
+    );
+    update_disk_body_radius_if_needed(
+        previous_composition,
+        &comp,
+        b_body,
+        &b_mass,
+        &mut opt_rad,
+        &mut opt_diff,
+    );
+}
+
+fn select_host_star<'a>(
+    body_pos: DVec3,
+    opt_sat: Option<&SatelliteOf>,
+    stars_info: &'a [StarThermoInfo],
+) -> Option<&'a StarThermoInfo> {
+    let fallback_star = stars_info.first()?;
+    Some(
+        opt_sat
+            .and_then(|sat| stars_info.iter().find(|star| star.entity == sat.parent))
             .unwrap_or_else(|| {
                 stars_info
                     .iter()
                     .min_by(|a, b| {
-                        (pos.0 - a.pos)
+                        (body_pos - a.pos)
                             .length_squared()
-                            .partial_cmp(&(pos.0 - b.pos).length_squared())
+                            .partial_cmp(&(body_pos - b.pos).length_squared())
                             .unwrap_or(std::cmp::Ordering::Equal)
                     })
                     .unwrap_or(fallback_star)
-            });
+            }),
+    )
+}
 
-        let rel_pos = pos.0 - host_star.pos;
-        let prev_gas = comp.gas_frac;
-        let prev_ice = comp.ice_frac;
-        let b_radius_au = opt_rad.as_deref().map_or(0.0, |r| r.0);
-        let current_total_bar = opt_vol
-            .as_deref()
-            .map_or(0.0, |v| v.atmospheric_pressure_bar);
-        // Invalidate cached steam if pressure changed externally (epoch scrub or escape stripping)
-        let prev_steam_bar = prev_steam_cache
-            .get(&body_ent)
-            .copied()
-            .filter(|&(_, last_total)| (current_total_bar - last_total).abs() <= 0.05)
-            .map_or(0.0, |(steam, _)| steam);
-        let active_escape_rate =
-            opt_escape_state.map_or(0.0, |e| e.total_loss_rate_m_earth_per_myr);
+fn compute_relative_irradiation(
+    body_pos: DVec3,
+    host_r_sq: f64,
+    stars_info: &[StarThermoInfo],
+) -> f64 {
+    stars_info
+        .iter()
+        .map(|star| {
+            let lum = if star.lum.is_finite() {
+                star.lum.max(0.0)
+            } else {
+                0.0
+            };
+            lum / (body_pos - star.pos).length_squared().max(1e-12)
+        })
+        .sum::<f64>()
+        * host_r_sq
+}
 
-        let new_steam_bar = update_body_thermodynamics(
-            commands,
-            body_ent,
-            &mut b_mass,
-            b_radius_au,
-            rel_pos,
-            &mut vel,
-            &mut p_temp,
-            &mut comp,
-            b_body,
-            &mut opt_diff,
-            opt_spin,
-            &mut opt_vol,
-            &mut opt_climate,
-            &mut opt_bio,
-            host_star.lum,
-            host_star.temp,
-            host_star.radius,
-            host_star.shockwave_radius,
-            has_terraforming,
-            prev_steam_bar,
-            active_escape_rate,
-            dt_yr,
-            elapsed_years,
-            engulfment_events,
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Thermal processing forwards the body components and simulation state to the established update routine"
+)]
+fn update_disk_body_thermal_state(
+    commands: &mut Commands,
+    body_ent: Entity,
+    b_mass: &mut Mass,
+    b_radius_au: f64,
+    rel_pos: DVec3,
+    vel: &mut SimVelocity,
+    p_temp: &mut Temperature,
+    comp: &mut Composition,
+    b_body: &CelestialBody,
+    opt_diff: &mut Option<Mut<'_, InternalDifferentiation>>,
+    opt_spin: Option<&SpinState>,
+    opt_vol: &mut Option<Mut<'_, VolatileInventory>>,
+    opt_climate: &mut Option<Mut<'_, PlanetaryClimate>>,
+    opt_bio: &mut Option<Mut<'_, BiosphereState>>,
+    host_star: &StarThermoInfo,
+    irradiation_lum: f64,
+    has_terraforming: bool,
+    opt_escape_state: Option<&crate::simulation::atmosphere_escape::types::AtmosphericEscapeState>,
+    prev_steam_cache: &mut rustc_hash::FxHashMap<Entity, (f32, f32)>,
+    dt_yr: f64,
+    elapsed_years: f64,
+    engulfment_events: &mut MessageWriter<PlanetaryEngulfmentEvent>,
+) -> (f64, f64) {
+    let prev_gas = comp.gas_frac;
+    let prev_ice = comp.ice_frac;
+    let current_total_bar = opt_vol
+        .as_deref()
+        .map_or(0.0, |v| v.atmospheric_pressure_bar);
+    let prev_steam_bar = prev_steam_cache
+        .get(&body_ent)
+        .copied()
+        .filter(|&(_, last_total)| (current_total_bar - last_total).abs() <= 0.05)
+        .map_or(0.0, |(steam, _)| steam);
+    let active_escape_rate = opt_escape_state.map_or(0.0, |e| e.total_loss_rate_m_earth_per_myr);
+    let new_steam_bar = update_body_thermodynamics(
+        commands,
+        body_ent,
+        b_mass,
+        b_radius_au,
+        rel_pos,
+        vel,
+        p_temp,
+        comp,
+        b_body,
+        opt_diff,
+        opt_spin,
+        opt_vol,
+        opt_climate,
+        opt_bio,
+        irradiation_lum,
+        host_star.temp,
+        host_star.radius,
+        host_star.shockwave_radius,
+        has_terraforming,
+        prev_steam_bar,
+        active_escape_rate,
+        dt_yr,
+        elapsed_years,
+        engulfment_events,
+    );
+    let post_total_bar = opt_vol
+        .as_deref()
+        .map_or(0.0, |v| v.atmospheric_pressure_bar);
+    if new_steam_bar > 0.0 || prev_steam_cache.contains_key(&body_ent) {
+        prev_steam_cache.insert(body_ent, (new_steam_bar, post_total_bar));
+    }
+    (prev_gas, prev_ice)
+}
+
+fn update_disk_body_radius_if_needed(
+    previous_composition: (f64, f64),
+    comp: &Composition,
+    b_body: &CelestialBody,
+    b_mass: &Mass,
+    opt_rad: &mut Option<Mut<'_, Radius>>,
+    opt_diff: &mut Option<Mut<'_, InternalDifferentiation>>,
+) {
+    let comp_shifted = (comp.gas_frac - previous_composition.0).abs() > 1e-5
+        || (comp.ice_frac - previous_composition.1).abs() > 1e-5;
+    if comp_shifted
+        && !b_body.body_type.is_star_or_remnant()
+        && !matches!(
+            b_body.body_type,
+            BodyType::GasGiant | BodyType::IceGiant | BodyType::BrownDwarf
+        )
+        && let Some(rad) = opt_rad
+    {
+        let new_r = crate::simulation::accretion::impact_regimes::radius_from_mass_density(
+            b_mass.0,
+            comp.average_density(),
         );
-        let post_total_bar = opt_vol
-            .as_deref()
-            .map_or(0.0, |v| v.atmospheric_pressure_bar);
-        if new_steam_bar > 0.0 || prev_steam_cache.contains_key(&body_ent) {
-            prev_steam_cache.insert(body_ent, (new_steam_bar, post_total_bar));
-        }
-
-        let comp_shifted =
-            (comp.gas_frac - prev_gas).abs() > 1e-5 || (comp.ice_frac - prev_ice).abs() > 1e-5;
-        if comp_shifted
-            && !b_body.body_type.is_star_or_remnant()
-            && !matches!(
-                b_body.body_type,
-                BodyType::GasGiant | BodyType::IceGiant | BodyType::BrownDwarf
-            )
-            && let Some(ref mut rad) = opt_rad
-        {
-            let new_r = crate::simulation::accretion::impact_regimes::radius_from_mass_density(
-                b_mass.0,
-                comp.average_density(),
-            );
-            rad.0 = new_r;
-            if let Some(ref mut diff) = opt_diff {
-                diff.recalculate(b_mass.0, new_r, &comp);
-            }
+        rad.0 = new_r;
+        if let Some(diff) = opt_diff {
+            diff.recalculate(b_mass.0, new_r, comp);
         }
     }
 }

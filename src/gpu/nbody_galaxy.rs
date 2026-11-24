@@ -9,6 +9,7 @@ use crate::gpu::buffers::{
 };
 use crate::gpu::compute_node::{MAX_GPU_PARTICLES, send_compact_readback};
 use crate::simulation::components::*;
+use crate::simulation::probes::SpaceProbe;
 use crate::simulation::resources::*;
 use crate::simulation::scenarios::ScenarioReloadGeneration;
 use crate::utils::constants::*;
@@ -95,7 +96,12 @@ pub fn extract_galaxy_sim_data(
         Query<(
             &SimPosition,
             &Mass,
-            (Entity, Option<&SimVelocity>, &CelestialBody),
+            (
+                Entity,
+                Option<&SimVelocity>,
+                &CelestialBody,
+                Option<&SpaceProbe>,
+            ),
         )>,
     >,
     swarm_vis_query: Extract<
@@ -115,11 +121,16 @@ pub fn extract_galaxy_sim_data(
     let mut massive_body_velocities = [[0.0; 4]; 32];
     let mut num_bodies = 0u32;
 
-    let smbh_count = massive_query
+    let mut candidates: Vec<_> = massive_query
         .iter()
-        .filter(|(_, m, (_, _, b))| b.body_type == BodyType::BlackHole && m.0 >= 100_000.0)
+        .filter(|(_, mass, (_, _, _, probe))| probe.is_none() && mass.0.is_finite() && mass.0 > 0.0)
+        .collect();
+    candidates.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+    let smbh_count = candidates
+        .iter()
+        .filter(|(_, m, (_, _, b, _))| b.body_type == BodyType::BlackHole && m.0 >= 100_000.0)
         .count();
-    for (pos, mass, (_, vel_maybe, body)) in massive_query.iter() {
+    for (pos, mass, (_, vel_maybe, body, _)) in candidates.into_iter().take(32) {
         if let (Some(body_slot), Some(vel_slot)) = (
             massive_bodies.get_mut(num_bodies as usize),
             massive_body_velocities.get_mut(num_bodies as usize),

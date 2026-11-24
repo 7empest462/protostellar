@@ -226,11 +226,26 @@ impl SimulationTelemetryHistory {
         csv.push_str("Epoch_yr,BodyName,Mass_Mearth,Radius_km,SemiMajorAxis_AU,Eccentricity,SurfaceTemp_K,AtmPressure_bar,OceanCoverage_pct,Habitability_pct,Biomass_pct\n");
 
         for s in &self.samples {
+            let _ = write!(csv, "{:.2},", s.sim_time_yr);
+            let quote_name = s
+                .body_name
+                .chars()
+                .any(|c| matches!(c, ',' | '"' | '\n' | '\r'));
+            if quote_name {
+                csv.push('"');
+                for ch in s.body_name.chars() {
+                    if ch == '"' {
+                        csv.push('"');
+                    }
+                    csv.push(ch);
+                }
+                csv.push('"');
+            } else {
+                csv.push_str(&s.body_name);
+            }
             let _ = writeln!(
                 csv,
-                "{:.2},{},{:.6},{:.1},{:.4},{:.4},{:.2},{:.4},{:.2},{:.2},{:.2}",
-                s.sim_time_yr,
-                s.body_name,
+                ",{:.6},{:.1},{:.4},{:.4},{:.2},{:.4},{:.2},{:.2},{:.2}",
                 s.mass_earth,
                 s.radius_km,
                 s.semi_major_axis_au,
@@ -320,7 +335,7 @@ pub fn record_planetary_telemetry(
     player_state: Res<PlayerInteractionState>,
     _disk_params: Res<DiskParameters>,
     mut telemetry: ResMut<SimulationTelemetryHistory>,
-    star_query: Query<&Mass, With<CentralStar>>,
+    star_query: Query<(&Mass, &SimPosition, &SimVelocity), With<CentralStar>>,
     bodies_query: Query<
         (
             Entity,
@@ -337,7 +352,10 @@ pub fn record_planetary_telemetry(
     >,
 ) {
     let t = sim_time.elapsed_years;
-    let star_mass = star_query.iter().next().map_or(1.0, |m| m.0);
+    let (star_mass, star_pos, star_vel) = star_query
+        .iter()
+        .next()
+        .map_or((1.0, DVec3::ZERO, DVec3::ZERO), |(m, p, v)| (m.0, p.0, v.0));
 
     // Determine target entity: player selected planet, or previous tracked planet, or auto-fallback to terrestrial planet.
     // Stars, black holes, and non-planetary bodies are excluded from Climate & Habitability telemetry.
@@ -408,7 +426,8 @@ pub fn record_planetary_telemetry(
 
     let mass_earth = mass.0 / EARTH_MASS_SOLAR;
     let radius_km = rad.0 * AU_TO_KM;
-    let (semi_major_axis_au, eccentricity) = calculate_orbital_elements(pos.0, vel.0, star_mass);
+    let (semi_major_axis_au, eccentricity) =
+        calculate_orbital_elements(pos.0 - star_pos, vel.0 - star_vel, star_mass);
 
     let surface_temp_k = opt_temp.map_or(288.0, |temp| temp.0);
     let atmospheric_pressure_bar = opt_vol.map_or(0.0, |vol| vol.atmospheric_pressure_bar);

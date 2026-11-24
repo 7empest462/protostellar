@@ -77,18 +77,17 @@ pub fn check_clump_promotions(
             && current_ecs_count + promotions.len() < max_ecs_bodies
         {
             let min_r = if is_massive_disk { 65.0 } else { 0.15 };
-            let max_r = if is_massive_disk {
-                disk_params.outer_radius_au as f32
-            } else {
-                45.0
-            };
-            if r < min_r || r > max_r || pos[1] < -1000.0 {
+            let max_r = (disk_params.outer_radius_au as f32 * 4.0).max(200.0);
+            if pos[1] < -1000.0 {
                 if let Some(m_slot) = data.masses.get_mut(i) {
                     *m_slot = 0.0;
                 }
                 if let Some(p_slot) = data.positions.get_mut(i) {
                     *p_slot = [0.0, -5000.0, 0.0];
                 }
+                continue;
+            }
+            if r < min_r || r > max_r {
                 continue;
             }
 
@@ -292,7 +291,12 @@ pub fn replenish_cleared_particles(
         && active_count < max_allowed_particles
     {
         let missing = max_allowed_particles.saturating_sub(active_count);
-        let mut rng = fastrand::Rng::new();
+        let seed = 0x5052_4F54_4F5F_5245u64
+            ^ (u64::from(active_count) << 32)
+            ^ u64::from(config.active_particles)
+            ^ (data.count as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ disk_params.outer_radius_au.to_bits();
+        let mut rng = fastrand::Rng::with_seed(seed);
         let mut replenished = 0u32;
         let star_mass_f64 = disk_params.central_star_mass;
         let replenish_scale = 1.0 + (speed_mult.log10().max(0.0) * 1.25);
@@ -307,7 +311,11 @@ pub fn replenish_cleared_particles(
             if m <= 0.0 && replenished < max_replenish {
                 let (r_spawn, comp) = sample_disk_radius(&mut rng, disk_params);
                 let phi = rng.f64_range(0.0, 2.0 * PI);
-                let v_k = (G_ASTRO * star_mass_f64 / r_spawn).sqrt();
+                let v_k = if r_spawn > 0.0 && star_mass_f64 >= 0.0 {
+                    (G_ASTRO * star_mass_f64 / r_spawn).sqrt()
+                } else {
+                    0.0
+                };
                 let v_disp = rng.f64_range(-0.02, 0.02) * v_k;
                 let v_tot = (v_k + v_disp) as f32;
 

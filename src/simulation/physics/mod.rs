@@ -2,6 +2,7 @@
 //! This system handles ONLY ECS-promoted massive bodies (planets, protoplanets).
 //! The 50k particle swarm physics is handled entirely on the GPU.
 
+mod analysis;
 pub mod diagnostics;
 pub mod forces;
 pub mod integrator;
@@ -19,6 +20,7 @@ use crate::simulation::resources::*;
 use crate::simulation::scenarios::{ActiveScenarioState, ScenarioPreset};
 use crate::utils::constants::*;
 
+use analysis::{PhysicsSystemContext, analyze_physics_system};
 use diagnostics::update_physics_energy_monitor;
 pub use diagnostics::{enforce_dynamic_galactic_nucleus, update_simulation_visual_time};
 pub use forces::*;
@@ -152,6 +154,7 @@ fn build_gmc_near_field_grid<'a>(
     is_gmc_cluster: bool,
     massive_data: &[(DVec3, DVec3, f64, f64, usize)],
     star_index: Option<usize>,
+    gmc_central_index: Option<usize>,
 ) -> Option<GmcNearField<'a>> {
     let far_acc =
         far_field.filter(|_| is_gmc_cluster && massive_data.len() >= GMC_FAR_FIELD_MIN_BODIES)?;
@@ -168,7 +171,7 @@ fn build_gmc_near_field_grid<'a>(
     }
     let mut star_slot = None;
     for (k, &(p, _, _, _, idx)) in massive_data.iter().enumerate() {
-        if Some(idx) == star_index {
+        if Some(idx) == star_index || Some(idx) == gmc_central_index {
             star_slot = Some(k);
         } else {
             grid.entry(grid_cell(p, inv_cell)).or_default().push(k);
@@ -377,6 +380,7 @@ fn run_physics_substeps(
             ctx.is_gmc_cluster,
             massive_data,
             ctx.star_index,
+            ctx.gmc_central_index,
         );
         compute_substep_accelerations(
             ctx,
@@ -471,182 +475,6 @@ fn compute_cluster_com_mass(
         }
     }
     (DVec3::ZERO, total_m)
-}
-
-struct PhysicsSystemContext {
-    star_index: Option<usize>,
-    star_mass: f64,
-    star_pos: DVec3,
-    inner_companion_radius: Option<f64>,
-    is_little_red_dot: bool,
-    is_compact_system: bool,
-    is_gmc_cluster: bool,
-    is_galaxy_collision: bool,
-    n_substeps: usize,
-    sub_dt: f64,
-}
-
-fn compute_inner_stellar_companion_radius(
-    body_data: &[PhysicsBodyEntry],
-    star_pos: DVec3,
-    star_mass: f64,
-) -> Option<f64> {
-    if star_mass <= 1e-6 {
-        return None;
-    }
-    body_data
-        .iter()
-        .filter(|b| {
-            !b.is_central_star && b.body_type.is_star_or_remnant() && b.mass >= 0.05 * star_mass
-        })
-        .map(|b| (b.pos - star_pos).length())
-        .min_by(f64::total_cmp)
-}
-
-fn analyze_physics_system(
-    body_data: &mut [PhysicsBodyEntry],
-    scenario_state: Option<&ActiveScenarioState>,
-    disk_params: &DiskParameters,
-    config: &SimulationConfig,
-    dt: f64,
-    target_dt: f64,
-    softening_sq: f64,
-    massive_indices: &mut Vec<usize>,
-) -> PhysicsSystemContext {
-    let is_gmc_cluster =
-        scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::MolecularCloudCluster);
-    let is_galaxy_collision = scenario_state
-        .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision)
-        || disk_params.outer_radius_au >= 10_000.0;
-    if is_gmc_cluster {
-        // GMC clusters have no pinned central star: every star is a free N-body member.
-        for b in body_data.iter_mut() {
-            b.is_central_star = false;
-        }
-    }
-    let star_index = if is_galaxy_collision || is_gmc_cluster {
-        None
-    } else {
-        body_data.iter().position(|b| b.is_central_star)
-    };
-    let (star_mass, star_pos, is_central_quasi) = if let Some(idx) = star_index {
-        if let Some(b) = body_data.get(idx) {
-            (b.mass, b.pos, b.body_type == BodyType::QuasiStar)
-        } else {
-            (1.0, DVec3::ZERO, false)
-        }
-    } else if is_gmc_cluster || is_galaxy_collision {
-        (0.0, DVec3::ZERO, false)
-    } else {
-        (1.0, DVec3::ZERO, false)
-    };
-
-    let has_black_hole = body_data.iter().any(|b| b.body_type == BodyType::BlackHole);
-    // Restrict Little-Red-Dot mode exclusively to genuine LRD / Quasi-Star configurations so
-    // non-LRD massive stars and SMBH scenarios keep standard integration & cull scales.
-    let is_little_red_dot = !is_gmc_cluster
-        && !is_galaxy_collision
-        && (scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::LittleRedDot)
-            || is_central_quasi);
-
-    let is_compact_system = (star_mass < 0.25 && disk_params.outer_radius_au < 1.0)
-        || scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::Trappist1System);
-    // GMC clusters have wide open orbits (>= 1.4 AU); a massive central black hole in a cluster
-    // must not trigger the relativistic microsecond pericenter clamps used for close-in S-stars.
-    let is_smbh = !is_gmc_cluster && !is_galaxy_collision && star_mass > 100_000.0;
-    let max_substeps = if is_galaxy_collision {
-        64
-    } else if is_gmc_cluster {
-        // GMC clusters feature hundreds of stars and gas clumps; clamp substeps to 64 to guarantee
-        // smooth frame rates while enabling fast-forwarding up to 5+ years per frame (300+ yr/s at 60 FPS).
-        config.max_substeps_per_frame.clamp(1, 64)
-    } else if is_smbh
-        || is_little_red_dot
-        || is_compact_system
-        || (has_black_hole && !is_gmc_cluster)
-    {
-        config.max_substeps_per_frame.max(128)
-    } else if body_data.len() > 300 {
-        // High-body systems (e.g. Solar System with 1,000+ belt minor bodies):
-        // Keplerian drift is analytically exact for 2-body orbits. Clamping substeps to 16
-        // prevents Rayon barrier overhead and thread starvation, ensuring fluid 60-120 FPS.
-        config.max_substeps_per_frame.clamp(1, 16)
-    } else {
-        config.max_substeps_per_frame
-    };
-    let eff_dt = if is_galaxy_collision {
-        0.25
-    } else if is_gmc_cluster {
-        // GMC clusters feature wide planetary and stellar orbits (>= 1.4 AU).
-        // 0.08 yr (~29 days) per leapfrog step provides high symplectic orbital stability
-        // while allowing fast-forwarding smoothly without stalling.
-        0.08
-    } else if is_smbh {
-        dt.min(0.000_005)
-    } else if is_little_red_dot || is_compact_system || has_black_hole {
-        dt.min(0.00004)
-    } else if body_data.len() > 300 {
-        // Slightly larger substep intervals (~17.5 hours) for minor body swarms where perturbations are small
-        (dt * 2.5).max(0.002)
-    } else {
-        dt
-    };
-
-    massive_indices.clear();
-    massive_indices.extend(
-        body_data
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| is_massive_gravity_source(b.mass, b.body_type, b.is_central_star))
-            .map(|(i, _)| i),
-    );
-
-    let dyn_limit =
-        compute_dynamical_dt_limit(body_data, massive_indices, star_index, star_pos, star_mass);
-
-    // Prevent target_dt from forcing an unsafe sub_dt when fast-forwarding in chaotic GMC clusters or non-Keplerian interactions
-    let safe_target_dt = if is_galaxy_collision {
-        target_dt.min(10.0)
-    } else if is_gmc_cluster {
-        target_dt.min(max_substeps as f64 * eff_dt)
-    } else if let Some(cap) = dyn_limit {
-        target_dt.min(max_substeps as f64 * cap)
-    } else {
-        target_dt
-    };
-    let step_dt = if is_galaxy_collision || is_gmc_cluster {
-        eff_dt
-    } else {
-        dyn_limit.map_or(eff_dt, |cap| eff_dt.min(cap))
-    }
-    .max(1e-12);
-    let n_substeps = ((safe_target_dt / step_dt).ceil() as usize).clamp(1, max_substeps);
-    let sub_dt = safe_target_dt / (n_substeps as f64);
-
-    let inner_companion_radius =
-        compute_inner_stellar_companion_radius(body_data, star_pos, star_mass);
-
-    initialize_zero_body_accelerations(
-        body_data,
-        star_pos,
-        star_mass,
-        softening_sq,
-        is_gmc_cluster,
-        inner_companion_radius,
-    );
-
-    PhysicsSystemContext {
-        star_index,
-        star_mass,
-        star_pos,
-        inner_companion_radius,
-        is_little_red_dot,
-        is_compact_system,
-        is_gmc_cluster,
-        is_galaxy_collision,
-        n_substeps,
-        sub_dt,
-    }
 }
 
 fn initialize_zero_body_accelerations(
@@ -901,6 +729,7 @@ pub fn step_physics_simulation(
         &config,
         dt,
         target_dt,
+        time_warp.multiplier,
         softening_sq,
         &mut scratch.massive_indices,
     );

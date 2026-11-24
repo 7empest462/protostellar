@@ -776,6 +776,7 @@ pub fn spawn_relativistic_binary_scenario(
                 synchrotron_intensity: 1.0,
             },
             RelativisticState::compact_binary(m1, m2, a_au, ecc),
+            PulsarGlitchState::default(),
         ))
         .id();
 

@@ -365,14 +365,9 @@ fn test_procedural_moon_naming_shader_and_mega_earth_gas_envelope() {
     use bevy::math::DVec3;
     use bevy::prelude::*;
     use protostellar::rendering::bodies::palettes::resolve_planet_type_and_subtype;
-    use protostellar::simulation::accretion::collisions::naming::{
-        clean_moon_parent_name, is_canonical_named_body, resolve_satellite_moon_name,
-        update_merged_body_name,
-    };
     use protostellar::simulation::components::{PlanetaryClimate, VolatileInventory};
     use protostellar::simulation::resources::TimeWarp;
-    use protostellar::simulation::thermodynamics::retained_gas_envelope_bar;
-    use protostellar::utils::constants::{EARTH_MASS_SOLAR, EARTH_RADIUS_AU, JUPITER_MASS_SOLAR};
+    use protostellar::utils::constants::{EARTH_RADIUS_AU, JUPITER_MASS_SOLAR};
 
     let rocky_comp = Composition {
         metal_frac: 0.21,
@@ -381,47 +376,8 @@ fn test_procedural_moon_naming_shader_and_mega_earth_gas_envelope() {
         gas_frac: 0.0,
         organics_frac: 0.0,
     };
-
-    // Procedural moons must not hijack Earth's Moon (subtype 2.0) landmark shader
-    let (m_type, m_sub) =
-        resolve_planet_type_and_subtype(BodyType::Moon, "Super-Jupiter I (Moon)", &rocky_comp);
-    assert_eq!(m_type, 3);
-    assert!((m_sub - 0.0).abs() < 1e-5);
-
-    // Clean sequential moon naming strips parent mass tags and increments Roman numerals
-    assert_eq!(
-        clean_moon_parent_name("Super-Jupiter (1.5 M_J)"),
-        "Super-Jupiter"
-    );
-    assert_eq!(
-        resolve_satellite_moon_name("Super-Jupiter (1.5 M_J)", "Proto-Planet #12", 0),
-        "Super-Jupiter I (Moon)"
-    );
-    assert_eq!(
-        resolve_satellite_moon_name("Super-Jupiter (1.5 M_J)", "Proto-Planet #15", 1),
-        "Super-Jupiter II (Moon)"
-    );
-    assert!(!is_canonical_named_body("Super-Jupiter (1.5 M_J)"));
-
-    let mut reclass_name = "Super-Jupiter (1.5 M_J)".to_string();
-    update_merged_body_name(
-        &mut reclass_name,
-        "Proto-Planet #9",
-        BodyType::SuperEarth,
-        1.5 * JUPITER_MASS_SOLAR,
-    );
-    assert_eq!(reclass_name, "Mega-Earth (1.5 M_J)");
-
-    // Mega-Earth with 4% H2/He gas must bind a crushing atmospheric envelope; 0.0011 M_earth moons must not
-    let mega_bar = retained_gas_envelope_bar(1.5 * JUPITER_MASS_SOLAR, 0.04);
-    assert!(
-        mega_bar > 400.0,
-        "Expected >400 bar envelope, got {mega_bar}"
-    );
-    assert_eq!(
-        retained_gas_envelope_bar(0.0011 * EARTH_MASS_SOLAR, 0.04),
-        0.0
-    );
+    let reclass_name = assert_procedural_moon_naming(&rocky_comp);
+    assert_mega_earth_gas_envelope();
 
     // End-to-end thermodynamics check for a 1.5 M_J Mega-Earth with 4% gas
     let mut app = App::new();
@@ -500,6 +456,74 @@ fn test_procedural_moon_naming_shader_and_mega_earth_gas_envelope() {
     );
 }
 
+fn assert_procedural_moon_naming(rocky_comp: &Composition) -> String {
+    use protostellar::rendering::bodies::palettes::resolve_planet_type_and_subtype;
+    use protostellar::simulation::accretion::collisions::naming::{
+        clean_moon_parent_name, is_canonical_named_body, resolve_satellite_moon_name,
+        update_merged_body_name,
+    };
+    use protostellar::utils::constants::JUPITER_MASS_SOLAR;
+
+    // Procedural moons must not hijack Earth's Moon (subtype 2.0) landmark shader
+    let (m_type, m_sub) =
+        resolve_planet_type_and_subtype(BodyType::Moon, "Super-Jupiter I (Moon)", rocky_comp);
+    assert_eq!(m_type, 3);
+    assert!((m_sub - 0.0).abs() < 1e-5);
+
+    // Clean sequential moon naming strips parent mass tags and increments Roman numerals
+    assert_eq!(
+        clean_moon_parent_name("Super-Jupiter (1.5 M_J)"),
+        "Super-Jupiter"
+    );
+    assert_eq!(
+        resolve_satellite_moon_name("Super-Jupiter (1.5 M_J)", "Proto-Planet #12", 0),
+        "Super-Jupiter I (Moon)"
+    );
+    assert_eq!(
+        resolve_satellite_moon_name("Super-Jupiter (1.5 M_J)", "Proto-Planet #15", 1),
+        "Super-Jupiter II (Moon)"
+    );
+    assert!(!is_canonical_named_body("Super-Jupiter (1.5 M_J)"));
+
+    let mut reclass_name = "Super-Jupiter (1.5 M_J)".to_string();
+    update_merged_body_name(
+        &mut reclass_name,
+        "Proto-Planet #9",
+        BodyType::SuperEarth,
+        1.5 * JUPITER_MASS_SOLAR,
+    );
+    assert_eq!(reclass_name, "Mega-Earth (1.5 M_J)");
+    let genesis_name = "Genesis Protostar (Class II T-Tauri)";
+    assert!(is_canonical_named_body(genesis_name));
+    let mut merged_genesis_name = genesis_name.to_string();
+    update_merged_body_name(
+        &mut merged_genesis_name,
+        "Proto-Planet #9",
+        BodyType::YellowWhiteDwarf,
+        1.33,
+    );
+    assert_eq!(
+        merged_genesis_name, genesis_name,
+        "A merger must not remove the Genesis identity that controls its delayed ignition path"
+    );
+    reclass_name
+}
+
+fn assert_mega_earth_gas_envelope() {
+    use protostellar::simulation::thermodynamics::retained_gas_envelope_bar;
+    use protostellar::utils::constants::{EARTH_MASS_SOLAR, JUPITER_MASS_SOLAR};
+
+    // Mega-Earth with 4% H2/He gas must bind a crushing atmospheric envelope; 0.0011 M_earth moons must not
+    let mega_bar = retained_gas_envelope_bar(1.5 * JUPITER_MASS_SOLAR, 0.04);
+    assert!(
+        mega_bar > 400.0,
+        "Expected >400 bar envelope, got {mega_bar}"
+    );
+    assert_eq!(
+        retained_gas_envelope_bar(0.0011 * EARTH_MASS_SOLAR, 0.04),
+        0.0
+    );
+}
 #[test]
 fn test_quick_bar_moon_isolation_and_super_jupiter_labeling() {
     use protostellar::game::ui::{

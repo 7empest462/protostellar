@@ -128,10 +128,18 @@ pub fn generate_initial_swarm_buffers(
             z_height as f32,
             (r * phi.sin()) as f32,
         ];
-        let v_k = (G_ASTRO * disk_params.central_star_mass / r).sqrt();
+        let v_k = if r > 0.0 && disk_params.central_star_mass >= 0.0 {
+            (G_ASTRO * disk_params.central_star_mass / r).sqrt()
+        } else {
+            0.0
+        };
         let v_phi = v_k as f32;
         let vel = [(-v_phi * phi.sin() as f32), 0.0, (v_phi * phi.cos() as f32)];
-        let temp = (disk_params.reference_temp_1au * (r / 1.0).powf(-0.5)) as f32;
+        let temp = if r > 0.0 {
+            (disk_params.reference_temp_1au * (r / 1.0).powf(-0.5)) as f32
+        } else {
+            disk_params.reference_temp_1au as f32
+        };
         let final_color = calculate_particle_color(&comp, temp);
 
         positions.push(pos);
@@ -464,10 +472,18 @@ pub fn reseed_particle_swarm(
             z_height as f32,
             (r * phi.sin()) as f32,
         ];
-        let v_k = (G_ASTRO * disk_params.central_star_mass / r).sqrt();
+        let v_k = if r > 0.0 && disk_params.central_star_mass >= 0.0 {
+            (G_ASTRO * disk_params.central_star_mass / r).sqrt()
+        } else {
+            0.0
+        };
         let v_phi = v_k as f32;
         let vel = [(-v_phi * phi.sin() as f32), 0.0, (v_phi * phi.cos() as f32)];
-        let temp = (disk_params.reference_temp_1au * (r / 1.0).powf(-0.5)) as f32;
+        let temp = if r > 0.0 {
+            (disk_params.reference_temp_1au * (r / 1.0).powf(-0.5)) as f32
+        } else {
+            disk_params.reference_temp_1au as f32
+        };
         let final_color = calculate_particle_color(&comp, temp);
 
         if let (Some(p), Some(v), Some(m), Some(comp_slot), Some(t), Some(c)) = (

@@ -253,7 +253,9 @@ where
         &CelestialBody,
     )> = candidate_bodies
         .into_iter()
-        .filter(|(_, _, _, _, body)| body.body_type.is_star_or_remnant())
+        .filter(|(_, mass, _, _, body)| {
+            body.body_type.is_star_or_remnant() && mass.0.is_finite() && mass.0 > 0.0
+        })
         .collect();
 
     // Sort by mass descending
@@ -265,10 +267,15 @@ where
     for (pos, mass, lum, opt_ign, body) in candidates.into_iter().take(16) {
         let is_remnant = body.body_type.is_remnant();
         let is_ignited = !is_remnant && opt_ign.is_some_and(|ign| ign.is_ignited);
+        let safe_luminosity = if lum.0.is_finite() {
+            lum.0.max(0.0)
+        } else {
+            0.0
+        };
         let rad_factor = if is_remnant {
             0.0
         } else {
-            (lum.0 as f32).clamp(0.0, 100.0)
+            (safe_luminosity as f32).clamp(0.0, 100.0)
         };
         let sink_radius_au = if is_remnant {
             3.0

@@ -161,7 +161,9 @@ pub fn handle_grazing_bounce(
         }
 
         let e_restitution = 0.35;
-        let impulse_mag = -(1.0 + e_restitution) * v_rel_normal / (1.0 / m1 + 1.0 / m2);
+        let inv_m1 = 1.0 / m1.max(1e-30);
+        let inv_m2 = 1.0 / m2.max(1e-30);
+        let impulse_mag = -(1.0 + e_restitution) * v_rel_normal / (inv_m1 + inv_m2);
         let impulse = n_norm * impulse_mag;
 
         let total_m = m1 + m2;
@@ -174,13 +176,13 @@ pub fn handle_grazing_bounce(
         if !is_central1
             && let Ok((_, _, _, mut v1, _, _, mut t1, ..)) = ctx.bodies_query.get_mut(e1)
         {
-            v1.0 += impulse / m1;
+            v1.0 += impulse * inv_m1;
             t1.0 = (t1.0 + delta_temp1).min(2500.0);
         }
         if !is_central2
             && let Ok((_, _, _, mut v2, _, _, mut t2, ..)) = ctx.bodies_query.get_mut(e2)
         {
-            v2.0 -= impulse / m2;
+            v2.0 -= impulse * inv_m2;
             t2.0 = (t2.0 + delta_temp2).min(2500.0);
         }
 

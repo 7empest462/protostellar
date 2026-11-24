@@ -742,8 +742,8 @@ pub fn receive_gpu_nucleation_events(
                 f64::from(ev.pos_mass[2]),
             );
             let r_au = pos.xz().length();
-            if !pos.is_finite() || r_au < 0.12 || r_au > disk_params.outer_radius_au.max(1.0) * 1.05
-            {
+            let max_nucleate_r = (disk_params.outer_radius_au.max(1.0) * 4.0).max(200.0);
+            if !pos.is_finite() || r_au < 0.12 || r_au > max_nucleate_r {
                 continue;
             }
             if occupied
@@ -759,7 +759,7 @@ pub fn receive_gpu_nucleation_events(
                 f64::from(ev.vel_temp[2]),
             );
             let v_k = (G_ASTRO * disk_params.central_star_mass.max(0.01) / r_au).sqrt();
-            let vel = if raw_vel.is_finite() && raw_vel.length() > v_k * 0.4 {
+            let vel = if raw_vel.is_finite() && raw_vel.length() > (v_k * 0.25).min(0.25) {
                 raw_vel
             } else {
                 let phi = pos.z.atan2(pos.x);

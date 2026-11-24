@@ -170,8 +170,9 @@ fn test_theia_rendezvous_integrated_with_physics_and_collisions() {
     let sat_of = moon_sat.expect("The Moon must have SatelliteOf component");
     assert_eq!(sat_of.parent, earth_ent);
     assert!(
-        sat_of.semi_major_axis_au >= 0.005,
-        "Moon semi-major axis must be safely outside Earth's visual radius"
+        sat_of.semi_major_axis_au > 0.002 && sat_of.semi_major_axis_au < 0.0032,
+        "Moon semi-major axis must match true 1:1 physical Earth–Moon distance (~0.00257 AU, got {})",
+        sat_of.semi_major_axis_au
     );
 
     // Verify zero bounces occurred

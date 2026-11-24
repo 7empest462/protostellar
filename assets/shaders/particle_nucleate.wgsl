@@ -84,6 +84,9 @@ const NUM_CELLS: u32 = 4096u;
 const G_ASTRO: f32 = 39.478418;
 const INVALID_LEADER: u32 = 0xFFFFFFFFu;
 const NUCL_MAGIC: u32 = 0x4E55434Cu;
+const POS_FP_SCALE: f32 = 128.0;
+const VEL_FP_SCALE: f32 = 128.0;
+const TEMP_FP_DIV: f32 = 4.0;
 
 fn pcg_hash(input: u32) -> u32 {
     var state = input * 747796405u + 2891336453u;
@@ -109,7 +112,7 @@ fn cell_index_for_pos(pos: vec3<f32>) -> i32 {
     let dz = pos.z - nu.star_pos.z;
     let r = sqrt(dx * dx + dz * dz);
     let r_min = max(nu.inner_radius, 0.06);
-    let r_max = max(nu.outer_radius, r_min * 2.0);
+    let r_max = max(max(nu.outer_radius * 4.0, 200.0), r_min * 2.0);
     if (r < r_min || r > r_max * 1.05) {
         return -1;
     }
@@ -194,10 +197,10 @@ fn deposit_cells(@builtin(global_invocation_id) gid: vec3<u32>) {
     let safe_base = max(nu.base_mass, 1e-12);
     let m_rel = clamp(mass / safe_base, 0.01, 256.0);
     let mass_fp_u = clamp(u32(round(m_rel * 256.0)), 1u, 65536u);
-    let w_q = clamp(u32(round(m_rel * 4.0)), 1u, 128u);
+    let w_q = clamp(u32(round(m_rel * 2.0)), 1u, 16u);
 
     let r_min = max(nu.inner_radius, 0.06);
-    let r_max = max(nu.outer_radius, r_min * 2.0);
+    let r_max = max(max(nu.outer_radius * 4.0, 200.0), r_min * 2.0);
     let c_info = cell_center_local_offset(cell_idx, r_min, r_max);
     let p_rel = clamp((p.pos_mass.xyz - nu.star_pos - c_info.xyz) / c_info.w, vec3<f32>(-2.0), vec3<f32>(2.0));
     let v_scale = max(nu.v_ref_scale, 1.0);
@@ -207,18 +210,18 @@ fn deposit_cells(@builtin(global_invocation_id) gid: vec3<u32>) {
     atomicAdd(&cells[cell_idx].particle_count, 1u);
     atomicAdd(&cells[cell_idx].mass_fp, mass_fp_u);
     atomicAdd(&cells[cell_idx].weight_sum, w_q);
-    atomicAdd(&cells[cell_idx].px_fp, i32(round(p_rel.x * 512.0)) * wi);
-    atomicAdd(&cells[cell_idx].py_fp, i32(round(p_rel.y * 512.0)) * wi);
-    atomicAdd(&cells[cell_idx].pz_fp, i32(round(p_rel.z * 512.0)) * wi);
-    atomicAdd(&cells[cell_idx].vx_fp, i32(round(v_rel.x * 128.0)) * wi);
-    atomicAdd(&cells[cell_idx].vy_fp, i32(round(v_rel.y * 128.0)) * wi);
-    atomicAdd(&cells[cell_idx].vz_fp, i32(round(v_rel.z * 128.0)) * wi);
+    atomicAdd(&cells[cell_idx].px_fp, i32(round(p_rel.x * POS_FP_SCALE)) * wi);
+    atomicAdd(&cells[cell_idx].py_fp, i32(round(p_rel.y * POS_FP_SCALE)) * wi);
+    atomicAdd(&cells[cell_idx].pz_fp, i32(round(p_rel.z * POS_FP_SCALE)) * wi);
+    atomicAdd(&cells[cell_idx].vx_fp, i32(round(v_rel.x * VEL_FP_SCALE)) * wi);
+    atomicAdd(&cells[cell_idx].vy_fp, i32(round(v_rel.y * VEL_FP_SCALE)) * wi);
+    atomicAdd(&cells[cell_idx].vz_fp, i32(round(v_rel.z * VEL_FP_SCALE)) * wi);
 
     atomicAdd(&cells[cell_idx].silicate_fp, u32(round(clamp(p.composition.x, 0.0, 1.0) * 1024.0)));
     atomicAdd(&cells[cell_idx].ice_fp, u32(round(clamp(p.composition.y, 0.0, 1.0) * 1024.0)));
     atomicAdd(&cells[cell_idx].metal_fp, u32(round(clamp(p.composition.z, 0.0, 1.0) * 1024.0)));
     atomicAdd(&cells[cell_idx].gas_fp, u32(round(clamp(p.composition.w, 0.0, 1.0) * 1024.0)));
-    atomicAdd(&cells[cell_idx].temp_fp, u32(round(clamp(p.vel_temp.w, 1.0, 20000.0))));
+    atomicAdd(&cells[cell_idx].temp_fp, u32(round(clamp(p.vel_temp.w, 1.0, 20000.0) / TEMP_FP_DIV)));
 
     atomicMin(&cells[cell_idx].leader_idx, idx);
     atomicMax(&cells[cell_idx].max_mass_fp, mass_fp_u);
@@ -240,7 +243,7 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
     let r_bin = cell_idx / GRID_DIM;
     let phi_bin = cell_idx % GRID_DIM;
     let r_min = max(nu.inner_radius, 0.06);
-    let r_max = max(nu.outer_radius, r_min * 2.0);
+    let r_max = max(max(nu.outer_radius * 4.0, 200.0), r_min * 2.0);
     let log_span = max(log(r_max / r_min), 1e-4);
     let r_cell = r_min * exp(((f32(r_bin) + 0.5) / f32(GRID_DIM)) * log_span);
 
@@ -296,7 +299,7 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
     let cell_mass_solar = (f32(my_mass) / 256.0) * safe_base;
 
     let min_promo_r = select(0.15, 65.0, is_massive);
-    let max_promo_r = select(min(nu.outer_radius * 0.95, 45.0), nu.outer_radius * 0.95, is_massive);
+    let max_promo_r = r_max * 0.98;
     let zone_min_particles = select(
         nu.min_peak_particles,
         max(nu.min_peak_particles / 2u, 2u),
@@ -328,14 +331,17 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                 f32(atomicLoad(&cells[cell_idx].px_fp)),
                 f32(atomicLoad(&cells[cell_idx].py_fp)),
                 f32(atomicLoad(&cells[cell_idx].pz_fp)),
-            ) * (c_info.w * inv_w / 512.0);
+            ) * (c_info.w * inv_w / POS_FP_SCALE);
             let ev_pos = nu.star_pos + c_info.xyz + pos_offset;
 
             let xz = ev_pos.xz - nu.star_pos.xz;
             let ev_r = length(xz);
             if (ev_r >= min_promo_r && ev_r <= max_promo_r) {
-                // Skip cells already inside an existing planet's Hill clearing zone
+                // Skip cells already inside an existing planet's Hill clearing zone.
+                // For companion/intruder stars (mass >= 0.08 M_sun), only exclude the star's own
+                // immediate clearing radius (1.5 AU) so captured circumstellar disks can birth planets!
                 var inside_hill = false;
+                var near_companion_star = false;
                 let n_bodies = min(nu.num_massive_bodies, 32u);
                 for (var j: u32 = 0u; j < n_bodies; j = j + 1u) {
                     let mb = nu.massive_bodies[j];
@@ -344,8 +350,16 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                     }
                     let mb_r = max(length(mb.xyz - nu.star_pos), 0.01);
                     let hill_r = mb_r * pow(mb.w / (3.0 * max(nu.star_mass, 0.01)), 0.3333333);
-                    let excl_r = select(max(hill_r * 2.2, 0.14), max(hill_r * 1.5, 4.0), is_massive);
+                    let is_companion_star = mb.w >= 0.08;
+                    let excl_r = select(
+                        select(max(hill_r * 2.2, 0.14), max(hill_r * 1.5, 4.0), is_massive),
+                        1.5,
+                        is_companion_star,
+                    );
                     let d = length(ev_pos - mb.xyz);
+                    if (is_companion_star && d < max(hill_r, 25.0)) {
+                        near_companion_star = true;
+                    }
                     if (d < excl_r) {
                         inside_hill = true;
                         break;
@@ -357,16 +371,19 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                         f32(atomicLoad(&cells[cell_idx].vx_fp)),
                         f32(atomicLoad(&cells[cell_idx].vy_fp)),
                         f32(atomicLoad(&cells[cell_idx].vz_fp)),
-                    ) * (v_scale * inv_w / 128.0);
+                    ) * (v_scale * inv_w / VEL_FP_SCALE);
 
                     let v_k = sqrt(G_ASTRO * max(nu.star_mass, 0.01) / max(ev_r, 0.01));
                     let phi = atan2(xz.y, xz.x);
                     let v_circ = vec3<f32>(-v_k * sin(phi), 0.0, v_k * cos(phi));
                     let raw_speed = length(raw_vel);
+                    let keep_raw_vel = near_companion_star
+                        || ev_r > nu.outer_radius * 0.90
+                        || (raw_speed > v_k * 0.55 && raw_speed < v_k * 1.45);
                     let ev_vel = select(
                         v_circ,
                         raw_vel,
-                        raw_speed > v_k * 0.55 && raw_speed < v_k * 1.45,
+                        raw_speed > 0.05 && keep_raw_vel,
                     );
 
                     let inv_c = 1.0 / max(f32(my_count), 1.0);
@@ -374,7 +391,7 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let ice = clamp(f32(atomicLoad(&cells[cell_idx].ice_fp)) * inv_c / 1024.0, 0.0, 1.0);
                     let met = clamp(f32(atomicLoad(&cells[cell_idx].metal_fp)) * inv_c / 1024.0, 0.0, 1.0);
                     let gas = clamp(f32(atomicLoad(&cells[cell_idx].gas_fp)) * inv_c / 1024.0, 0.0, 1.0);
-                    let temp_k = clamp(f32(atomicLoad(&cells[cell_idx].temp_fp)) * inv_c, 3.0, 20000.0);
+                    let temp_k = clamp(f32(atomicLoad(&cells[cell_idx].temp_fp)) * inv_c * TEMP_FP_DIV, 3.0, 20000.0);
 
                     let slot = atomicAdd(&promo_out.event_count, 1u);
                     if (slot < min(nu.max_promotions, 4u)) {

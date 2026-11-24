@@ -351,35 +351,47 @@ pub fn dissipate_gas_disk(
 
     let t = sim_time.elapsed_years;
     let lifetime = disk_params.gas_disk_lifetime_yr;
-    let is_gmc =
-        scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::MolecularCloudCluster);
+    let is_gmc = scenario_state
+        .as_ref()
+        .is_some_and(|s| s.current_preset == ScenarioPreset::MolecularCloudCluster);
+    let is_galaxy = disk_params.outer_radius_au >= 10_000.0
+        || scenario_state
+            .as_ref()
+            .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision);
 
-    if lifetime <= 0.0 || t >= lifetime || (disk_params.disk_mass <= 0.0 && !is_gmc) {
+    if is_gmc {
+        // Hide the 2D Keplerian particle swarm disk in the 3D Molecular Cloud scenario
+        config.active_particles = 0;
+        config.gas_density_scale = if lifetime <= 0.0 || t >= lifetime {
+            0.0
+        } else {
+            ((-4.605 / lifetime) * t).exp() as f32
+        };
+        return;
+    }
+
+    if disk_params.disk_mass <= 0.0 {
         config.gas_density_scale = 0.0;
         config.active_particles = 0;
         return;
     }
 
-    let decay_constant = -4.605 / lifetime;
-    config.gas_density_scale = (decay_constant * t).exp() as f32;
-
-    if is_gmc {
-        // Hide the 2D Keplerian particle swarm disk in the 3D Molecular Cloud scenario
-        config.active_particles = 0;
+    if is_galaxy {
+        config.gas_density_scale = 0.0;
         return;
     }
 
-    let particle_start_decay = lifetime * 0.5;
-    if t > particle_start_decay {
-        let decay_progress = (t - particle_start_decay) / (lifetime - particle_start_decay);
-        let remaining_frac = (1.0 - decay_progress).clamp(0.0, 1.0) as f32;
-        let decayed_cap = (config.target_particle_count as f32 * remaining_frac) as u32;
-        config.active_particles = config.active_particles.min(decayed_cap);
-    } else {
-        config.active_particles = config
-            .active_particles
-            .min(config.target_particle_count as u32);
+    if lifetime <= 0.0 || t >= lifetime {
+        // Gas photo-evaporates, but surviving solid/captured particles keep orbiting.
+        config.gas_density_scale = 0.0;
+        return;
     }
+
+    let decay_constant = -4.605 / lifetime;
+    config.gas_density_scale = (decay_constant * t).exp() as f32;
+    config.active_particles = config
+        .active_particles
+        .min(config.target_particle_count as u32);
 }
 
 /// Delayed spawner for Proto-Earth.

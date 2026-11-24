@@ -25,6 +25,14 @@ var<uniform> comet: CometTailUniforms;
 const PI: f32 = 3.14159265359;
 const TWO_PI: f32 = 6.28318530718;
 
+fn safe_normalize(value: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    let magnitude = length(value);
+    if (magnitude > 1e-6) {
+        return value / magnitude;
+    }
+    return fallback;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
     var out: FragmentOutput;
@@ -34,8 +42,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let d_pos = in.world_position.xyz - nuc_pos;
     let dist_nuc = length(d_pos);
 
-    let anti_solar = normalize(comet.anti_solar_and_lag.xyz);
-    let lag_dir = normalize(comet.velocity_and_activity.xyz);
+    let anti_solar = safe_normalize(comet.anti_solar_and_lag.xyz, vec3<f32>(1.0, 0.0, 0.0));
+    let lag_dir = safe_normalize(comet.velocity_and_activity.xyz, vec3<f32>(0.0, 0.0, 1.0));
     let tail_len = max(comet.params.y, 0.08);
     let coma_r = max(comet.params.z, 0.002);
     let elapsed = comet.params.x;
@@ -45,7 +53,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     // MODE 1.0: DIFFUSE COMA ENVELOPE (Spherical Sublimation Halo around Nucleus)
     if (mode > 0.5) {
         let cam_pos = view.world_position;
-        let view_dir = normalize(in.world_position.xyz - cam_pos);
+        let view_dir = safe_normalize(in.world_position.xyz - cam_pos, anti_solar);
         let v_to_nuc = nuc_pos - cam_pos;
         let dist_along_ray = dot(v_to_nuc, view_dir);
         let closest_point = cam_pos + view_dir * dist_along_ray;
@@ -66,7 +74,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         // Sunward Whipple-Eddington fountain compression (fix positional offset)
         var dir_norm = vec3<f32>(0.0);
         if (r_perp > 0.0001) {
-            dir_norm = normalize(closest_point - nuc_pos);
+            dir_norm = safe_normalize(closest_point - nuc_pos, -anti_solar);
         } else {
             dir_norm = -anti_solar;
         }
@@ -126,7 +134,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 
     // Braided helical Alfvén wave streamers
     let v_norm = lag_dir;
-    let w_norm = normalize(cross(anti_solar, v_norm));
+    let w_norm = safe_normalize(cross(anti_solar, v_norm), vec3<f32>(0.0, 1.0, 0.0));
     let phi = atan2(dot(r_perp_vec, w_norm), dot(r_perp_vec, v_norm));
     let wave_phase = 6.0 * phi - z * 18.0 + elapsed * 5.5;
     let streamer_mod = 0.75 + 0.25 * pow(cos(wave_phase), 2.0);
@@ -150,7 +158,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 
     // Forward sunlight scattering boost (Mie scattering on micron-sized dust grains)
     let cam_pos = view.world_position;
-    let view_dir = normalize(cam_pos - in.world_position.xyz);
+    let view_dir = safe_normalize(cam_pos - in.world_position.xyz, anti_solar);
     let cos_phase = dot(view_dir, -anti_solar);
     let mie_boost = 1.0 + 0.45 * pow(max(0.0, cos_phase), 3.0);
 

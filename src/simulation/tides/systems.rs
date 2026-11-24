@@ -505,7 +505,7 @@ pub fn compute_volcanic_state(
         return None;
     }
 
-    let is_io = crate::utils::math::contains_ascii_case_insensitive(name, "io");
+    let is_io = name.trim().eq_ignore_ascii_case("Io");
     let is_enceladus = crate::utils::math::contains_ascii_case_insensitive(name, "enceladus");
     let is_europa = crate::utils::math::contains_ascii_case_insensitive(name, "europa");
 

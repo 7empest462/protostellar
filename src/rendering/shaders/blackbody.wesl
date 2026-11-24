@@ -35,6 +35,7 @@ fn blackbody_temperature_to_rgb(temp_kelvin: f32) -> vec3<f32> {
 /// Relativistic Doppler shift frequency multiplier applied to blackbody radiation.
 /// beta_los = v / c along line of sight (+ approaching / blue-shift, - receding / red-shift).
 fn doppler_shift_temperature(temp_kelvin: f32, beta_los: f32) -> f32 {
-    let factor = sqrt((1.0 + beta_los) / max(1.0 - beta_los, 1e-4));
+    let beta = clamp(beta_los, -0.9999, 0.9999);
+    let factor = sqrt(max(1.0 + beta, 1e-4) / max(1.0 - beta, 1e-4));
     return temp_kelvin * factor;
 }

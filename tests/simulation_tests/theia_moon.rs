@@ -180,8 +180,8 @@ fn test_theia_precision_rendezvous_and_moon_formation() {
             let sat_of = sat.unwrap();
             assert_eq!(sat_of.parent, earth_ent);
             assert!(
-                sat_of.semi_major_axis_au > 0.005 && sat_of.semi_major_axis_au < 0.015,
-                "Lunar orbital radius must be stable outside visual mesh (found {})",
+                sat_of.semi_major_axis_au > 0.002 && sat_of.semi_major_axis_au < 0.0032,
+                "Lunar orbital radius must match true 1:1 physical Earth–Moon distance (~0.00257 AU, found {})",
                 sat_of.semi_major_axis_au
             );
             let moon_spin = opt_spin.expect("The Moon must have SpinState");

@@ -1,5 +1,6 @@
 //! System implementations for campaign mission objective evaluation and lifecycle events.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::missions::{create_mission_objectives, spawn_campaign_mission};
@@ -8,6 +9,18 @@ use crate::simulation::components::*;
 use crate::simulation::economy::ScienceData;
 use crate::simulation::probes::SpaceProbe;
 use crate::simulation::resources::*;
+
+#[derive(SystemParam)]
+pub struct CampaignLaunchReset<'w, 's> {
+    probes: Query<'w, 's, Entity, With<SpaceProbe>>,
+    waves: Query<'w, 's, Entity, With<crate::simulation::neutron_stars::AlfvenBlastWave>>,
+    supernova_pool: Option<ResMut<'w, crate::rendering::effects::supernova::SupernovaDebrisPool>>,
+    tidal_pool: Option<ResMut<'w, TidalDisruptionPool>>,
+    kilonova_pool: Option<ResMut<'w, crate::rendering::effects::kilonova::KilonovaPool>>,
+    energy_monitor: Option<ResMut<'w, EnergyMonitor>>,
+    phase_manager: Option<ResMut<'w, crate::game::phases::PhaseManager>>,
+    particle_swarm: Option<ResMut<'w, crate::rendering::particle_swarm::ParticleSwarmData>>,
+}
 
 /// Handles launching new campaign missions, resetting the world and initializing mission objectives.
 #[allow(
@@ -23,7 +36,10 @@ pub fn handle_start_campaign_mission(
     mut sim_time: ResMut<SimTime>,
     mut time_warp: ResMut<TimeWarp>,
     mut player_state: ResMut<PlayerInteractionState>,
+    mut reload_gen: Option<ResMut<crate::simulation::scenarios::ScenarioReloadGeneration>>,
+    mut render_origin: Option<ResMut<crate::rendering::origin::RenderOrigin>>,
     bodies_query: Query<Entity, With<CelestialBody>>,
+    mut reset: CampaignLaunchReset<'_, '_>,
     mut toast: Option<ResMut<crate::game::ui::NotificationToast>>,
 ) {
     for event in events.read() {
@@ -37,6 +53,29 @@ pub fn handle_start_campaign_mission(
             }
         }
 
+        for ent in reset.probes.iter().chain(reset.waves.iter()) {
+            if let Ok(mut cmd) = commands.get_entity(ent) {
+                cmd.try_despawn();
+            }
+        }
+        if let Some(pool) = reset.supernova_pool.as_deref_mut() {
+            pool.clear();
+        }
+        if let Some(pool) = reset.tidal_pool.as_deref_mut() {
+            *pool = TidalDisruptionPool::default();
+        }
+        if let Some(pool) = reset.kilonova_pool.as_deref_mut() {
+            pool.clear();
+        }
+        if let Some(monitor) = reset.energy_monitor.as_deref_mut() {
+            *monitor = EnergyMonitor::default();
+        }
+        if let Some(phase) = reset.phase_manager.as_deref_mut() {
+            *phase = crate::game::phases::PhaseManager::default();
+        }
+        if let Some(swarm) = reset.particle_swarm.as_deref_mut() {
+            swarm.pending_gpu_accretions.clear();
+        }
         // Reset clocks
         sim_time.elapsed_years = 0.0;
         sim_time.current_dt_yr = config.base_dt_yr;
@@ -46,6 +85,12 @@ pub fn handle_start_campaign_mission(
         let star_ent =
             spawn_campaign_mission(mission_id, &mut commands, &mut disk_params, &mut config);
         player_state.selected_entity = star_ent;
+        if let Some(generation) = reload_gen.as_deref_mut() {
+            generation.0 = generation.0.wrapping_add(1);
+        }
+        if let Some(origin) = render_origin.as_deref_mut() {
+            origin.0 = bevy::math::DVec3::ZERO;
+        }
 
         // Initialize campaign state
         campaign_state.active_mission = Some(mission_id);

@@ -1,5 +1,6 @@
 //! Direct nebular gas accretion and Little Red Dot / Quasi-Star dynamics.
 
+use bevy::math::DVec3;
 use bevy::prelude::*;
 use std::f64::consts::PI;
 
@@ -429,7 +430,7 @@ pub fn direct_nebular_gas_accretion(
     sim_time: Res<SimTime>,
     disk_params: Res<DiskParameters>,
     scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
-    star_query: Query<&IgnitionState, With<CentralStar>>,
+    star_query: Query<(Option<&IgnitionState>, Option<&SimPosition>), With<CentralStar>>,
     mut bodies_query: Query<
         NebularGasBodyItem<'_>,
         (
@@ -456,7 +457,16 @@ pub fn direct_nebular_gas_accretion(
         return;
     }
 
-    let is_ignited = star_query.iter().next().is_some_and(|ig| ig.is_ignited);
+    let (is_ignited, star_pos) =
+        star_query
+            .iter()
+            .next()
+            .map_or((false, DVec3::ZERO), |(ignition, pos)| {
+                (
+                    ignition.is_some_and(|ig| ig.is_ignited),
+                    pos.map_or(DVec3::ZERO, |p| p.0),
+                )
+            });
     let raw_dt = if sim_time.current_dt_yr > 0.0 {
         sim_time.current_dt_yr
     } else {
@@ -485,7 +495,7 @@ pub fn direct_nebular_gas_accretion(
         if body.body_type == BodyType::Moon {
             continue;
         }
-        let actual_r = pos.0.length();
+        let actual_r = (pos.0 - star_pos).length();
         if actual_r > disk_params.outer_radius_au || actual_r < disk_params.inner_radius_au {
             continue;
         }
@@ -598,34 +608,46 @@ fn apply_lrd_blowout_and_jets(
     }
 }
 
+type BlackHoleStarQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut BlackHoleStarState,
+        &'static mut Mass,
+        &'static mut Radius,
+        Option<&'static mut Temperature>,
+        Option<&'static mut Luminosity>,
+        &'static mut CelestialBody,
+        &'static SimPosition,
+        &'static SimVelocity,
+        Option<&'static mut RelativisticJetState>,
+    ),
+>;
+
+type BlackHoleSatelliteQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut Mass,
+        &'static mut SimVelocity,
+        &'static SimPosition,
+        &'static Radius,
+        &'static CelestialBody,
+    ),
+    Without<BlackHoleStarState>,
+>;
+
 /// Updates the internal dynamics, super-Eddington accretion, cocoon blowout,
 /// and tidal disruptions for a JWST Little Red Dot (Black Hole Star / Quasi-Star).
 pub fn update_black_hole_star_dynamics(
     mut commands: Commands,
+    mut tde_events: Option<MessageWriter<super::events::TidalDisruptionEvent>>,
     time_warp: Res<TimeWarp>,
     sim_time: Res<SimTime>,
-    mut quasi_star_query: Query<(
-        Entity,
-        &mut BlackHoleStarState,
-        &mut Mass,
-        &mut Radius,
-        &mut Temperature,
-        &mut Luminosity,
-        &mut CelestialBody,
-        &SimPosition,
-        Option<&mut RelativisticJetState>,
-    )>,
-    mut satellites_query: Query<
-        (
-            Entity,
-            &mut Mass,
-            &mut SimVelocity,
-            &SimPosition,
-            &Radius,
-            &CelestialBody,
-        ),
-        Without<BlackHoleStarState>,
-    >,
+    mut quasi_star_query: BlackHoleStarQuery,
+    mut satellites_query: BlackHoleSatelliteQuery,
 ) {
     if time_warp.is_paused && !time_warp.step_once {
         return;
@@ -636,8 +658,18 @@ pub fn update_black_hole_star_dynamics(
         return;
     }
 
-    for (qs_ent, mut state, mut mass, mut radius, mut temp, mut lum, mut body, qs_pos, opt_jet) in
-        quasi_star_query.iter_mut()
+    for (
+        qs_ent,
+        mut state,
+        mut mass,
+        mut radius,
+        mut opt_temp,
+        mut opt_lum,
+        mut body,
+        qs_pos,
+        qs_vel,
+        opt_jet,
+    ) in quasi_star_query.iter_mut()
     {
         // Reconcile any external collision/merger mass added to `mass.0` before stepping internal cocoon transfer
         let external_delta = mass.0 - state.total_mass_solar();
@@ -660,14 +692,16 @@ pub fn update_black_hole_star_dynamics(
             state.accreted_envelope_mass += dm;
         }
 
-        if state.is_blown_out {
+        if state.is_blown_out
+            && let (Some(temp), Some(lum)) = (opt_temp.as_deref_mut(), opt_lum.as_deref_mut())
+        {
             apply_lrd_blowout_and_jets(
                 &mut commands,
                 qs_ent,
                 &mut state,
                 &mut radius,
-                &mut temp,
-                &mut lum,
+                temp,
+                lum,
                 &mut body,
                 opt_jet,
                 dt,
@@ -692,9 +726,24 @@ pub fn update_black_hole_star_dynamics(
             }
 
             let m_ratio = (bh_m / sat_m.0.max(0.01)).cbrt();
-            let r_tidal = (sat_rad.0 * m_ratio).clamp(0.05, 5.0);
+            let r_tidal = (sat_rad.0.max(0.0) * m_ratio).min(5.0);
 
-            if dist < r_tidal || dist < 0.50 {
+            if dist < r_tidal {
+                if let Some(events) = tde_events.as_mut() {
+                    events.write(super::events::TidalDisruptionEvent {
+                        bh_entity: qs_ent,
+                        disrupted_entity: sat_ent,
+                        bh_mass_solar: bh_m,
+                        body_mass_solar: sat_m.0,
+                        tidal_radius_au: r_tidal,
+                        isco_radius_au: (1.974e-8 * bh_m * 3.0).max(1e-6),
+                        bh_pos: qs_pos.0.as_vec3(),
+                        disruption_pos: sat_pos.0.as_vec3(),
+                        initial_velocity: (sat_vel.0 - qs_vel.0).as_vec3(),
+                        bh_name: body.name.clone(),
+                        disrupted_name: sat_body.name.clone(),
+                    });
+                }
                 if state.is_blown_out {
                     state.black_hole_mass_solar += sat_m.0;
                 } else {
@@ -702,7 +751,9 @@ pub fn update_black_hole_star_dynamics(
                     state.black_hole_mass_solar += sat_m.0 * 0.5;
                 }
                 mass.0 = state.total_mass_solar();
-                lum.0 += 5.0e7;
+                if let Some(lum) = opt_lum.as_deref_mut() {
+                    lum.0 += 5.0e7;
+                }
 
                 info!(
                     "💥 TIDAL DISRUPTION EVENT: '{}' shredded by the {:.0} M☉ Supermassive Black Hole Seed!",

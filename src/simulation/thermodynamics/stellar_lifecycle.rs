@@ -88,7 +88,7 @@ fn advance_pre_main_sequence_contraction(
     // Sub-stellar objects (< 0.08 M_sun) cannot ignite sustained core hydrogen fusion
     let should_ignite = mass.0 >= 0.08
         && if is_genesis {
-            ignition.core_temperature >= ignition_threshold || elapsed_years >= 6_000.0
+            elapsed_years >= 5_000.0
         } else {
             ignition.core_temperature >= ignition_threshold || elapsed_years >= 30.0
         };
@@ -400,6 +400,9 @@ fn apply_stellar_collapse_limits(
             ejected_metals_solar: ejected_mass * 0.25,
             ejected_composition: Composition::supernova_ejecta(),
         });
+        if let Ok(mut cmd) = commands.get_entity(entity) {
+            cmd.try_insert(crate::simulation::neutron_stars::PulsarGlitchState::default());
+        }
         mass.0 = 1.40;
     } else if matches!(body.body_type, BodyType::NeutronStar | BodyType::Pulsar)
         && mass.0 > 1.80

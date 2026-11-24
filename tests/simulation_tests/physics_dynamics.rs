@@ -301,13 +301,16 @@ fn test_inclined_satellite_preserves_inclination_across_full_orbit() {
         is_central_star: false,
         role_flags: 0,
     };
-    let a_moon = 0.012;
-    let p_moon = 0.0748;
+    let a_moon: f64 = 0.00257;
+    let moon_mass = 0.0123 * EARTH_MASS_SOLAR;
+    let p_moon = 2.0
+        * std::f64::consts::PI
+        * (a_moon.powi(3) / (G_ASTRO * (parent.mass + moon_mass))).sqrt();
     let v_moon = 2.0 * std::f64::consts::PI * a_moon / p_moon;
     let inc = 15.0_f64.to_radians();
     let moon = PhysicsBodyEntry {
         entity: Entity::from_bits(2),
-        mass: 0.0123 * EARTH_MASS_SOLAR,
+        mass: moon_mass,
         pos: parent.pos + DVec3::new(a_moon * inc.cos(), a_moon * inc.sin(), 0.0),
         vel: parent.vel + DVec3::new(0.0, 0.0, v_moon),
         acc: DVec3::ZERO,

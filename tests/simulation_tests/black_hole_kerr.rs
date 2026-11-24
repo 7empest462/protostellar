@@ -246,6 +246,7 @@ fn test_little_red_dot_blowout_reveals_supermassive_black_hole() {
             Temperature(3800.0),
             Luminosity(2.5e10),
             SimPosition(DVec3::ZERO),
+            SimVelocity(DVec3::ZERO),
             BlackHoleStarState {
                 black_hole_mass_solar: bh_core_mass,
                 cocoon_mass_solar: cocoon_mass,

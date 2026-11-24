@@ -57,8 +57,15 @@ fn test_track2_gpu_nucleation_buffer_layouts_and_shader_guards() {
                 "let snow_trap = 1.0 - 1.85 * exp(-(dr_snow * dr_snow)",
                 "particle_orbit must trap pebbles at snow_line_au",
             ),
+            (
+                "let deep_space_limit = max(uniforms.outer_radius * 12.0, 600.0);",
+                "particle_orbit must let companion-captured disks travel beyond outer_radius",
+            ),
         ],
-        &[],
+        &[(
+            "let clamped_r = uniforms.outer_radius * 1.05;",
+            "particle_orbit must not wall off escaping disks at outer_radius * 1.05",
+        )],
     );
 
     super::shader_guardrails::assert_shader_patterns(
@@ -83,6 +90,10 @@ fn test_track2_gpu_nucleation_buffer_layouts_and_shader_guards() {
             (
                 "fn finalize_clump_leaders(",
                 "particle_nucleate must define finalize_clump_leaders",
+            ),
+            (
+                "let is_companion_star = mb.w >= 0.08;",
+                "particle_nucleate must allow captured circumstellar disks around companion/intruder stars to nucleate planets",
             ),
         ],
         &[],

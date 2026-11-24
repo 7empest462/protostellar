@@ -767,6 +767,7 @@ fn test_lrd_cocoon_blowout_conserves_mass_and_syncs_body_mass() {
                 body_type: BodyType::QuasiStar,
             },
             SimPosition(bevy::math::DVec3::ZERO),
+            SimVelocity(bevy::math::DVec3::ZERO),
             Mass(450_000.0),
             Radius(60.0),
             Temperature(4500.0),

@@ -128,7 +128,7 @@ impl ScenarioPreset {
     pub fn save_slot_slug(&self) -> &'static str {
         match self {
             ScenarioPreset::GalacticCollision => "galactic_collision",
-            ScenarioPreset::SolarNebulaMmsn => "solar_nebula",
+            ScenarioPreset::SolarNebulaMmsn => "solar",
             ScenarioPreset::AccretionDiskGenesis => "disk_genesis",
             ScenarioPreset::Trappist1System => "trappist1",
             ScenarioPreset::Kepler16Circumbinary => "kepler16",

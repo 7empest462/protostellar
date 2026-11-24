@@ -192,15 +192,18 @@ pub fn step_alfven_blast_waves_system(
             1e-6
         }
     });
-    let dt_sec = dt_years * 31_557_600.0;
-
     for (entity, mut wave, opt_pos) in blast_waves_query.iter_mut() {
-        let delta_r = (wave.expansion_speed_au_yr * dt_years.min(0.001))
-            .clamp(0.0, wave.max_radius_au * 0.65);
+        let delta_r =
+            (wave.expansion_speed_au_yr.max(0.0) * dt_years).clamp(0.0, wave.max_radius_au * 0.65);
+        let elapsed_years = if wave.expansion_speed_au_yr > 0.0 {
+            delta_r / wave.expansion_speed_au_yr
+        } else {
+            dt_years
+        };
         let old_r = wave.radius_au;
         let new_r = old_r + delta_r;
         wave.radius_au = new_r;
-        wave.age_seconds += dt_sec;
+        wave.age_seconds += elapsed_years * 31_557_600.0;
 
         // Inverse-square geometric attenuation of the propagating pulse from launch radius onward
         let radial_ratio = (old_r.max(0.05) / new_r.max(0.05)).clamp(0.0, 1.0);

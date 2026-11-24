@@ -34,6 +34,7 @@ pub fn is_canonical_named_body(name: &str) -> bool {
         "magnetar",
         "sgr 1806",
         "pistol star",
+        "genesis",
         "quasar",
         "little red dot",
         "tde supermassive",

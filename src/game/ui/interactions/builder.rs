@@ -72,8 +72,13 @@ fn spawn_sub_roche_moon(
         let r_moon = (d_roche * 0.85).max(p_rad * 1.35);
 
         let moon_pos = p_pos + DVec3::new(r_moon, 0.0, r_moon * 0.25);
-        let v_circ = (G_ASTRO * p_m / r_moon.max(1e-5)).sqrt();
-        let moon_vel = p_vel + DVec3::new(-v_circ * 0.35, 0.0, v_circ * 0.85);
+        let v_circ = (G_ASTRO * p_m / (moon_pos - p_pos).length().max(1e-5)).sqrt();
+        let rel_pos = moon_pos - p_pos;
+        let mut tangent = DVec3::Y.cross(rel_pos).normalize_or_zero();
+        if tangent == DVec3::ZERO {
+            tangent = DVec3::X;
+        }
+        let moon_vel = p_vel + tangent * v_circ;
 
         let moon_mass = (p_m * 0.003).clamp(EARTH_MASS_SOLAR * 0.0001, EARTH_MASS_SOLAR * 0.05);
         let moon_comp = Composition {
@@ -102,7 +107,9 @@ fn spawn_sub_roche_moon(
             SatelliteOf {
                 parent: target_ent,
                 semi_major_axis_au: r_moon,
-                orbital_period_years: (r_moon.powi(3) / p_m.max(1e-8)).sqrt(),
+                orbital_period_years: 2.0
+                    * PI
+                    * (r_moon.powi(3) / (G_ASTRO * p_m.max(1e-8))).sqrt(),
                 true_anomaly: 0.25_f64.atan2(1.0),
             },
             moon_diff,

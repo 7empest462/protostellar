@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 13] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 15] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -95,6 +95,20 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 13] = [
         "Milky Way and Andromeda colliding disk galaxies with central SMBHs.",
         Color::srgba(0.12, 0.08, 0.24, 0.90),
         Color::srgb(0.70, 0.55, 1.00),
+    ),
+    (
+        UiButtonAction::LoadScenarioRelativisticBinary,
+        "Relativistic Binary [F8]",
+        "Hulse-Taylor binary pulsar with relativistic inspiral and gravitational waves.",
+        Color::srgba(0.10, 0.12, 0.28, 0.90),
+        Color::srgb(0.55, 0.75, 1.00),
+    ),
+    (
+        UiButtonAction::LoadScenarioTidalDisruption,
+        "Tidal Disruption Event",
+        "A red giant plunges inside a supermassive black hole's tidal radius.",
+        Color::srgba(0.22, 0.05, 0.16, 0.90),
+        Color::srgb(1.00, 0.50, 0.80),
     ),
 ];
 

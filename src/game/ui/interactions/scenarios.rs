@@ -138,6 +138,12 @@ fn handle_scenario_preset_load(
             toast.timer = 5.0;
             true
         }
+        UiButtonAction::LoadScenarioTidalDisruption => {
+            scenario_events.write(LoadScenarioEvent(ScenarioPreset::TidalDisruptionEvent));
+            toast.message = "🌌 Loaded Scenario: Tidal Disruption Event".to_string();
+            toast.timer = 5.0;
+            true
+        }
         _ => false,
     }
 }
@@ -322,10 +328,15 @@ fn action_trigger_gmc_supernova_shock(
                 shockwave_radius: 12.0,
             },
             SpinState {
-                spin_vector: DVec3::new(0.0, 1.0, 0.0),
+                spin_vector: DVec3::new(
+                    15.0_f64.to_radians().sin(),
+                    15.0_f64.to_radians().cos(),
+                    0.0,
+                ),
                 rotation_period_hours: 0.001,
                 axial_tilt_degrees: 15.0,
             },
+            crate::simulation::neutron_stars::PulsarGlitchState::default(),
             ElectromagneticFieldState {
                 magnetic_field_gauss: 1.0e12,
                 rotation_period_sec: 0.033,

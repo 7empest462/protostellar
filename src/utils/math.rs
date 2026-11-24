@@ -232,7 +232,7 @@ pub fn position_at_true_anomaly_dvec_with_p(
         return None;
     }
     let r = p / denom;
-    if !(0.0..=2000.0).contains(&r) || r == 0.0 {
+    if !r.is_finite() || r <= 0.0 {
         return None;
     }
     Some(elements.periapsis_dir * (r * cos_nu) + elements.semilatus_dir * (r * sin_nu))

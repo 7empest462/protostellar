@@ -120,7 +120,8 @@ fn spawn_kepler_16_planets(
         ))
         .id();
 
-    let r_moon_orbit = 0.0150;
+    // True-scale habitable exomoon orbit (~673,000 km, outside Kepler-16b's ring system)
+    let r_moon_orbit = 0.0045;
     let v_moon = (G_ASTRO * m_planet / r_moon_orbit).sqrt();
     let p_moon_yr =
         2.0 * std::f64::consts::PI * (r_moon_orbit.powi(3) / (G_ASTRO * m_planet)).sqrt();

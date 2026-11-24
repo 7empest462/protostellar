@@ -237,6 +237,7 @@ pub fn apply_pebble_accretion(
     sim_time: Res<SimTime>,
     disk_params: Res<DiskParameters>,
     scenario_state: Option<Res<ActiveScenarioState>>,
+    star_query: Query<Option<&SimPosition>, With<CentralStar>>,
     mut bodies_query: Query<
         (
             Entity,
@@ -278,6 +279,11 @@ pub fn apply_pebble_accretion(
         return;
     }
 
+    let star_pos = star_query
+        .iter()
+        .flatten()
+        .next()
+        .map_or(DVec3::ZERO, |p| p.0);
     let raw_dt = if sim_time.current_dt_yr > 0.0 {
         sim_time.current_dt_yr
     } else {
@@ -303,7 +309,7 @@ pub fn apply_pebble_accretion(
             continue;
         }
 
-        let r_au = pos.0.length();
+        let r_au = (pos.0 - star_pos).length();
         if r_au < disk_params.inner_radius_au || r_au > disk_params.outer_radius_au {
             continue;
         }

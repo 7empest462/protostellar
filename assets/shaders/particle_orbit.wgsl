@@ -39,6 +39,48 @@ const PI: f32 = 3.141592653589793;
 var<workgroup> shared_massive_bodies: array<vec4<f32>, 32>;
 var<workgroup> wg_alive_count: atomic<u32>;
 
+fn compute_newtonian_accel(
+    p_pos: vec3<f32>,
+    star: vec3<f32>,
+    n_bodies: u32,
+    is_massive_central: bool,
+    max_a: f32,
+) -> vec3<f32> {
+    var acc = vec3<f32>(0.0, 0.0, 0.0);
+    if (uniforms.star_mass > 0.0) {
+        let to_star = star - p_pos;
+        let d2 = max(dot(to_star, to_star) + uniforms.softening_sq, 1.0e-8);
+        let m_eff = uniforms.star_mass * (1.0 - 0.0005);
+        acc = acc + to_star * (uniforms.g_const * m_eff / (d2 * sqrt(d2)));
+    }
+    for (var j: u32 = 0u; j < n_bodies; j = j + 1u) {
+        let mb = shared_massive_bodies[j];
+        let m_body_mass = mb.w;
+        if (m_body_mass <= 0.0) {
+            continue;
+        }
+        let to_body = mb.xyz - p_pos;
+        let dist_sq = dot(to_body, to_body) + uniforms.softening_sq;
+        let min_eff_sq = select(
+            select(0.000001, 0.0004, m_body_mass >= 0.08),
+            0.04,
+            is_massive_central,
+        );
+        let eff_d2 = max(dist_sq, min_eff_sq);
+        acc = acc + to_body * (uniforms.g_const * m_body_mass / (eff_d2 * sqrt(eff_d2)));
+    }
+    if (uniforms.tractor_pos_mass.w > 0.0) {
+        let to_trac = uniforms.tractor_pos_mass.xyz - p_pos;
+        let d2 = dot(to_trac, to_trac) + 0.005 * 0.005;
+        acc = acc + to_trac * (uniforms.g_const * uniforms.tractor_pos_mass.w / (d2 * sqrt(d2)));
+    }
+    let a_mag = length(acc);
+    if (a_mag > max_a) {
+        acc = acc * (max_a / a_mag);
+    }
+    return acc;
+}
+
 @compute @workgroup_size(64)
 fn main(
     @builtin(global_invocation_id) gid: vec3<u32>,
@@ -53,180 +95,305 @@ fn main(
     }
     workgroupBarrier();
 
+    let gas_drag_enabled = (uniforms.enable_gas_drag & 1u) != 0u;
+    let record_alive = (uniforms.enable_gas_drag & 2u) == 0u;
+    let dt = max(uniforms.dt, 0.0);
+
     let idx = gid.x;
     if (idx < uniforms.num_particles && idx < arrayLength(&particles)) {
         var p = particles[idx];
         let mass = p.pos_mass.w;
         if (mass > 0.0) {
-            var killed = false;
-            let star = uniforms.star_pos;
-            var pos = p.pos_mass.xyz;
-            let dx = pos.x - star.x;
-            let dz = pos.z - star.z;
-            let min_r = max(uniforms.inner_radius * 0.5, 0.001);
-            var r = max(sqrt(dx * dx + dz * dz), min_r);
-            var phi = atan2(dz, dx);
-            let prev_phi = phi;
-
-            // Effective stellar mass (radiation pressure reduces effective gravity by ~0.05%)
-            let m_eff = uniforms.star_mass * (1.0 - 0.0005);
-            let omega = sqrt(uniforms.g_const * m_eff / (r * r * r));
-            let v_k = omega * r;
-            let v_circ_prev = vec3<f32>(-v_k * sin(prev_phi), 0.0, v_k * cos(prev_phi));
-            let has_prev_vel = dot(p.vel_temp.xyz, p.vel_temp.xyz) > 1.0e-10;
-            let v_pert = select(
-                vec3<f32>(0.0, 0.0, 0.0),
-                (p.vel_temp.xyz - v_circ_prev) * exp(-2.5 * uniforms.dt),
-                has_prev_vel,
-            );
-
-            // Smooth orbital phase advance
-            phi = phi + omega * uniforms.dt;
-            phi = phi - floor(phi / (2.0 * PI)) * (2.0 * PI);
-
-            // Aerodynamic Gas Drag & Secular Inward Drift with Dual Pressure Traps
-            // (Inner silicate trap ~0.35 AU & cold-finger water snow line ~2.7-3.65 AU)
-            if (uniforms.enable_gas_drag != 0u && uniforms.gas_scale > 0.001) {
-                let r_norm = max(r / 1.0, 0.01);
-                let h_norm = 0.033 * pow(r_norm, 0.25);
-                let h_scale = max(0.030 * r * pow(r_norm, 0.25), 0.0001);
-                let z_atten = exp(-0.5 * (pos.y * pos.y) / (h_scale * h_scale));
-                let eta_0 = 0.5 * h_norm * h_norm * 3.25;
-
-                let snow_line = select(2.7, uniforms.snow_line_au, uniforms.snow_line_au > 0.1);
-                let dr_snow = r - snow_line;
-                let snow_trap = 1.0 - 1.85 * exp(-(dr_snow * dr_snow) / (2.0 * 0.25 * 0.25));
-
-                let inner_trap_r = max(uniforms.inner_radius * 2.0, 0.35);
-                let dr_inner = r - inner_trap_r;
-                let inner_trap = select(
-                    1.0,
-                    1.0 - 1.65 * exp(-(dr_inner * dr_inner) / (2.0 * 0.16 * 0.16)),
-                    r < 1.8,
-                );
-
-                let eta_eff = eta_0 * snow_trap * inner_trap;
-                let stokes = 0.055;
-                let drift_factor = (2.0 * stokes) / (1.0 + stokes * stokes);
-                let v_drift = -drift_factor * eta_eff * v_k * uniforms.gas_scale * z_atten;
-
-                let max_inward = select(r * 0.005, r * 0.0012, r < 2.0);
-                let radial_step = clamp(-v_drift * uniforms.dt, -r * 0.001, max_inward);
-                r = max(r - radial_step, uniforms.inner_radius * 0.95);
-            }
-
-            // Stellar Blast Shockwave & Photo-evaporative Dust Clearing
-            if (uniforms.shockwave_radius > 0.0) {
-                if (r < uniforms.shockwave_radius) {
-                    if (r < min(uniforms.shockwave_radius * 0.85, 1.6)) {
-                        p.pos_mass = vec4<f32>(0.0, -5000.0, 0.0, 0.0);
-                        particles[idx] = p;
-                        killed = true;
-                    } else {
-                        r = min(uniforms.shockwave_radius + 0.15, uniforms.outer_radius);
-                    }
-                } else if (abs(r - uniforms.shockwave_radius) < 1.0) {
-                    let shock_boost = (1.0 - abs(r - uniforms.shockwave_radius)) / 1.0;
-                    r = r + shock_boost * 1.5 * uniforms.dt;
+            if (dt <= 0.0) {
+                if (record_alive) {
+                    atomicAdd(&wg_alive_count, 1u);
                 }
-            }
+            } else {
+                var killed = false;
+                let star = uniforms.star_pos;
+                var pos = p.pos_mass.xyz;
+                let rel_star = pos - star;
+                let dx = rel_star.x;
+                let dz = rel_star.z;
+                let min_r = max(uniforms.inner_radius * 0.5, 0.001);
+                var r = max(sqrt(dx * dx + dz * dz), min_r);
+                let r_3d = max(length(rel_star), min_r);
+                let safe_star_mass = max(uniforms.star_mass, 1.0e-9);
+                let is_massive_central = uniforms.star_mass > 10.0;
+                var phi = atan2(dz, dx);
+                let prev_phi = phi;
 
-            if (!killed) {
-                // Bound particles within the disk
-                r = clamp(r, uniforms.inner_radius * 0.75, uniforms.outer_radius * 1.05);
+                // Effective stellar mass (radiation pressure reduces effective gravity by ~0.05%)
+                let m_eff = max(uniforms.star_mass, 0.0) * (1.0 - 0.0005);
+                let omega = sqrt(uniforms.g_const * m_eff / (r * r * r));
+                let v_k = omega * r;
+                let v_circ_prev = vec3<f32>(-v_k * sin(prev_phi), 0.0, v_k * cos(prev_phi));
+                let has_prev_vel = dot(p.vel_temp.xyz, p.vel_temp.xyz) > 1.0e-10;
+                let cur_vel = select(v_circ_prev, p.vel_temp.xyz, has_prev_vel);
 
-                // Baseline coordinates with vertical flared scale-height confinement
-                pos.x = star.x + r * cos(phi);
-                let h_disk = max(0.030 * r * pow(r / 1.0, 0.25), 0.0002);
-                pos.y = clamp(pos.y * exp(-0.02 * uniforms.dt), -h_disk * 2.5, h_disk * 2.5);
-                pos.z = star.z + r * sin(phi);
-
-                // Baseline circular velocity plus carried non-circular perturbation
-                var vel = vec3<f32>(-v_k * sin(phi), 0.0, v_k * cos(phi)) + v_pert;
-
-                // Phase 2: Planetary Perturbations & Hill-Sphere Resonant Clearing (cached via workgroup LDS)
-                var a_pert = vec3<f32>(0.0, 0.0, 0.0);
+                // Scan massive bodies for companion dominance and max system mass
                 let n_bodies = min(uniforms.num_massive_bodies, 32u);
+                var max_mb_mass: f32 = 0.0;
+                var is_companion_dominated = false;
+                var best_comp_score: f32 = 0.0;
+                var dom_mass: f32 = 0.0;
+                var dom_d: f32 = 1.0;
+
                 for (var j: u32 = 0u; j < n_bodies; j = j + 1u) {
                     let mb = shared_massive_bodies[j];
-                    let m_body_mass = mb.w;
-                    if (m_body_mass <= 0.0) {
+                    let m_body = mb.w;
+                    if (m_body <= 0.0) {
                         continue;
                     }
+                    max_mb_mass = max(max_mb_mass, m_body);
+                    if (m_body >= 0.08) {
+                        let d_comp = max(length(mb.xyz - pos), 0.001);
+                        let comp_r_star = max(length(mb.xyz - star), 0.001);
+                        let comp_hill = comp_r_star * pow(m_body / (3.0 * safe_star_mass), 0.3333333);
+                        let grav_dom = (m_body / (d_comp * d_comp)) >= (safe_star_mass / (r_3d * r_3d)) * 0.25;
+                        let in_capture_zone = d_comp < min(max(comp_hill * 1.5, 4.0), comp_r_star * 0.75);
+                        if (grav_dom || in_capture_zone) {
+                            is_companion_dominated = true;
+                        }
+                        let score = m_body / (d_comp * d_comp);
+                        if (score > best_comp_score) {
+                            best_comp_score = score;
+                            dom_mass = m_body;
+                            dom_d = d_comp;
+                        }
+                    }
+                }
 
-                    let to_body = mb.xyz - pos;
-                    let dist_sq = dot(to_body, to_body) + uniforms.softening_sq;
-                    let dist = sqrt(dist_sq);
+                let is_massive_system = max(uniforms.star_mass, max_mb_mass) > 10.0;
+                let max_a = select(2500.0, 45000.0, is_massive_system);
+                let max_speed = select(300.0, 8000.0, is_massive_system);
+                let specific_energy = 0.5 * dot(cur_vel, cur_vel) - uniforms.g_const * max(uniforms.star_mass, 0.0) / r_3d;
+                let is_unbound = specific_energy >= 0.0;
+                let use_newtonian = is_companion_dominated || (r > uniforms.outer_radius * 1.10) || is_unbound;
 
-                    // Planetary Accretion Check: If particle enters physical/bound envelope, absorb it!
-                    let p_dist_au = max(length(mb.xyz - star), 0.001);
-                    let hill_r = p_dist_au * pow(m_body_mass / (3.0 * uniforms.star_mass), 0.3333333);
-                    let physical_r = clamp(0.0000426 * pow(m_body_mass / 0.000003003, 0.3333333), 0.00001, 0.010);
-                    let is_massive = uniforms.star_mass > 10.0;
-                    let max_acc = select(0.005, 0.85, is_massive);
-                    let acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max_acc);
+                var vel = cur_vel;
 
-                    if (dist < acc_r) {
-                        // Accreted! Record into compact atomic summary and mark particle slot dead
-                        atomicAdd(&accretion_summary[j], 1u);
-                        p.pos_mass = vec4<f32>(0.0, -5000.0, 0.0, -(1.0 + f32(j)));
-                        p.vel_temp = vec4<f32>(0.0, 0.0, 0.0, 0.0);
-                        particles[idx] = p;
-                        killed = true;
-                        break;
+                if (use_newtonian) {
+                    // Pure 3D Newtonian KDK with adaptive inner substepping for companion-captured,
+                    // outer-disk, or unbound particles (skips central-star circularization & midplane clamp).
+                    var min_period: f32 = 1.0e9;
+                    if (dom_mass > 0.0) {
+                        min_period = min(
+                            min_period,
+                            2.0 * PI * sqrt((dom_d * dom_d * dom_d) / max(uniforms.g_const * dom_mass, 1.0e-9)),
+                        );
+                    }
+                    if (uniforms.star_mass > 0.0) {
+                        min_period = min(
+                            min_period,
+                            2.0 * PI * sqrt((r_3d * r_3d * r_3d) / max(uniforms.g_const * uniforms.star_mass, 1.0e-9)),
+                        );
+                    }
+                    let inner_steps = clamp(u32(ceil(dt / max(min_period * 0.05, 1.0e-4))), 1u, 32u);
+                    let h = dt / f32(inner_steps);
+                    let half_h = 0.5 * h;
+                    var acc = compute_newtonian_accel(pos, star, n_bodies, is_massive_central, max_a);
+
+                    for (var s: u32 = 0u; s < inner_steps; s = s + 1u) {
+                        vel = vel + acc * half_h;
+                        let v_half_mag = length(vel);
+                        if (v_half_mag > max_speed) {
+                            vel = vel * (max_speed / v_half_mag);
+                        }
+                        pos = pos + vel * h;
+
+                        acc = compute_newtonian_accel(pos, star, n_bodies, is_massive_central, max_a);
+                        vel = vel + acc * half_h;
+                        let v_end_mag = length(vel);
+                        if (v_end_mag > max_speed) {
+                            vel = vel * (max_speed / v_end_mag);
+                        }
+
+                        for (var j: u32 = 0u; j < n_bodies; j = j + 1u) {
+                            let mb = shared_massive_bodies[j];
+                            let m_body_mass = mb.w;
+                            if (m_body_mass <= 0.0) {
+                                continue;
+                            }
+                            let to_body = mb.xyz - pos;
+                            let dist = sqrt(dot(to_body, to_body) + uniforms.softening_sq);
+                            let p_dist_au = max(length(mb.xyz - star), 0.001);
+                            let hill_r = p_dist_au * pow(m_body_mass / (3.0 * safe_star_mass), 0.3333333);
+                            let physical_r = clamp(0.0000426 * pow(m_body_mass / 0.000003003, 0.3333333), 0.00001, 0.010);
+                            let max_acc = select(0.005, 0.85, is_massive_system);
+                            let acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max(physical_r, max_acc));
+
+                            if (dist < acc_r) {
+                                atomicAdd(&accretion_summary[j], 1u);
+                                p.pos_mass = vec4<f32>(0.0, -5000.0, 0.0, -(1.0 + f32(j)));
+                                p.vel_temp = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+                                particles[idx] = p;
+                                killed = true;
+                                break;
+                            }
+                        }
+                        if (killed) {
+                            break;
+                        }
+                    }
+                } else {
+                    let v_pert = select(
+                        vec3<f32>(0.0, 0.0, 0.0),
+                        (p.vel_temp.xyz - v_circ_prev) * exp(-2.5 * dt),
+                        has_prev_vel,
+                    );
+
+                    // Smooth orbital phase advance
+                    phi = phi + omega * dt;
+                    phi = phi - floor(phi / (2.0 * PI)) * (2.0 * PI);
+
+                    // Aerodynamic Gas Drag & Secular Inward Drift with Dual Pressure Traps
+                    // (Inner silicate trap ~0.35 AU & cold-finger water snow line ~2.7-3.65 AU)
+                    // Only apply central-star disk gas drag inside the primary protoplanetary disk so
+                    // particles captured by an escaping companion/intruder star are not pulled back.
+                    if (gas_drag_enabled && uniforms.gas_scale > 0.001 && r <= uniforms.outer_radius * 1.10) {
+                        let r_norm = max(r / 1.0, 0.01);
+                        let h_norm = 0.033 * pow(r_norm, 0.25);
+                        let h_scale = max(0.030 * r * pow(r_norm, 0.25), 0.0001);
+                        let z_atten = exp(-0.5 * (pos.y * pos.y) / (h_scale * h_scale));
+                        let eta_0 = 0.5 * h_norm * h_norm * 3.25;
+
+                        let snow_line = select(2.7, uniforms.snow_line_au, uniforms.snow_line_au > 0.1);
+                        let dr_snow = r - snow_line;
+                        let snow_trap = 1.0 - 1.85 * exp(-(dr_snow * dr_snow) / (2.0 * 0.25 * 0.25));
+
+                        let inner_trap_r = max(uniforms.inner_radius * 2.0, 0.35);
+                        let dr_inner = r - inner_trap_r;
+                        let inner_trap = select(
+                            1.0,
+                            1.0 - 1.65 * exp(-(dr_inner * dr_inner) / (2.0 * 0.16 * 0.16)),
+                            r < 1.8,
+                        );
+
+                        let eta_eff = eta_0 * snow_trap * inner_trap;
+                        let stokes = 0.055;
+                        let drift_factor = (2.0 * stokes) / (1.0 + stokes * stokes);
+                        let v_drift = -drift_factor * eta_eff * v_k * uniforms.gas_scale * z_atten;
+
+                        let max_inward = select(r * 0.005, r * 0.0012, r < 2.0);
+                        let radial_step = clamp(-v_drift * dt, -r * 0.001, max_inward);
+                        r = max(r - radial_step, uniforms.inner_radius * 0.95);
                     }
 
-                    // Planetary Hill-Sphere resonance with numerical close-encounter softening
-                    let min_eff_sq = select(0.000001, 0.04, is_massive);
-                    let eff_dist_sq = max(dist_sq, min_eff_sq);
-                    let inv_dist3 = 1.0 / (eff_dist_sq * sqrt(eff_dist_sq));
-                    let f_grav = uniforms.g_const * m_body_mass * inv_dist3;
-                    a_pert = a_pert + to_body * f_grav;
+                    // Stellar Blast Shockwave & Photo-evaporative Dust Clearing
+                    if (uniforms.shockwave_radius > 0.0) {
+                        if (r < uniforms.shockwave_radius) {
+                            if (r < min(uniforms.shockwave_radius * 0.85, 1.6)) {
+                                p.pos_mass = vec4<f32>(0.0, -5000.0, 0.0, 0.0);
+                                particles[idx] = p;
+                                killed = true;
+                            } else {
+                                r = min(uniforms.shockwave_radius + 0.15, uniforms.outer_radius);
+                            }
+                        } else if (abs(r - uniforms.shockwave_radius) < 1.0) {
+                            let shock_boost = (1.0 - abs(r - uniforms.shockwave_radius)) / 1.0;
+                            r = r + shock_boost * 1.5 * dt;
+                        }
+                    }
+
+                    if (!killed) {
+                        // Keep particles outside the star's inner sublimation cavity without artificially
+                        // walling off escaping or companion-captured circumstellar disks at outer_radius.
+                        let escape_limit = max(uniforms.outer_radius * 12.0, 600.0);
+                        r = clamp(r, uniforms.inner_radius * 0.75, escape_limit);
+
+                        // Baseline coordinates with vertical flared scale-height confinement
+                        pos.x = star.x + r * cos(phi);
+                        let h_disk = max(0.030 * r * pow(r / 1.0, 0.25), 0.0002);
+                        pos.y = clamp(pos.y * exp(-0.02 * dt), -h_disk * 2.5, h_disk * 2.5);
+                        pos.z = star.z + r * sin(phi);
+
+                        // Baseline circular velocity plus carried non-circular perturbation
+                        vel = vec3<f32>(-v_k * sin(phi), 0.0, v_k * cos(phi)) + v_pert;
+
+                        // Phase 2: Planetary Perturbations & Hill-Sphere Resonant Clearing (cached via workgroup LDS)
+                        var a_pert = vec3<f32>(0.0, 0.0, 0.0);
+                        for (var j: u32 = 0u; j < n_bodies; j = j + 1u) {
+                            let mb = shared_massive_bodies[j];
+                            let m_body_mass = mb.w;
+                            if (m_body_mass <= 0.0) {
+                                continue;
+                            }
+
+                            let to_body = mb.xyz - pos;
+                            let dist_sq = dot(to_body, to_body) + uniforms.softening_sq;
+                            let dist = sqrt(dist_sq);
+
+                            // Planetary Accretion Check: If particle enters physical/bound envelope, absorb it!
+                            let p_dist_au = max(length(mb.xyz - star), 0.001);
+                            let hill_r = p_dist_au * pow(m_body_mass / (3.0 * safe_star_mass), 0.3333333);
+                            let physical_r = clamp(0.0000426 * pow(m_body_mass / 0.000003003, 0.3333333), 0.00001, 0.010);
+                            let max_acc = select(0.005, 0.85, is_massive_system);
+                            let acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max(physical_r, max_acc));
+
+                            if (dist < acc_r) {
+                                // Accreted! Record into compact atomic summary and mark particle slot dead
+                                atomicAdd(&accretion_summary[j], 1u);
+                                p.pos_mass = vec4<f32>(0.0, -5000.0, 0.0, -(1.0 + f32(j)));
+                                p.vel_temp = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+                                particles[idx] = p;
+                                killed = true;
+                                break;
+                            }
+
+                            // Planetary Hill-Sphere resonance with numerical close-encounter softening
+                            let min_eff_sq = select(0.000001, 0.04, is_massive_central);
+                            let eff_dist_sq = max(dist_sq, min_eff_sq);
+                            let inv_dist3 = 1.0 / (eff_dist_sq * sqrt(eff_dist_sq));
+                            let f_grav = uniforms.g_const * m_body_mass * inv_dist3;
+                            a_pert = a_pert + to_body * f_grav;
+                        }
+
+                        if (!killed) {
+                            // Phase 2: Player Gravitational Tractor
+                            if (uniforms.tractor_pos_mass.w > 0.0) {
+                                let to_trac = uniforms.tractor_pos_mass.xyz - pos;
+                                let dist_sq = dot(to_trac, to_trac) + 0.005 * 0.005;
+                                let dist = sqrt(dist_sq);
+                                let f_trac = uniforms.g_const * uniforms.tractor_pos_mass.w / (dist_sq * dist);
+                                a_pert = a_pert + to_trac * f_trac;
+                            }
+
+                            // Acceleration limiting to protect against numerical kicks
+                            let a_mag = length(a_pert);
+                            if (a_mag > max_a) {
+                                a_pert = a_pert * (max_a / a_mag);
+                            }
+
+                            // Apply acceleration perturbations and carried non-circular drift smoothly
+                            vel = vel + a_pert * dt;
+                            pos = pos + v_pert * dt + a_pert * (0.5 * dt * dt);
+                            pos.y = clamp(pos.y, -h_disk * 2.8, h_disk * 2.8);
+
+                            // Enforce cosmic speed limit (AU/yr)
+                            let speed = length(vel);
+                            if (speed > max_speed) {
+                                vel = vel * (max_speed / speed);
+                            }
+                        }
+                    }
                 }
 
                 if (!killed) {
-                    // Phase 2: Player Gravitational Tractor
-                    if (uniforms.tractor_pos_mass.w > 0.0) {
-                        let to_trac = uniforms.tractor_pos_mass.xyz - pos;
-                        let dist_sq = dot(to_trac, to_trac) + 0.005 * 0.005;
-                        let dist = sqrt(dist_sq);
-                        let f_trac = uniforms.g_const * uniforms.tractor_pos_mass.w / (dist_sq * dist);
-                        a_pert = a_pert + to_trac * f_trac;
-                    }
-
-                    // Acceleration limiting to protect against numerical kicks
-                    let a_mag = length(a_pert);
-                    let max_a = select(2500.0, 45000.0, uniforms.star_mass > 10.0);
-                    if (a_mag > max_a) {
-                        a_pert = a_pert * (max_a / a_mag);
-                    }
-
-                    // Apply acceleration perturbations and carried non-circular drift smoothly
-                    vel = vel + a_pert * uniforms.dt;
-                    pos = pos + v_pert * uniforms.dt + a_pert * (0.5 * uniforms.dt * uniforms.dt);
-                    pos.y = clamp(pos.y, -h_disk * 2.8, h_disk * 2.8);
-
-                    // Enforce cosmic speed limit (AU/yr)
-                    let speed = length(vel);
-                    let max_speed = select(300.0, 8000.0, uniforms.star_mass > 10.0);
-                    if (speed > max_speed) {
-                        vel = vel * (max_speed / speed);
-                    }
-
-                    // Restrain particles within disk boundaries
+                    // Allow stolen disks and ejected debris to travel freely with escaping stars
+                    // far beyond outer_radius; only enforce the inner sublimation floor and a
+                    // deep-space retirement ceiling at 12x outer_radius (>= 600 AU).
                     let delta_xz = pos.xz - star.xz;
                     let p_r = length(delta_xz);
+                    let p_r_3d = length(pos - star);
                     let unit_dir = select(vec2<f32>(1.0, 0.0), delta_xz / max(p_r, 1e-5), p_r > 1e-5);
-                    if (p_r > uniforms.outer_radius * 1.15) {
-                        let clamped_r = uniforms.outer_radius * 1.05;
-                        pos.x = star.x + unit_dir.x * clamped_r;
-                        pos.z = star.z + unit_dir.y * clamped_r;
-                        let v_rad = dot(vel.xz, unit_dir);
-                        if (v_rad > 0.0) {
-                            vel.x = vel.x - unit_dir.x * v_rad * 0.85;
-                            vel.z = vel.z - unit_dir.y * v_rad * 0.85;
-                        }
-                    } else if (p_r < uniforms.inner_radius * 0.85) {
+                    let deep_space_limit = max(uniforms.outer_radius * 12.0, 600.0);
+                    if (p_r > deep_space_limit || p_r_3d > deep_space_limit) {
+                        p.pos_mass = vec4<f32>(0.0, -5000.0, 0.0, 0.0);
+                        p.vel_temp = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+                        particles[idx] = p;
+                        killed = true;
+                    } else if (p_r_3d < uniforms.inner_radius * 0.85) {
                         let clamped_r = uniforms.inner_radius * 0.95;
                         pos.x = star.x + unit_dir.x * clamped_r;
                         pos.z = star.z + unit_dir.y * clamped_r;
@@ -237,21 +404,26 @@ fn main(
                         }
                     }
 
-                    // Blackbody temperature calculation
-                    let temp = uniforms.ref_temp_1au * pow(r / 1.0, -0.5);
+                    if (!killed) {
+                        // Blackbody temperature calculation using post-integration 3D radius
+                        let r_temp = max(length(pos - star), 0.01);
+                        let temp = uniforms.ref_temp_1au * pow(r_temp, -0.5);
 
-                    p.pos_mass = vec4<f32>(pos, mass);
-                    p.vel_temp = vec4<f32>(vel, temp);
-                    particles[idx] = p;
+                        p.pos_mass = vec4<f32>(pos, mass);
+                        p.vel_temp = vec4<f32>(vel, temp);
+                        particles[idx] = p;
 
-                    atomicAdd(&wg_alive_count, 1u);
+                        if (record_alive) {
+                            atomicAdd(&wg_alive_count, 1u);
+                        }
+                    }
                 }
             }
         }
     }
 
     workgroupBarrier();
-    if (lid == 0u) {
+    if (lid == 0u && record_alive) {
         let local_alive = atomicLoad(&wg_alive_count);
         if (local_alive > 0u) {
             atomicAdd(&accretion_summary[32], local_alive);

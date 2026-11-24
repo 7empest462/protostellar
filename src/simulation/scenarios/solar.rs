@@ -630,7 +630,7 @@ fn spawn_jupiter_satellites(
         j_mass,
         SatelliteMoonParams {
             name: "Io (Volcanic Moon)",
-            semi_major_axis_au: 0.0068,
+            semi_major_axis_au: 0.002_819,
             mass: 0.015 * EARTH_MASS_SOLAR,
             radius: EARTH_RADIUS_AU * 0.286,
             temperature: 130.0,
@@ -662,7 +662,7 @@ fn spawn_jupiter_satellites(
         j_mass,
         SatelliteMoonParams {
             name: "Europa (Cryotectonic Moon)",
-            semi_major_axis_au: 0.0095,
+            semi_major_axis_au: 0.004_486,
             mass: 0.008 * EARTH_MASS_SOLAR,
             radius: EARTH_RADIUS_AU * 0.245,
             temperature: 102.0,
@@ -694,7 +694,7 @@ fn spawn_jupiter_satellites(
         j_mass,
         SatelliteMoonParams {
             name: "Ganymede (Magnetic Moon)",
-            semi_major_axis_au: 0.0130,
+            semi_major_axis_au: 0.007_155,
             mass: 0.025 * EARTH_MASS_SOLAR,
             radius: EARTH_RADIUS_AU * 0.413,
             temperature: 110.0,
@@ -726,7 +726,7 @@ fn spawn_jupiter_satellites(
         j_mass,
         SatelliteMoonParams {
             name: "Callisto (Cratered Moon)",
-            semi_major_axis_au: 0.0175,
+            semi_major_axis_au: 0.012_585,
             mass: 0.018 * EARTH_MASS_SOLAR,
             radius: EARTH_RADIUS_AU * 0.378,
             temperature: 120.0,
@@ -772,7 +772,7 @@ fn spawn_saturn_satellites(
         s_mass,
         SatelliteMoonParams {
             name: "Enceladus (Cryo Moon)",
-            semi_major_axis_au: 0.0055,
+            semi_major_axis_au: 0.001_591,
             mass: 1.8e-5 * EARTH_MASS_SOLAR,
             radius: EARTH_RADIUS_AU * 0.0395,
             temperature: 75.0,

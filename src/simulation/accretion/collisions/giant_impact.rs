@@ -48,16 +48,11 @@ fn compute_giant_impact_kinematics(
     let p_phys_r = ((3.0 * pair.p_m / p_density_est) / (4.0 * PI))
         .cbrt()
         .max(EARTH_RADIUS_AU * 0.3);
-    let visual_r = {
-        let ratio = (p_phys_r as f32 / 0.00465).max(1e-6);
-        f64::from(0.025 * ratio.powf(0.45))
-    };
-    let orbit_dist_au = (d_impact * (1.2 + 0.8 * b))
-        .max(EARTH_RADIUS_AU * 1.5)
-        .max(p_phys_r * 3.0)
-        .max(visual_r * 1.50)
-        .max(r_contact * 1.50)
-        .max(0.0075);
+    // True 1:1 Roche-safe post-impact moon formation distance (no artificial visual inflation floor)
+    let orbit_dist_au = (d_impact * (1.5 + 1.2 * b))
+        .max(EARTH_RADIUS_AU * 4.0)
+        .max(p_phys_r * 4.0)
+        .max(r_contact * 2.0);
     let p_moon_yr = 2.0
         * std::f64::consts::PI
         * (orbit_dist_au.powi(3) / (G_ASTRO * total_system_mass.max(1e-8))).sqrt();
