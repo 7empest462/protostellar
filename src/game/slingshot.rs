@@ -57,24 +57,67 @@ fn compute_cursor_plane_coords(
     camera: &Camera,
     camera_transform: &GlobalTransform,
     origin: crate::rendering::origin::RenderOrigin,
+    plane_sim_y: f64,
 ) -> Option<DVec3> {
     let cursor_pos = window.cursor_position()?;
     let ray = camera
         .viewport_to_world(camera_transform, cursor_pos)
         .ok()?;
     if ray.direction.y.abs() > 1e-5 {
-        let plane_y = (-origin.0.y) as f32;
+        let plane_y = (plane_sim_y - origin.0.y) as f32;
         let t = (plane_y - ray.origin.y) / ray.direction.y;
         if t > 0.0 {
             let hit = ray.origin + *ray.direction * t;
             let hit_sim = origin.to_sim(hit);
-            Some(DVec3::new(hit_sim.x, 0.0, hit_sim.z))
+            Some(DVec3::new(hit_sim.x, plane_sim_y, hit_sim.z))
         } else {
             None
         }
     } else {
         None
     }
+}
+
+fn pick_slingshot_body_3d(
+    window: &Window,
+    camera: &Camera,
+    camera_transform: &GlobalTransform,
+    origin: crate::rendering::origin::RenderOrigin,
+    plane_pt: Option<DVec3>,
+    bodies_query: &SlingshotBodiesQuery,
+) -> Option<(Entity, DVec3)> {
+    let mut nearest_ent: Option<(Entity, DVec3)> = None;
+    let mut min_score = 0.35f64;
+
+    let opt_ray = window
+        .cursor_position()
+        .and_then(|cp| camera.viewport_to_world(camera_transform, cp).ok());
+
+    for (ent, pos, rad, _, _body, _, opt_tf) in bodies_query.iter() {
+        let vis_r = opt_tf.map_or(rad.0 as f32 * 1.5, |tf| tf.scale.x * 1.25);
+        let hit_radius = f64::from(vis_r).clamp(0.015, 0.35);
+
+        let mut best_d = f64::MAX;
+        if let Some(ray) = opt_ray {
+            let center_render = origin.to_render(pos.0);
+            let to_center = center_render - ray.origin;
+            let proj = to_center.dot(*ray.direction);
+            if proj > 0.0 {
+                let closest = ray.origin + *ray.direction * proj;
+                best_d = best_d.min(f64::from(closest.distance(center_render)));
+            }
+        }
+        if let Some(pt) = plane_pt {
+            best_d = best_d.min((pos.0 - pt).length());
+        }
+
+        if best_d < hit_radius && best_d < min_score {
+            min_score = best_d;
+            nearest_ent = Some((ent, pos.0));
+        }
+    }
+
+    nearest_ent
 }
 
 type SlingshotBodiesQuery<'w, 's> = Query<
@@ -91,14 +134,20 @@ type SlingshotBodiesQuery<'w, 's> = Query<
     ),
 >;
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Slingshot release coordinates impulse or world spawn, camera focus, and energy rebaseline"
+)]
 fn execute_slingshot_release(
     commands: &mut Commands,
     slingshot_state: &mut SlingshotState,
     bodies_query: &mut SlingshotBodiesQuery,
     pan_orbit_query: &mut Query<&mut PanOrbitCamera>,
     player_state: &mut PlayerInteractionState,
+    energy_monitor: Option<&mut EnergyMonitor>,
     star_mass: f64,
     star_pos: DVec3,
+    star_vel: DVec3,
     toast: &mut NotificationToast,
 ) {
     if let (Some(origin), Some(current)) =
@@ -114,6 +163,9 @@ fn execute_slingshot_release(
             if let Some(target_ent) = slingshot_state.target_entity {
                 if let Ok((_, _, _, mut vel, body, _, _)) = bodies_query.get_mut(target_ent) {
                     vel.0 += launch_velocity;
+                    if let Some(em) = energy_monitor {
+                        em.request_rebaseline();
+                    }
                     toast.message = format!(
                         "⚡ Slingshot Impulse: {:+.1} km/s applied to {}!",
                         v_kms, body.name
@@ -121,13 +173,17 @@ fn execute_slingshot_release(
                     toast.timer = 4.0;
                 }
             } else {
+                let world_launch_vel = star_vel + launch_velocity;
                 let new_ent = spawn_slingshot_world(
                     commands,
                     slingshot_state.archetype,
                     origin,
-                    launch_velocity,
+                    world_launch_vel,
                     star_mass,
                 );
+                if let Some(em) = energy_monitor {
+                    em.request_rebaseline();
+                }
 
                 player_state.selected_entity = Some(new_ent);
                 if let Ok(mut cam) = pan_orbit_query.single_mut() {
@@ -232,6 +288,60 @@ fn update_slingshot_drag_feedback(
     toast.timer = 0.25;
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tracks moving target origin and updates live HUD drag feedback"
+)]
+fn update_active_slingshot_drag(
+    window: &Window,
+    camera: &Camera,
+    camera_transform: &GlobalTransform,
+    origin: crate::rendering::origin::RenderOrigin,
+    slingshot_state: &mut SlingshotState,
+    bodies_query: &SlingshotBodiesQuery,
+    star_pos: DVec3,
+    star_vel: DVec3,
+    star_mass: f64,
+    toast: &mut NotificationToast,
+) {
+    let mut active_plane_y = star_pos.y;
+    if let Some(target_ent) = slingshot_state.target_entity {
+        if let Ok((_, live_pos, ..)) = bodies_query.get(target_ent) {
+            if let (Some(prev_orig), Some(prev_curr)) =
+                (slingshot_state.drag_origin, slingshot_state.drag_current)
+            {
+                let aim_delta = prev_curr - prev_orig;
+                slingshot_state.drag_origin = Some(live_pos.0);
+                slingshot_state.drag_current = Some(live_pos.0 + aim_delta);
+            } else {
+                slingshot_state.drag_origin = Some(live_pos.0);
+            }
+            active_plane_y = live_pos.0.y;
+        } else {
+            slingshot_state.target_entity = None;
+        }
+    } else if let Some(orig) = slingshot_state.drag_origin {
+        active_plane_y = orig.y;
+    }
+
+    if let Some(plane_pt) =
+        compute_cursor_plane_coords(window, camera, camera_transform, origin, active_plane_y)
+    {
+        slingshot_state.drag_current = Some(plane_pt);
+    }
+    let target_state = slingshot_state
+        .target_entity
+        .and_then(|ent| bodies_query.get(ent).ok().map(|t| (t.3.0, t.5.0)));
+    update_slingshot_drag_feedback(
+        slingshot_state,
+        star_pos,
+        star_vel,
+        star_mass,
+        target_state,
+        toast,
+    );
+}
+
 /// System that handles interactive orbital slingshot clicks, aiming drag vector, and launching.
 #[allow(
     deprecated,
@@ -256,8 +366,9 @@ pub fn handle_slingshot_input(
         Query<(&SimPosition, &SimVelocity), With<CentralStar>>,
         SlingshotBodiesQuery,
     )>,
-    (opt_origin, focus, editable_query): (
+    (opt_origin, opt_energy_monitor, focus, editable_query): (
         Option<Res<crate::rendering::origin::RenderOrigin>>,
+        Option<ResMut<EnergyMonitor>>,
         Option<Res<bevy::input_focus::InputFocus>>,
         Query<(), With<bevy::text::EditableText>>,
     ),
@@ -267,6 +378,7 @@ pub fn handle_slingshot_input(
     }
 
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
+    let mut opt_energy_monitor = opt_energy_monitor;
     handle_slingshot_hotkeys(
         &keyboard,
         &mut slingshot_state,
@@ -295,58 +407,50 @@ pub fn handle_slingshot_input(
         )
     });
 
-    let hit_plane_coords = compute_cursor_plane_coords(window, camera, camera_transform, origin);
     let (star_pos, star_vel) = star_and_bodies
         .p0()
         .iter()
         .next()
         .map_or((DVec3::ZERO, DVec3::ZERO), |(p, v)| (p.0, v.0));
     let mut bodies_query = star_and_bodies.p1();
+    let ecliptic_plane_coords =
+        compute_cursor_plane_coords(window, camera, camera_transform, origin, star_pos.y);
 
-    // 1. Mouse down: Start drag
-    if mouse_buttons.just_pressed(MouseButton::Left)
-        && !cursor_over_ui
-        && let Some(plane_pt) = hit_plane_coords
-    {
-        let mut nearest_ent: Option<(Entity, DVec3)> = None;
-        let mut min_dist = 0.35f64;
-
-        for (ent, pos, rad, _, _body, _, opt_tf) in bodies_query.iter() {
-            // Target existing bodies using scaled visual surface radius
-            let vis_r = opt_tf.map_or(rad.0 as f32 * 1.5, |tf| tf.scale.x * 1.25);
-            let hit_radius = f64::from(vis_r).clamp(1e-6, 0.35);
-            let d = (pos.0 - plane_pt).length();
-            if d < hit_radius && d < min_dist {
-                min_dist = d;
-                nearest_ent = Some((ent, pos.0));
-            }
-        }
-
-        if let Some((target_ent, target_pos)) = nearest_ent {
+    // 1. Mouse down: Start drag (3D ray-sphere pick supports inclined bodies + ecliptic plane fallback)
+    if mouse_buttons.just_pressed(MouseButton::Left) && !cursor_over_ui {
+        if let Some((target_ent, target_pos)) = pick_slingshot_body_3d(
+            window,
+            camera,
+            camera_transform,
+            origin,
+            ecliptic_plane_coords,
+            &bodies_query,
+        ) {
             slingshot_state.target_entity = Some(target_ent);
             slingshot_state.drag_origin = Some(target_pos);
-            slingshot_state.drag_current = Some(plane_pt);
-        } else {
+            let target_plane_pt =
+                compute_cursor_plane_coords(window, camera, camera_transform, origin, target_pos.y)
+                    .unwrap_or(target_pos);
+            slingshot_state.drag_current = Some(target_plane_pt);
+        } else if let Some(plane_pt) = ecliptic_plane_coords {
             slingshot_state.target_entity = None;
             slingshot_state.drag_origin = Some(plane_pt);
             slingshot_state.drag_current = Some(plane_pt);
         }
     }
 
-    // 2. Mouse dragging: update current position and provide live HUD feedback
+    // 2. Mouse dragging: keep target origin locked onto moving planets at TimeWarp > 1
     if mouse_buttons.pressed(MouseButton::Left) && slingshot_state.drag_origin.is_some() {
-        if let Some(plane_pt) = hit_plane_coords {
-            slingshot_state.drag_current = Some(plane_pt);
-        }
-        let target_state = slingshot_state
-            .target_entity
-            .and_then(|ent| bodies_query.get(ent).ok().map(|t| (t.3.0, t.5.0)));
-        update_slingshot_drag_feedback(
-            &slingshot_state,
+        update_active_slingshot_drag(
+            window,
+            camera,
+            camera_transform,
+            origin,
+            &mut slingshot_state,
+            &bodies_query,
             star_pos,
             star_vel,
             disk_params.central_star_mass,
-            target_state,
             &mut toast,
         );
     }
@@ -360,8 +464,10 @@ pub fn handle_slingshot_input(
             &mut bodies_query,
             &mut pan_orbit_query,
             &mut player_state,
+            opt_energy_monitor.as_deref_mut(),
             star_mass,
             star_pos,
+            star_vel,
             &mut toast,
         );
     }

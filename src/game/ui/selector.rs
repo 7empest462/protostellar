@@ -336,67 +336,6 @@ pub fn body_to_button_label_and_colors(
     (label, bg, border)
 }
 
-#[allow(clippy::type_complexity, reason = "bevy ECS query is complex")]
-fn collect_embryo_and_minor_bodies<'a, I>(
-    bodies: I,
-    sort_by_mass: bool,
-) -> (
-    Vec<(Entity, String, BodyType, bool, f64, f64)>,
-    Vec<(Entity, String, BodyType, bool, f64, f64)>,
-)
-where
-    I: IntoIterator<
-        Item = (
-            Entity,
-            &'a CelestialBody,
-            &'a SimPosition,
-            &'a Mass,
-            &'a Radius,
-            bool,
-        ),
-    >,
-{
-    let mut embryo_bodies = Vec::new();
-    let mut minor_bodies = Vec::new();
-
-    for (ent, body, pos, mass, _radius, is_star) in bodies {
-        let dist = if pos.0.is_finite() {
-            pos.0.length()
-        } else {
-            0.0
-        };
-        if is_embryo_body(&body.name, body.body_type) {
-            embryo_bodies.push((
-                ent,
-                body.name.clone(),
-                body.body_type,
-                is_star,
-                dist,
-                mass.0,
-            ));
-        } else if !is_major_body(&body.name, body.body_type, is_star, mass.0) {
-            minor_bodies.push((
-                ent,
-                body.name.clone(),
-                body.body_type,
-                is_star,
-                dist,
-                mass.0,
-            ));
-        }
-    }
-
-    if sort_by_mass {
-        embryo_bodies.sort_by(|a, b| b.5.partial_cmp(&a.5).unwrap_or(std::cmp::Ordering::Equal));
-        minor_bodies.sort_by(|a, b| b.5.partial_cmp(&a.5).unwrap_or(std::cmp::Ordering::Equal));
-    } else {
-        embryo_bodies.sort_by(|a, b| a.4.partial_cmp(&b.4).unwrap_or(std::cmp::Ordering::Equal));
-        minor_bodies.sort_by(|a, b| a.4.partial_cmp(&b.4).unwrap_or(std::cmp::Ordering::Equal));
-    }
-
-    (embryo_bodies, minor_bodies)
-}
-
 fn populate_minimized_quick_bar(
     btn_row: &mut ChildSpawnerCommands,
     major_count: usize,
@@ -812,8 +751,9 @@ pub fn update_quick_bar_highlights(
 
 use super::world_list::{
     QuickBarBodiesQuery, QuickBarFingerprint, QuickBarMinorEntry, QuickBarProbeEntry,
-    compute_quick_bar_fingerprint, retain_filtered_quick_bar_items,
-    should_defer_quick_bar_hover_rebuild,
+    collect_embryo_and_minor_bodies, compute_quick_bar_fingerprint,
+    retain_filtered_quick_bar_items, should_defer_quick_bar_hover_rebuild,
+    stabilize_satellite_world_order,
 };
 
 #[allow(clippy::too_many_arguments, reason = "Quick bar rebuild helper")]
@@ -857,6 +797,7 @@ pub fn update_quick_body_selector_bar(
     mut commands: Commands,
     bar_query: Query<Entity, With<QuickBodySelectorBar>>,
     bodies_query: QuickBarBodiesQuery,
+    satellites_query: Query<&SatelliteOf>,
     probes_query: Query<(Entity, &SpaceProbe, &CelestialBody)>,
     mut quick_bar_state: ResMut<QuickBarState>,
     player_state: Res<PlayerInteractionState>,
@@ -919,6 +860,12 @@ pub fn update_quick_body_selector_bar(
 
     let mut major_worlds =
         collect_sorted_system_worlds(bodies_query.iter(), quick_bar_state.sort_by_mass);
+    stabilize_satellite_world_order(
+        &mut major_worlds,
+        &bodies_query,
+        &satellites_query,
+        quick_bar_state.sort_by_mass,
+    );
     let mut probes: Vec<(Entity, ProbeType, ProbeStatus, String)> = probes_query
         .iter()
         .map(|(e, p, b)| (e, p.probe_type, p.status, b.name.clone()))

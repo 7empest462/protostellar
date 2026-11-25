@@ -155,6 +155,23 @@ impl Default for PlanetaryRingSystem {
 }
 
 impl PlanetaryRingSystem {
+    /// Builds a physical Roche-zone planetary ring system (`1.35 R_p .. 2.44 R_p`) scaled to a host's 1:1 radius.
+    pub fn for_host_radius(host_radius_au: f64) -> Self {
+        let r = if host_radius_au.is_finite() && host_radius_au > 0.0 {
+            host_radius_au as f32
+        } else {
+            crate::utils::constants::EARTH_RADIUS_AU as f32
+        };
+        Self {
+            inner_radius_au: (r * 1.35).max(1e-6),
+            outer_radius_au: (r * 2.44).max(2e-6),
+            ring_mass_earth: 0.0002,
+            optical_depth: 0.88,
+            ice_fraction: 0.95,
+            silicate_fraction: 0.05,
+        }
+    }
+
     /// Scales ring radial bounds proportionally when a host planet's radius changes so
     /// circumplanetary rings preserve their physical `R_ring / R_planet` span without
     /// engulfment or one-way ratchet inflation across transient radius shifts.

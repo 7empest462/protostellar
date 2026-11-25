@@ -72,8 +72,10 @@ pub struct TrajectoryPredictorState {
     pub is_enabled: bool,
     /// Lookahead horizon in simulation years (default 30.0 yr)
     pub forecast_horizon_yr: f64,
-    /// Forward-sampled 3D trajectory polyline points for gizmo visualization
+    /// Forward-sampled 3D trajectory polyline points (`f32`) for legacy callers/gizmos
     pub trajectory_points: Vec<Vec3>,
+    /// Exact double-precision (`f64` AU) trajectory polyline points for floating-origin rendering
+    pub trajectory_points_au: Vec<DVec3>,
     /// Currently detected closest encounter (if any)
     pub active_encounter: Option<PredictedEncounter>,
     /// Source body name or label being predicted
@@ -86,6 +88,7 @@ impl Default for TrajectoryPredictorState {
             is_enabled: true,
             forecast_horizon_yr: 30.0,
             trajectory_points: Vec::new(),
+            trajectory_points_au: Vec::new(),
             active_encounter: None,
             source_label: String::new(),
         }
@@ -279,6 +282,7 @@ pub fn find_closest_encounter_with_mass(
 ) -> (Vec<Vec3>, Option<PredictedEncounter>) {
     let mut source_samples = Vec::new();
     let mut trajectory_points = Vec::new();
+    let mut trajectory_points_au = Vec::new();
     let encounter = find_closest_encounter_into(
         source_elements,
         source_radius_au,
@@ -289,6 +293,7 @@ pub fn find_closest_encounter_with_mass(
         horizon_yr,
         &mut source_samples,
         &mut trajectory_points,
+        &mut trajectory_points_au,
     );
     (trajectory_points, encounter)
 }
@@ -307,6 +312,7 @@ fn find_closest_encounter_into(
     horizon_yr: f64,
     source_samples: &mut Vec<Option<DVec3>>,
     trajectory_points: &mut Vec<Vec3>,
+    trajectory_points_au: &mut Vec<DVec3>,
 ) -> Option<PredictedEncounter> {
     let mut min_period_yr = if source_elements.eccentricity < 0.9999
         && source_elements.period_years.is_finite()
@@ -348,6 +354,7 @@ fn find_closest_encounter_into(
         star_pos,
         horizon_yr,
         trajectory_points,
+        trajectory_points_au,
     );
 
     let mut best_encounter: Option<PredictedEncounter> = None;
@@ -387,6 +394,7 @@ fn build_visual_trajectory_points_into(
     star_pos: DVec3,
     horizon_yr: f64,
     points: &mut Vec<Vec3>,
+    points_au: &mut Vec<DVec3>,
 ) {
     let is_bound = source_elements.eccentricity < 1.0
         && source_elements.period_years.is_finite()
@@ -399,8 +407,12 @@ fn build_visual_trajectory_points_into(
     let visual_steps = if is_bound { 192 } else { 144 };
     let dt = visual_horizon / (visual_steps as f64);
     points.clear();
+    points_au.clear();
     if points.capacity() < visual_steps + 1 {
         points.reserve(visual_steps + 1 - points.len());
+    }
+    if points_au.capacity() < visual_steps + 1 {
+        points_au.reserve(visual_steps + 1 - points_au.len());
     }
 
     for i in 0..=visual_steps {
@@ -409,6 +421,7 @@ fn build_visual_trajectory_points_into(
             propagate_kepler_position_velocity(source_elements, t, source_mu_mass)
         {
             let world_pos = pos + star_pos;
+            points_au.push(world_pos);
             points.push(Vec3::new(
                 world_pos.x as f32,
                 world_pos.y as f32,
@@ -649,6 +662,7 @@ type PredictorBodyQuery<'w, 's> = Query<
 
 fn clear_predictor_output(state: &mut TrajectoryPredictorState, cache: &mut PredictorCache) {
     state.trajectory_points.clear();
+    state.trajectory_points_au.clear();
     state.active_encounter = None;
     state.source_label.clear();
     cache.initialized = false;
@@ -687,7 +701,7 @@ fn resolve_predictor_source(
             crate::game::slingshot::archetype_preset_mass_solar(slingshot_state.archetype);
         let el = state_vectors_to_orbital_elements(
             origin_dvec - star_pos,
-            launch_vel - star_vel,
+            launch_vel,
             star_mass,
             proj_mass,
         )?;
@@ -837,6 +851,7 @@ pub fn update_trajectory_predictor(
 
     let Some((src_elements, src_radius, src_mass, exclude_ent, src_name)) = selected_source else {
         predictor_state.trajectory_points.clear();
+        predictor_state.trajectory_points_au.clear();
         predictor_state.active_encounter = None;
         predictor_state.source_label.clear();
         return;
@@ -854,6 +869,7 @@ pub fn update_trajectory_predictor(
 
     let horizon_yr = predictor_state.forecast_horizon_yr;
     let mut trajectory_points = std::mem::take(&mut predictor_state.trajectory_points);
+    let mut trajectory_points_au = std::mem::take(&mut predictor_state.trajectory_points_au);
     let mut encounter = find_closest_encounter_into(
         &src_elements,
         src_radius,
@@ -864,6 +880,7 @@ pub fn update_trajectory_predictor(
         horizon_yr,
         &mut cache.source_samples_buf,
         &mut trajectory_points,
+        &mut trajectory_points_au,
     );
 
     if let Some(ref mut enc) = encounter
@@ -874,5 +891,6 @@ pub fn update_trajectory_predictor(
     }
 
     predictor_state.trajectory_points = trajectory_points;
+    predictor_state.trajectory_points_au = trajectory_points_au;
     predictor_state.active_encounter = encounter;
 }

@@ -5,14 +5,17 @@ use super::{FlightComputer, ProbeStatus, ProbeType, SpaceProbe};
 use crate::game::ui::NotificationToast;
 use crate::simulation::components::celestial::SpinState;
 use crate::simulation::components::{
-    BiosphereState, CelestialBody, Composition, PlanetaryClimate, Radius, SimPosition, SimVelocity,
+    BiosphereState, CelestialBody, Composition, Mass, PlanetaryClimate, Radius, SimPosition,
+    SimVelocity,
 };
 use crate::simulation::resources::{SimTime, SimulationConfig};
-use crate::utils::constants::AU_TO_KM;
+use crate::utils::constants::{AU_TO_KM, EARTH_MASS_SOLAR, G_ASTRO};
 
 type NavigationTargetData<'a> = (
+    Entity,
     &'a SimPosition,
     &'a SimVelocity,
+    Option<&'a Mass>,
     Option<&'a Radius>,
     &'a CelestialBody,
     Option<&'a SpinState>,
@@ -48,9 +51,20 @@ pub fn probe_navigation_system(
     let rover_dt = if surface_cam_active { 0.0 } else { dt };
 
     for (mut probe_vel, mut probe_pos, mut probe, mut computer, mut opt_rad) in probes.iter_mut() {
+        if targets.get(computer.target_entity).is_err()
+            && !computer.target_name.is_empty()
+            && let Some((retarget_ent, ..)) = targets
+                .iter()
+                .find(|(_, _, _, _, _, b, ..)| b.name == computer.target_name)
+        {
+            computer.target_entity = retarget_ent;
+        }
+
         if let Ok((
+            _target_ent,
             target_pos,
             target_vel,
+            opt_mass,
             target_radius,
             target_body,
             opt_spin,
@@ -63,6 +77,7 @@ pub fn probe_navigation_system(
             let to_target = target_pos.0 - probe_pos.0;
             let distance = to_target.length();
             let radius = target_radius.map_or(0.001, |r| r.0);
+            let target_mass_solar = opt_mass.map_or(EARTH_MASS_SOLAR, |m| m.0);
             let vis_rad = opt_transform
                 .map(|t| f64::from(t.scale.x))
                 .filter(|&s| {
@@ -113,6 +128,7 @@ pub fn probe_navigation_system(
                     &mut probe_vel,
                     target_pos.0,
                     target_vel.0,
+                    target_mass_solar,
                     radius,
                     vis_rad,
                     rover_dt,
@@ -140,7 +156,16 @@ pub fn probe_navigation_system(
                 sim_time.elapsed_years,
             );
         } else {
-            probe.status = ProbeStatus::Transit;
+            if probe.status != ProbeStatus::Transit
+                || !probe.latest_assay.starts_with("Target signal lost")
+            {
+                probe.status = ProbeStatus::Transit;
+                computer.distance_to_target = 0.0;
+                probe.latest_assay = format!(
+                    "Target signal lost (\"{}\" merged or disrupted); continuing deep-space trajectory",
+                    computer.target_name
+                );
+            }
             if dt > 0.0 {
                 probe_pos.0 += probe_vel.0 * dt;
             }
@@ -324,6 +349,7 @@ fn handle_probe_arrival(
     probe_vel: &mut SimVelocity,
     target_pos: DVec3,
     target_vel: DVec3,
+    target_mass_solar: f64,
     physical_rad_au: f64,
     vis_rad: f64,
     dt: f64,
@@ -351,6 +377,8 @@ fn handle_probe_arrival(
             target_pos,
             target_vel,
             to_target,
+            target_mass_solar,
+            physical_rad_au,
             vis_rad,
             elapsed_years,
             just_arrived,
@@ -393,6 +421,8 @@ fn handle_orbiter_arrival(
     target_pos: DVec3,
     target_vel: DVec3,
     to_target: DVec3,
+    target_mass_solar: f64,
+    physical_rad_au: f64,
     vis_rad: f64,
     elapsed_years: f64,
     just_arrived: bool,
@@ -402,9 +432,11 @@ fn handle_orbiter_arrival(
     toast: &mut Option<ResMut<NotificationToast>>,
 ) {
     probe.status = ProbeStatus::InOrbit;
-    let target_orbit_distance = (vis_rad * 1.6).clamp(0.003, 0.20);
-    let orbit_speed = 0.5;
-    let ang_speed = orbit_speed / target_orbit_distance;
+    let min_orbit_au = (physical_rad_au.max(1e-6) * 1.45).max(1.5e-5);
+    let target_orbit_distance = (vis_rad * 1.6).clamp(min_orbit_au, 0.20);
+    let gm = (G_ASTRO * target_mass_solar.max(1e-12)).max(1e-14);
+    let orbit_speed = (gm / target_orbit_distance).sqrt().clamp(0.02, 12.0);
+    let ang_speed = (orbit_speed / target_orbit_distance).clamp(0.5, 250.0);
 
     if just_arrived {
         let arrival_dir = if to_target.length_squared() > 1e-10 {

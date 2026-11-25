@@ -145,14 +145,18 @@ fn handle_seed_life(
     toast: &mut NotificationToast,
 ) -> bool {
     if let Some(ent) = player_state.selected_entity
-        && let Ok((_, _, _, _, _, mut comp, body, is_star, ..)) = selected_query.get_mut(ent)
+        && let Ok((_, _, _, _, _, mut comp, body, is_star, _, _, mut opt_temp, ..)) =
+            selected_query.get_mut(ent)
     {
-        if is_star.is_some() {
+        if is_star.is_some() || body.body_type.is_star_or_remnant() {
             toast.message = "⚠️ Cannot seed life onto a stellar plasma furnace!".to_string();
             toast.timer = 3.5;
         } else if !check_progression_gate(progression, techs, &mut science, None, 100.0, toast) {
             return true;
         } else if let Ok(mut p_cmd) = commands.get_entity(ent) {
+            if let Some(ref mut temp) = opt_temp {
+                temp.0 = 288.0;
+            }
             p_cmd.insert((
                 VolatileInventory {
                     delivered_water_m_earth: 0.002,
@@ -180,8 +184,18 @@ fn handle_seed_life(
                     polar_ice_cap_latitude_deg: 75.0,
                 },
             ));
+            p_cmd
+                .entry::<crate::simulation::terraforming::TerraformingAtmosphere>()
+                .and_modify(|mut terra| {
+                    terra.co2_pressure_bar = 0.04;
+                    terra.nitrogen_pressure_bar = 0.96;
+                    terra.surface_liquid_water_m_earth = 0.002;
+                    terra.atmospheric_water_m_earth = 0.00001;
+                    terra.impact_dust_optical_depth = 0.0;
+                });
             comp.ice_frac = 0.08;
             comp.gas_frac = 0.02;
+            *comp = comp.normalized();
             toast.message = format!(
                 "🌱 Seeded Photosynthetic Biosphere & Oceans on {}!",
                 body.name
@@ -381,21 +395,14 @@ pub fn handle_shatter_and_life(
     match action {
         UiButtonAction::ShatterIntoRings => {
             if let Some(ent) = player_state.selected_entity
-                && let Ok((_, _, _, _, _, _, body, is_star, ..)) = selected_query.get(ent)
+                && let Ok((_, _, rad, _, _, _, body, is_star, ..)) = selected_query.get(ent)
             {
-                if is_star.is_some() {
+                if is_star.is_some() || body.body_type.is_star_or_remnant() {
                     toast.message =
-                        "⚠️ Cannot form planetary rings around the central star!".to_string();
+                        "⚠️ Cannot form planetary rings around a star or remnant!".to_string();
                     toast.timer = 3.5;
                 } else if let Ok(mut p_cmd) = commands.get_entity(ent) {
-                    p_cmd.insert(PlanetaryRingSystem {
-                        inner_radius_au: 0.0008,
-                        outer_radius_au: 0.0028,
-                        ring_mass_earth: 0.0002,
-                        optical_depth: 0.88,
-                        ice_fraction: 0.95,
-                        silicate_fraction: 0.05,
-                    });
+                    p_cmd.insert(PlanetaryRingSystem::for_host_radius(rad.0));
                     toast.message = format!("🪐 Formed Luminous Ring System around {}!", body.name);
                     toast.timer = 5.0;
                 }
@@ -584,20 +591,53 @@ pub fn handle_tidal_lock(
     commands: &mut Commands,
     toast: &mut NotificationToast,
 ) {
+    handle_tidal_lock_with_satellite(
+        selected_query,
+        None,
+        player_state,
+        star_mass,
+        commands,
+        toast,
+    );
+}
+
+pub fn handle_tidal_lock_with_satellite(
+    selected_query: &SelectedWorldQuery,
+    sat_parent_ent: Option<Entity>,
+    player_state: &PlayerInteractionState,
+    star_mass: f64,
+    commands: &mut Commands,
+    toast: &mut NotificationToast,
+) {
+    let mut star_pos = DVec3::ZERO;
+    let mut resolved_star_m = star_mass.max(0.01);
+    for (_, s_mass, _, s_pos, _, _, s_body, is_star, ..) in selected_query.iter() {
+        if is_star.is_some() || s_body.body_type.is_star_or_remnant() {
+            star_pos = s_pos.0;
+            resolved_star_m = s_mass.0.max(1e-6);
+            if is_star.is_some() {
+                break;
+            }
+        }
+    }
+
     if let Some(ent) = player_state.selected_entity
-        && let Ok((_, _, _, pos, _, _, body, ..)) = selected_query.get(ent)
+        && let Ok((_, body_mass, body_rad, pos, _, _, body, ..)) = selected_query.get(ent)
         && !body.body_type.is_star_or_remnant()
     {
-        let r_au = (pos.0.x * pos.0.x + pos.0.z * pos.0.z).sqrt().max(0.01);
-        let p_yr = (r_au.powi(3) / star_mass.max(0.01)).sqrt();
+        let (host_pos, host_mass) = sat_parent_ent
+            .and_then(|p_ent| selected_query.get(p_ent).ok())
+            .map_or((star_pos, resolved_star_m), |(_, p_m, _, p_pos, ..)| {
+                (p_pos.0, p_m.0.max(1e-12))
+            });
+        let r_au = (pos.0 - host_pos).length().max(1e-5);
+        let p_yr = (r_au.powi(3) / (host_mass + body_mass.0.max(0.0)).max(1e-12)).sqrt();
         let p_hours = (p_yr * YEAR_SECONDS / 3600.0).clamp(1.0, 50000.0);
+        let mut locked_spin = SpinState::default();
+        locked_spin.set_period_and_tilt(p_hours, 0.0, body_mass.0, body_rad.0);
         if let Ok(mut cmd) = commands.get_entity(ent) {
             cmd.try_insert((
-                SpinState {
-                    spin_vector: DVec3::new(0.0, 1.0, 0.0),
-                    rotation_period_hours: p_hours,
-                    axial_tilt_degrees: 0.0,
-                },
+                locked_spin,
                 crate::simulation::tides::TidalState::new_locked(1.0),
             ));
         }
@@ -614,12 +654,40 @@ pub fn handle_accelerate_inspiral(
     player_state: &PlayerInteractionState,
     toast: &mut NotificationToast,
 ) {
+    handle_accelerate_inspiral_with_satellite(selected_query, None, player_state, toast);
+}
+
+pub fn handle_accelerate_inspiral_with_satellite(
+    selected_query: &mut SelectedWorldQuery,
+    sat_parent_ent: Option<Entity>,
+    player_state: &PlayerInteractionState,
+    toast: &mut NotificationToast,
+) {
     let Some(ent) = player_state.selected_entity else {
         toast.message =
             "⚠️ Select an orbiting companion first to accelerate GW inspiral.".to_string();
         toast.timer = 3.5;
         return;
     };
+
+    let mut host_pos = DVec3::ZERO;
+    let mut host_vel = DVec3::ZERO;
+    if let Some(p_ent) = sat_parent_ent
+        && let Ok((_, _, _, p_pos, p_vel, ..)) = selected_query.get(p_ent)
+    {
+        host_pos = p_pos.0;
+        host_vel = p_vel.0;
+    } else {
+        for (s_ent, _, _, s_pos, s_vel, _, s_body, is_star, ..) in selected_query.iter() {
+            if s_ent != ent && (is_star.is_some() || s_body.body_type.is_star_or_remnant()) {
+                host_pos = s_pos.0;
+                host_vel = s_vel.0;
+                if is_star.is_some() {
+                    break;
+                }
+            }
+        }
+    }
 
     if let Ok((_, _, _, pos, mut vel, _, body, is_star, ..)) = selected_query.get_mut(ent) {
         if is_star.is_some() {
@@ -628,9 +696,10 @@ pub fn handle_accelerate_inspiral(
             return;
         }
 
-        // Dampen orbital speed by 10% to accelerate inspiral
-        vel.0 *= 0.90;
-        let r_au = pos.0.length();
+        // Dampen host-relative orbital speed by 10% so moving stars & moons inspiral cleanly
+        let rel_vel = vel.0 - host_vel;
+        vel.0 = host_vel + rel_vel * 0.90;
+        let r_au = (pos.0 - host_pos).length();
         toast.message = format!(
             "⚡ Accelerated GW inspiral decay for \"{}\" (r = {:.3} AU, Δv = -10%)",
             body.name, r_au

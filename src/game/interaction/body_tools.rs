@@ -495,6 +495,8 @@ fn handle_planet_interaction_actions(
     primary_vel: DVec3,
     is_satellite: bool,
     entity: Entity,
+    radius_au: f64,
+    temp: &mut Temperature,
     pos: &mut SimPosition,
     vel: &mut SimVelocity,
     comp: &mut Composition,
@@ -541,18 +543,12 @@ fn handle_planet_interaction_actions(
         && keyboard.just_pressed(KeyCode::KeyX)
         && let Ok(mut cmd) = commands.get_entity(entity)
     {
-        cmd.insert(PlanetaryRingSystem {
-            inner_radius_au: 0.0008,
-            outer_radius_au: 0.0028,
-            ring_mass_earth: 0.0002,
-            optical_depth: 0.88,
-            ice_fraction: 0.95,
-            silicate_fraction: 0.05,
-        });
+        cmd.insert(PlanetaryRingSystem::for_host_radius(radius_au));
     }
     if keyboard.just_pressed(KeyCode::KeyE)
         && let Ok(mut cmd) = commands.get_entity(entity)
     {
+        temp.0 = 288.0;
         cmd.insert((
             VolatileInventory {
                 delivered_water_m_earth: 0.002,
@@ -580,8 +576,17 @@ fn handle_planet_interaction_actions(
                 polar_ice_cap_latitude_deg: 75.0,
             },
         ));
+        cmd.entry::<crate::simulation::terraforming::TerraformingAtmosphere>()
+            .and_modify(|mut terra| {
+                terra.co2_pressure_bar = 0.04;
+                terra.nitrogen_pressure_bar = 0.96;
+                terra.surface_liquid_water_m_earth = 0.002;
+                terra.atmospheric_water_m_earth = 0.00001;
+                terra.impact_dust_optical_depth = 0.0;
+            });
         comp.ice_frac = 0.08;
         comp.gas_frac = 0.02;
+        *comp = comp.normalized();
     }
 }
 
@@ -657,6 +662,8 @@ fn apply_body_interaction_actions(
             primary_vel,
             is_satellite,
             entity,
+            radius.0,
+            temp,
             pos,
             vel,
             comp,

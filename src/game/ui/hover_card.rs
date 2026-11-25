@@ -39,8 +39,9 @@ pub fn spawn_hover_card(root: &mut ChildSpawnerCommands) {
             display: Display::None,
             flex_direction: FlexDirection::Column,
             padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
-            min_width: Val::Px(240.0),
-            max_width: Val::Px(320.0),
+            width: Val::Px(280.0),
+            min_width: Val::Px(280.0),
+            max_width: Val::Px(280.0),
             border: UiRect::all(Val::Px(1.5)),
             border_radius: BorderRadius {
                 top_left: Val::Px(2.0).into(),
@@ -325,10 +326,62 @@ pub fn compute_clamped_card_position(screen_pos: Vec2, card_size: Vec2, window_s
     Vec2::new(clamped_x, clamped_y)
 }
 
-fn hide_hover_card(card_node: &mut Mut<'_, Node>) {
+/// Persistent hysteresis state preventing hover-card edge-flipping and high-warp screen-space jumping.
+#[derive(Default, Debug, Clone, Copy)]
+pub struct HoverCardPlacementState {
+    pub entity: Option<Entity>,
+    pub flip_left: bool,
+    pub flip_up: bool,
+    pub smoothed_pos: Option<Vec2>,
+}
+
+/// Computes hover card screen coordinates with flip hysteresis (`36 px` deadband) so cards
+/// near viewport margins never oscillate rapidly between left/right or top/bottom sides.
+pub fn compute_clamped_card_position_with_hysteresis(
+    screen_pos: Vec2,
+    card_size: Vec2,
+    window_size: Vec2,
+    flip_left: &mut bool,
+    flip_up: &mut bool,
+) -> Vec2 {
+    let right_limit = window_size.x - 15.0;
+    let right_recover = window_size.x - 51.0;
+    if !*flip_left && screen_pos.x + 24.0 + card_size.x > right_limit {
+        *flip_left = true;
+    } else if *flip_left && screen_pos.x + 24.0 + card_size.x < right_recover {
+        *flip_left = false;
+    }
+
+    let bottom_limit = window_size.y - 75.0;
+    let bottom_recover = window_size.y - 111.0;
+    if !*flip_up && screen_pos.y - 30.0 + card_size.y > bottom_limit {
+        *flip_up = true;
+    } else if *flip_up && screen_pos.y - 30.0 + card_size.y < bottom_recover {
+        *flip_up = false;
+    }
+
+    let target_x = if *flip_left {
+        screen_pos.x - card_size.x - 24.0
+    } else {
+        screen_pos.x + 24.0
+    };
+    let target_y = if *flip_up {
+        screen_pos.y - card_size.y - 12.0
+    } else {
+        screen_pos.y - 30.0
+    };
+
+    let clamped_x = target_x.clamp(10.0, (window_size.x - card_size.x - 10.0).max(10.0));
+    let clamped_y = target_y.clamp(10.0, (window_size.y - card_size.y - 10.0).max(10.0));
+    Vec2::new(clamped_x, clamped_y)
+}
+
+fn hide_hover_card(card_node: &mut Mut<'_, Node>, placement: &mut HoverCardPlacementState) {
     if card_node.as_ref().display != Display::None {
         card_node.display = Display::None;
     }
+    placement.entity = None;
+    placement.smoothed_pos = None;
 }
 
 fn resolve_hover_screen_pos(
@@ -337,6 +390,11 @@ fn resolve_hover_screen_pos(
     world_center: Vec3,
     window: &Window,
 ) -> Option<Vec2> {
+    // Anchor to live cursor position when present so fast-moving bodies at TimeWarp > 1
+    // never drag the floating card wildly across the screen.
+    if let Some(cursor_pos) = window.cursor_position() {
+        return Some(cursor_pos);
+    }
     if let Ok(sp) = camera_comp.world_to_viewport(cam_gt, world_center) {
         return Some(sp);
     }
@@ -346,6 +404,54 @@ fn resolve_hover_screen_pos(
         return None;
     }
     Some(Vec2::new(window.width() * 0.5, window.height() * 0.5))
+}
+
+fn apply_hover_card_placement(
+    hovered_entity: Entity,
+    screen_pos: Vec2,
+    window: &Window,
+    opt_computed: Option<&ComputedNode>,
+    card_node: &mut Mut<'_, Node>,
+    placement: &mut HoverCardPlacementState,
+) {
+    if placement.entity != Some(hovered_entity) {
+        placement.entity = Some(hovered_entity);
+        placement.flip_left = false;
+        placement.flip_up = false;
+        placement.smoothed_pos = None;
+    }
+
+    let card_w = opt_computed
+        .map_or(280.0, |c| c.size().x * c.inverse_scale_factor())
+        .max(280.0);
+    let card_h = opt_computed
+        .map_or(130.0, |c| c.size().y * c.inverse_scale_factor())
+        .max(100.0);
+    let window_size = Vec2::new(window.width(), window.height());
+    let raw_clamped = compute_clamped_card_position_with_hysteresis(
+        screen_pos,
+        Vec2::new(card_w, card_h),
+        window_size,
+        &mut placement.flip_left,
+        &mut placement.flip_up,
+    );
+    let clamped_pos = match placement.smoothed_pos {
+        Some(prev) if prev.distance(raw_clamped) < 96.0 => prev.lerp(raw_clamped, 0.45),
+        _ => raw_clamped,
+    };
+    placement.smoothed_pos = Some(clamped_pos);
+
+    if card_node.display != Display::Flex {
+        card_node.display = Display::Flex;
+    }
+    let target_left = Val::Px(clamped_pos.x);
+    if card_node.left != target_left {
+        card_node.left = target_left;
+    }
+    let target_top = Val::Px(clamped_pos.y);
+    if card_node.top != target_top {
+        card_node.top = target_top;
+    }
 }
 
 fn sync_hover_card_text(
@@ -380,6 +486,7 @@ pub fn update_hover_card_ui(
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     mut card_query: Query<(&mut Node, Option<&ComputedNode>), With<HoverCardRoot>>,
     mut text_query: Query<(&HoverCardField, &mut Text)>,
+    mut placement: Local<HoverCardPlacementState>,
     bodies_query: Query<(
         &SimPosition,
         &SimVelocity,
@@ -403,7 +510,7 @@ pub fn update_hover_card_ui(
     };
 
     let Some(hovered_entity) = player_state.hovered_entity else {
-        hide_hover_card(&mut card_node);
+        hide_hover_card(&mut card_node, &mut placement);
         return;
     };
 
@@ -425,17 +532,17 @@ pub fn update_hover_card_ui(
         opt_probe,
     )) = bodies_query.get(hovered_entity)
     else {
-        hide_hover_card(&mut card_node);
+        hide_hover_card(&mut card_node, &mut placement);
         return;
     };
 
     let Ok(window) = windows.single() else {
-        hide_hover_card(&mut card_node);
+        hide_hover_card(&mut card_node, &mut placement);
         return;
     };
 
     let Ok((camera_comp, cam_gt)) = camera_query.single() else {
-        hide_hover_card(&mut card_node);
+        hide_hover_card(&mut card_node, &mut placement);
         return;
     };
 
@@ -443,31 +550,18 @@ pub fn update_hover_card_ui(
     let world_center = origin.to_render(pos.0);
     let Some(screen_pos) = resolve_hover_screen_pos(camera_comp, cam_gt, world_center, window)
     else {
-        hide_hover_card(&mut card_node);
+        hide_hover_card(&mut card_node, &mut placement);
         return;
     };
 
-    let card_w = opt_computed
-        .map_or(260.0, |c| c.size().x * c.inverse_scale_factor())
-        .max(220.0);
-    let card_h = opt_computed
-        .map_or(130.0, |c| c.size().y * c.inverse_scale_factor())
-        .max(100.0);
-    let window_size = Vec2::new(window.width(), window.height());
-    let clamped_pos =
-        compute_clamped_card_position(screen_pos, Vec2::new(card_w, card_h), window_size);
-
-    if card_node.display != Display::Flex {
-        card_node.display = Display::Flex;
-    }
-    let target_left = Val::Px(clamped_pos.x);
-    if card_node.left != target_left {
-        card_node.left = target_left;
-    }
-    let target_top = Val::Px(clamped_pos.y);
-    if card_node.top != target_top {
-        card_node.top = target_top;
-    }
+    apply_hover_card_placement(
+        hovered_entity,
+        screen_pos,
+        window,
+        opt_computed,
+        &mut card_node,
+        &mut placement,
+    );
 
     let title_str = body.name.clone();
     let subhead_str = format!("[ {} ]", resolve_body_type_label(body.body_type));

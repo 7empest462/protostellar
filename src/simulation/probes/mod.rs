@@ -290,7 +290,7 @@ fn process_launch_requests(
         probe_counter.0 += 1;
         let probe_id = probe_counter.0;
 
-        let is_orbiter = is_gas_giant_or_star || fastrand::bool();
+        let is_orbiter = is_gas_giant_or_star || probe_id.is_multiple_of(2);
         let (probe_type, probe_label) = if is_orbiter {
             (ProbeType::Orbiter, "Orbiter")
         } else {

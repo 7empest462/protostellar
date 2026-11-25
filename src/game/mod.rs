@@ -88,7 +88,8 @@ impl Plugin for GamePlugin {
                     update_hud_visibility,
                     update_scenario_contextual_ui,
                     update_hud,
-                    ui::hover_card::update_hover_card_ui,
+                    ui::hover_card::update_hover_card_ui
+                        .after(crate::rendering::camera::update_pan_orbit_camera),
                     ui::cutaway_hud::update_cutaway_hud_ui,
                 )
                     .after(handle_ui_button_interactions),

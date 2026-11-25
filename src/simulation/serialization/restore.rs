@@ -545,13 +545,35 @@ fn insert_linked_hazards_and_fields(
     }
 
     if let Some(mut impactor) = body_save.crisis_impactor.clone() {
-        impactor.target_entity = (!impactor.target_name.is_empty())
-            .then(|| name_to_entity.get(&impactor.target_name).copied())
-            .flatten();
+        impactor.target_entity = resolve_saved_entity(
+            body_save.crisis_impactor_target_id,
+            &impactor.target_name,
+            id_to_entity,
+            name_to_entity,
+        );
         if let Ok(mut cmd) = commands.get_entity(ent) {
             cmd.insert(impactor);
         }
     }
+}
+
+pub(super) fn restore_campaign_state(
+    save_data: &SystemSaveData,
+    links: &LinkedSpawnResult,
+    reset_res: &mut crate::simulation::scenarios::ScenarioResetResources,
+) {
+    let (Some(saved_camp), Some(camp)) = (&save_data.campaign_state, reset_res.campaign.as_mut())
+    else {
+        return;
+    };
+    let mut restored = saved_camp.state.clone();
+    restored.flyby_visited_entities.clear();
+    for raw_id in &saved_camp.flyby_visited_ids {
+        if let Some(&mapped_ent) = links.id_to_entity.get(raw_id) {
+            restored.flyby_visited_entities.insert(mapped_ent);
+        }
+    }
+    **camp = restored;
 }
 
 pub(super) struct LinkedSpawnResult {
@@ -566,9 +588,9 @@ fn spawn_reconstructed_central_star(
     save_data: &SystemSaveData,
     star_irrad: StellarIrradiance,
 ) -> Entity {
-    let star_m = save_data.disk_parameters.central_star_mass.max(0.08);
+    let star_m = save_data.disk_parameters.central_star_mass.max(0.01);
     let comp = Composition::solar_gas();
-    let is_ignited = save_data.timestamp_epoch_yr >= 30.0 || star_m < 0.08;
+    let is_ignited = star_m >= 0.08 && save_data.timestamp_epoch_yr >= 30.0;
     let (body_type, name) = if is_ignited {
         let (bt, label) = classify_stellar_type_and_label(star_m, &comp);
         (bt, format!("The Star ({label})"))

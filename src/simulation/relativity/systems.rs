@@ -59,6 +59,16 @@ pub fn resolve_relativistic_host_context(
         let period = sat.orbital_period_years.max(1e-6);
         let rel_pos = body_pos - p_pos;
         let rel_vel = body_vel - p_vel;
+        let r = rel_pos.length();
+        let mu = G_ASTRO * (p_mass + body_mass.max(0.0));
+        let h_vec = rel_pos.cross(rel_vel);
+        let sat_ecc = if r > 1e-8 && mu > 1e-15 && h_vec.length_squared() > 1e-18 {
+            let e_vec = rel_vel.cross(h_vec) / mu - rel_pos / r;
+            let e = e_vec.length();
+            if e.is_finite() && e < 0.999 { e } else { 0.0 }
+        } else {
+            0.0
+        };
         return Some(RelativisticHostContext {
             host_entity: p_ent,
             host_mass: p_mass,
@@ -71,7 +81,7 @@ pub fn resolve_relativistic_host_context(
             rel_pos,
             rel_vel,
             semi_major_axis: a,
-            eccentricity: 0.0,
+            eccentricity: sat_ecc,
             orbital_period_years: period,
         });
     }
@@ -313,31 +323,35 @@ fn apply_lense_thirring_rotation(
     };
     let raw_node = lt_rate_rad_yr * effective_dt_yr;
     let raw_peri = -3.0 * cos_i * raw_node;
-    // Coupled scalar clamp preserves the analytical 1 : -3*cos(i) Lense-Thirring ratio.
-    let clamp_scale = (0.05 / raw_node.abs().max(raw_peri.abs()).max(1e-12)).min(1.0);
-    let delta_omega_node = raw_node * clamp_scale;
-    let delta_omega_peri = raw_peri * clamp_scale;
+    // Substep coupled nodal & periastron rotations so high TimeWarp never drops frame-dragging advance
+    // while keeping each step <= 0.05 rad to preserve the exact 1 : -3*cos(i) geometric coupling.
+    let max_step_angle = raw_node.abs().max(raw_peri.abs());
+    let substeps = ((max_step_angle / 0.05).ceil() as u32).clamp(1, 32);
+    let step_node = (raw_node / f64::from(substeps)).clamp(-PI, PI);
+    let step_peri = (raw_peri / f64::from(substeps)).clamp(-PI, PI);
 
-    let r_node = rotate_around_axis(*current_rel_pos, s_hat, delta_omega_node);
-    let v_node = rotate_around_axis(*current_rel_vel, s_hat, delta_omega_node);
-
-    if r_node.is_finite() && v_node.is_finite() {
+    for _ in 0..substeps {
+        let r_node = rotate_around_axis(*current_rel_pos, s_hat, step_node);
+        let v_node = rotate_around_axis(*current_rel_vel, s_hat, step_node);
+        if !r_node.is_finite() || !v_node.is_finite() {
+            break;
+        }
         *current_rel_pos = r_node;
         *current_rel_vel = v_node;
         let h_vec = current_rel_pos.cross(*current_rel_vel);
         let h_len = h_vec.length();
         if h_len > 1e-8 {
             let h_hat = h_vec / h_len;
-            let r_lt = rotate_around_axis(*current_rel_pos, h_hat, delta_omega_peri);
-            let v_lt = rotate_around_axis(*current_rel_vel, h_hat, delta_omega_peri);
+            let r_lt = rotate_around_axis(*current_rel_pos, h_hat, step_peri);
+            let v_lt = rotate_around_axis(*current_rel_vel, h_hat, step_peri);
             if r_lt.is_finite() && v_lt.is_finite() {
                 *current_rel_pos = r_lt;
                 *current_rel_vel = v_lt;
             }
         }
-        pos.0 = ctx.host_pos + *current_rel_pos;
-        vel.0 = ctx.host_vel + *current_rel_vel;
     }
+    pos.0 = ctx.host_pos + *current_rel_pos;
+    vel.0 = ctx.host_vel + *current_rel_vel;
 }
 
 /// Evaluates 1PN precession, GW radiation, and applies velocity kicks and orbital decay.
@@ -408,13 +422,18 @@ fn apply_relativistic_kinematics_and_telemetry(
     let mut current_rel_pos = ctx.rel_pos;
     let mut current_rel_vel = ctx.rel_vel;
 
-    // 3. Apply 1PN Relativistic Precession (Rigid Apsidal Rotation of both r_rel and v_rel around h_hat)
-    if rel_config.enable_1pn_precession && accumulated_delta.abs() > 1e-12 {
+    // 3. Apply 1PN Relativistic Precession (Rigid Apsidal Rotation of both r_rel and v_rel around h_hat).
+    // Rodrigues rotation is strictly norm- and angle-preserving for any finite angle, keeping
+    // physical orbital perihelion advance 1:1 synchronized with `accumulated_precession_rad` at high TimeWarp.
+    if rel_config.enable_1pn_precession
+        && accumulated_delta.abs() > 1e-12
+        && accumulated_delta.is_finite()
+    {
         let h_vec = current_rel_pos.cross(current_rel_vel);
         let h_len = h_vec.length();
         if h_len > 1e-8 {
             let h_hat = h_vec / h_len;
-            let d_theta = accumulated_delta.clamp(-0.05, 0.05);
+            let d_theta = accumulated_delta.rem_euclid(2.0 * PI);
             let r_rot = rotate_around_axis(current_rel_pos, h_hat, d_theta);
             let v_rot = rotate_around_axis(current_rel_vel, h_hat, d_theta);
             if r_rot.is_finite() && v_rot.is_finite() {
@@ -606,6 +625,38 @@ fn try_execute_compact_merger(
     true
 }
 
+fn select_dominant_remnant_host(
+    entity: Entity,
+    pos: DVec3,
+    mass_solar: f64,
+    is_satellite: bool,
+    star_opt: Option<PrimaryHostContextTuple>,
+    parent_map: &rustc_hash::FxHashMap<Entity, PrimaryHostContextTuple>,
+) -> Option<PrimaryHostContextTuple> {
+    if is_satellite {
+        return star_opt;
+    }
+    let mut best_host = star_opt;
+    let mut best_pull = star_opt.map_or(0.0, |s| {
+        let d2 = (pos - s.1).length_squared().max(1e-12);
+        s.3 / d2
+    });
+    for (&cand_e, &cand) in parent_map {
+        if cand_e == entity || Some(cand_e) == star_opt.map(|s| s.0) {
+            continue;
+        }
+        if cand.5.is_remnant() && cand.3 > mass_solar {
+            let d2 = (pos - cand.1).length_squared().max(1e-12);
+            let pull = cand.3 / d2;
+            if pull > best_pull * 2.0 {
+                best_pull = pull;
+                best_host = Some(cand);
+            }
+        }
+    }
+    best_host
+}
+
 /// Updates 1PN relativistic periastron precession and Peters (1964) gravitational wave dissipation.
 #[allow(
     clippy::type_complexity,
@@ -628,6 +679,7 @@ pub fn update_relativity_evolution(
             &Radius,
             &CelestialBody,
             Option<&SatelliteOf>,
+            Option<&KerrBlackHole>,
             Option<&mut RelativisticState>,
         ),
         Without<CentralStar>,
@@ -666,29 +718,46 @@ pub fn update_relativity_evolution(
     if let Some(s) = star_opt {
         parent_map.insert(s.0, s);
     }
-    for (e, pos, vel, mass, rad, body, _, _) in bodies_query.iter() {
-        parent_map.insert(e, (e, pos.0, vel.0, mass.0, rad.0, body.body_type, None));
+    for (e, pos, vel, mass, rad, body, _, opt_kerr, _) in bodies_query.iter() {
+        let kerr = opt_kerr.map(|k| (k.spin_param, k.spin_axis));
+        parent_map.insert(e, (e, pos.0, vel.0, mass.0, rad.0, body.body_type, kerr));
     }
 
     let mut central_telemetry: Option<(f64, RelativisticState)> = None;
 
-    for (entity, mut pos, mut vel, mass, rad, body, opt_sat, mut opt_rel) in bodies_query.iter_mut()
+    for (entity, mut pos, mut vel, mass, rad, body, opt_sat, _opt_kerr, mut opt_rel) in
+        bodies_query.iter_mut()
     {
         let parent_opt = opt_sat.and_then(|sat| parent_map.get(&sat.parent).copied());
-        let Some(ctx) =
-            resolve_relativistic_host_context(pos.0, vel.0, mass.0, opt_sat, star_opt, parent_opt)
-        else {
+        let host_star_opt = select_dominant_remnant_host(
+            entity,
+            pos.0,
+            mass.0,
+            opt_sat.is_some(),
+            star_opt,
+            &parent_map,
+        );
+        let Some(ctx) = resolve_relativistic_host_context(
+            pos.0,
+            vel.0,
+            mass.0,
+            opt_sat,
+            host_star_opt,
+            parent_opt,
+        ) else {
             continue;
         };
 
         let mut rel_state = opt_rel.as_deref().copied().unwrap_or_default();
         let m_body = mass.0;
 
+        // Enable Lense-Thirring and 1PN precession on satellites orbiting a Kerr Black Hole / compact remnant
+        let skip_as_non_relativistic_moon = opt_sat.is_some() && !ctx.is_host_remnant;
         apply_relativistic_kinematics_and_telemetry(
             &rel_config,
             &ctx,
             body.body_type,
-            opt_sat.is_some(),
+            skip_as_non_relativistic_moon,
             m_body,
             dt_yr,
             effective_dt_yr,

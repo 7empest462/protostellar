@@ -276,6 +276,11 @@ pub fn classify_body_by_mass_and_comp(
     comp: &Composition,
     is_central_star: bool,
 ) -> BodyType {
+    let mass_solar = if mass_solar.is_finite() {
+        mass_solar.max(0.0)
+    } else {
+        0.0
+    };
     let mass_earth = mass_solar / crate::utils::constants::EARTH_MASS_SOLAR;
     let mass_jupiter = mass_solar / crate::utils::constants::JUPITER_MASS_SOLAR;
 
@@ -732,28 +737,39 @@ impl Composition {
         other: &Composition,
         m_other: f64,
     ) -> Composition {
-        let total_mass = (m_self + m_other).max(1e-12);
+        let w_self = if m_self.is_finite() {
+            m_self.max(0.0)
+        } else {
+            0.0
+        };
+        let w_other = if m_other.is_finite() {
+            m_other.max(0.0)
+        } else {
+            0.0
+        };
+        let total_mass = (w_self + w_other).max(1e-12);
+        let a = self.normalized();
+        let b = other.normalized();
         let raw = Composition {
-            metal_frac: (self.metal_frac * m_self + other.metal_frac * m_other) / total_mass,
-            silicate_frac: (self.silicate_frac * m_self + other.silicate_frac * m_other)
-                / total_mass,
-            ice_frac: (self.ice_frac * m_self + other.ice_frac * m_other) / total_mass,
-            organics_frac: (self.organics_frac * m_self + other.organics_frac * m_other)
-                / total_mass,
-            gas_frac: (self.gas_frac * m_self + other.gas_frac * m_other) / total_mass,
+            metal_frac: (a.metal_frac * w_self + b.metal_frac * w_other) / total_mass,
+            silicate_frac: (a.silicate_frac * w_self + b.silicate_frac * w_other) / total_mass,
+            ice_frac: (a.ice_frac * w_self + b.ice_frac * w_other) / total_mass,
+            organics_frac: (a.organics_frac * w_self + b.organics_frac * w_other) / total_mass,
+            gas_frac: (a.gas_frac * w_self + b.gas_frac * w_other) / total_mass,
         };
         raw.normalized()
     }
 
-    /// Exact harmonic bulk density mixing in $M_\odot / \text{AU}^3$.
+    /// Exact harmonic bulk density mixing in $M_\odot / \text{AU}^3$ (auto-normalizing fractions).
     pub fn average_density(&self) -> f64 {
-        let inv_density = (self.metal_frac / DENSITY_IRON_ASTRO)
-            + (self.silicate_frac / DENSITY_ROCK_ASTRO)
-            + (self.ice_frac / DENSITY_ICE_ASTRO)
-            + (self.organics_frac / DENSITY_ORGANICS_ASTRO)
-            + (self.gas_frac / (0.02 * DENSITY_ROCK_ASTRO));
+        let norm = self.normalized();
+        let inv_density = (norm.metal_frac / DENSITY_IRON_ASTRO)
+            + (norm.silicate_frac / DENSITY_ROCK_ASTRO)
+            + (norm.ice_frac / DENSITY_ICE_ASTRO)
+            + (norm.organics_frac / DENSITY_ORGANICS_ASTRO)
+            + (norm.gas_frac / (0.02 * DENSITY_ROCK_ASTRO));
 
-        if inv_density > 0.0 {
+        if inv_density > 0.0 && inv_density.is_finite() {
             1.0 / inv_density
         } else {
             DENSITY_ROCK_ASTRO

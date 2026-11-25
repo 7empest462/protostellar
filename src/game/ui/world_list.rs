@@ -384,3 +384,94 @@ pub(crate) fn should_defer_quick_bar_hover_rebuild(
     curr_set.sort_unstable();
     prev_set == curr_set
 }
+
+#[allow(clippy::type_complexity, reason = "bevy ECS query is complex")]
+pub(crate) fn collect_embryo_and_minor_bodies<'a, I>(
+    bodies: I,
+    sort_by_mass: bool,
+) -> (Vec<QuickBarMinorEntry>, Vec<QuickBarMinorEntry>)
+where
+    I: IntoIterator<
+        Item = (
+            Entity,
+            &'a CelestialBody,
+            &'a SimPosition,
+            &'a Mass,
+            &'a Radius,
+            bool,
+        ),
+    >,
+{
+    let mut embryo_bodies = Vec::new();
+    let mut minor_bodies = Vec::new();
+
+    for (ent, body, pos, mass, _radius, is_star) in bodies {
+        let dist = if pos.0.is_finite() {
+            pos.0.length()
+        } else {
+            0.0
+        };
+        if is_embryo_body(&body.name, body.body_type) {
+            embryo_bodies.push((
+                ent,
+                body.name.clone(),
+                body.body_type,
+                is_star,
+                dist,
+                mass.0,
+            ));
+        } else if !is_major_body(&body.name, body.body_type, is_star, mass.0) {
+            minor_bodies.push((
+                ent,
+                body.name.clone(),
+                body.body_type,
+                is_star,
+                dist,
+                mass.0,
+            ));
+        }
+    }
+
+    if sort_by_mass {
+        embryo_bodies.sort_by(|a, b| b.5.partial_cmp(&a.5).unwrap_or(std::cmp::Ordering::Equal));
+        minor_bodies.sort_by(|a, b| b.5.partial_cmp(&a.5).unwrap_or(std::cmp::Ordering::Equal));
+    } else {
+        embryo_bodies.sort_by(|a, b| a.4.partial_cmp(&b.4).unwrap_or(std::cmp::Ordering::Equal));
+        minor_bodies.sort_by(|a, b| a.4.partial_cmp(&b.4).unwrap_or(std::cmp::Ordering::Equal));
+    }
+
+    (embryo_bodies, minor_bodies)
+}
+
+/// Stabilizes satellite ordering immediately after each moon's parent planet so orbiting moons
+/// never swap indices back and forth with their host world at high time warp.
+pub(crate) fn stabilize_satellite_world_order(
+    major_worlds: &mut [SystemWorld],
+    bodies_query: &QuickBarBodiesQuery,
+    satellites_query: &Query<&SatelliteOf>,
+    sort_by_mass: bool,
+) {
+    if sort_by_mass || major_worlds.len() <= 2 {
+        return;
+    }
+    for world in major_worlds.iter_mut() {
+        if !world.is_central_star
+            && let Ok(sat) = satellites_query.get(world.entity)
+            && let Ok((_, _, p_pos, ..)) = bodies_query.get(sat.parent)
+            && p_pos.0.is_finite()
+        {
+            world.distance_au = p_pos.0.length() + sat.semi_major_axis_au.clamp(1e-6, 0.5) * 0.01;
+        }
+    }
+    if let Some(rest) = major_worlds.get_mut(1..) {
+        rest.sort_by(|a, b| {
+            a.distance_au
+                .partial_cmp(&b.distance_au)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.entity.cmp(&b.entity))
+        });
+        for (i, w) in rest.iter_mut().enumerate() {
+            w.index = i + 1;
+        }
+    }
+}

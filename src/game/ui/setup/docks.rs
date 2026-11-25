@@ -12,6 +12,7 @@ pub(crate) fn spawn_bottom_center_toast_panel(bottom_row: &mut ChildSpawnerComma
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             margin: UiRect::horizontal(Val::Px(6.0)),
+            width: Val::Px(520.0),
             max_width: Val::Px(520.0),
             ..default()
         })
@@ -31,7 +32,9 @@ fn spawn_toast_banner(center_dock: &mut ChildSpawnerCommands) {
                 margin: UiRect::bottom(Val::Px(4.0)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
+                width: Val::Px(520.0),
                 max_width: Val::Px(520.0),
+                min_height: Val::Px(26.0),
                 border: UiRect::all(Val::Px(1.0)),
                 ..default()
             },
@@ -63,6 +66,7 @@ fn spawn_bottom_center_pill(center_dock: &mut ChildSpawnerCommands) {
                 border: UiRect::all(Val::Px(1.0)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
+                min_width: Val::Px(290.0),
                 margin: UiRect::bottom(Val::Px(2.0)),
                 ..default()
             },
@@ -108,7 +112,8 @@ fn spawn_time_controls_dock(center_dock: &mut ChildSpawnerCommands) {
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: UiRect::all(Val::Px(1.0)),
-                min_width: Val::Px(320.0),
+                width: Val::Px(500.0),
+                min_width: Val::Px(500.0),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.015, 0.035, 0.075, 0.92)),

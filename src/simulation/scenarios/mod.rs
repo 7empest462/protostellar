@@ -321,6 +321,7 @@ pub struct ScenarioResetResources<'w, 's> {
         Option<Res<'w, crate::gpu::compute_node::GpuReadbackReceiver>>,
         Option<Res<'w, crate::gpu::gmc_fluid::GmcCollapseEventReceiver>>,
         Option<ResMut<'w, crate::simulation::geology::types::TimelineScrubber>>,
+        Option<ResMut<'w, crate::rendering::origin::RenderOrigin>>,
     ),
     #[allow(
         clippy::type_complexity,
@@ -367,6 +368,7 @@ pub fn clear_transient_pools_and_entities(
     }
     if let Some(pred) = extra.predictor.as_mut() {
         pred.trajectory_points.clear();
+        pred.trajectory_points_au.clear();
         pred.active_encounter = None;
         pred.source_label.clear();
     }
@@ -440,6 +442,9 @@ pub fn clear_transient_pools_and_entities(
     }
     if let Some(scrubber) = extra.gpu_and_reload.4.as_mut() {
         **scrubber = crate::simulation::geology::types::TimelineScrubber::default();
+    }
+    if let Some(origin) = extra.gpu_and_reload.5.as_mut() {
+        origin.0 = bevy::math::DVec3::ZERO;
     }
 }
 

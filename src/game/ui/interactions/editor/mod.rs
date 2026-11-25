@@ -91,11 +91,17 @@ pub fn handle_body_editor_action(
         return true;
     }
 
+    let selected_sat_parent = player_state
+        .selected_entity
+        .and_then(|ent| sat_diff_query.get(ent).ok())
+        .and_then(|(opt_sat, _)| opt_sat.map(|s| s.parent));
+
     dispatch_stellar_and_biosphere_actions(
         action,
         player_state,
         selected_query,
         civ_query,
+        selected_sat_parent,
         star_mass,
         commands,
         toast,
@@ -119,6 +125,7 @@ fn dispatch_stellar_and_biosphere_actions(
         &mut crate::simulation::biology::CivilizationState,
         Option<&mut crate::simulation::components::BiosphereState>,
     )>,
+    selected_sat_parent: Option<Entity>,
     star_mass: f64,
     commands: &mut Commands,
     toast: &mut NotificationToast,
@@ -176,11 +183,23 @@ fn dispatch_stellar_and_biosphere_actions(
             true
         }
         UiButtonAction::TidalLock => {
-            handle_tidal_lock(selected_query, player_state, star_mass, commands, toast);
+            handle_tidal_lock_with_satellite(
+                selected_query,
+                selected_sat_parent,
+                player_state,
+                star_mass,
+                commands,
+                toast,
+            );
             true
         }
         UiButtonAction::AccelerateInspiral => {
-            handle_accelerate_inspiral(selected_query, player_state, toast);
+            handle_accelerate_inspiral_with_satellite(
+                selected_query,
+                selected_sat_parent,
+                player_state,
+                toast,
+            );
             true
         }
         UiButtonAction::StripAtmosphere => {

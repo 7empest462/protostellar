@@ -13,6 +13,27 @@ pub fn update_body_terraforming_climate(
     planet_mass_solar: f64,
     dt_yr: f64,
 ) {
+    update_body_terraforming_climate_with_radius(
+        vol,
+        terra,
+        climate,
+        comp,
+        planet_mass_solar,
+        None,
+        dt_yr,
+    );
+}
+
+/// Radius-aware terraforming climate solver using the entity's actual physical `Radius` when available.
+pub fn update_body_terraforming_climate_with_radius(
+    vol: &mut VolatileInventory,
+    terra: &mut TerraformingAtmosphere,
+    climate: &mut PlanetaryClimate,
+    comp: &mut Composition,
+    planet_mass_solar: f64,
+    actual_radius_au: Option<f64>,
+    dt_yr: f64,
+) {
     // 1. Impact Dust Relaxation (decay half-life ~ 20 simulation years)
     if terra.impact_dust_optical_depth > 0.001 {
         let decay = (-dt_yr / 20.0).exp() as f32;
@@ -22,10 +43,14 @@ pub fn update_body_terraforming_climate(
     }
 
     // 2. Compute total atmospheric pressure from true hydrostatic column weight
-    let planet_radius_au = crate::simulation::accretion::impact_regimes::radius_from_mass_density(
-        planet_mass_solar.max(1e-12),
-        comp.average_density(),
-    );
+    let planet_radius_au = actual_radius_au
+        .filter(|&r| r.is_finite() && r > 1e-10)
+        .unwrap_or_else(|| {
+            crate::simulation::accretion::impact_regimes::radius_from_mass_density(
+                planet_mass_solar.max(1e-12),
+                comp.average_density(),
+            )
+        });
     let p_co2 = terra.co2_pressure_bar.max(0.0);
     let p_n2 = terra.nitrogen_pressure_bar.max(0.0);
     let p_steam_init = crate::simulation::thermodynamics::hydrostatic_pressure_bar(

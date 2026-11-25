@@ -241,6 +241,7 @@ pub struct Phase5SerializeQueries<'w, 's> {
         Option<Res<'w, crate::simulation::economy::ScienceData>>,
         Option<Res<'w, crate::simulation::economy::UnlockedTechs>>,
         Option<Res<'w, crate::simulation::events::CosmicEventManager>>,
+        Option<Res<'w, crate::simulation::campaign::CampaignState>>,
     ),
 }
 
@@ -319,6 +320,9 @@ fn attach_phase5_body_components(
     save.rogue_interloper = opt_rogue.copied();
     save.is_hazard_comet = opt_hazard.is_some();
     save.civilization = opt_civ.copied();
+    save.crisis_impactor_target_id = opt_impactor
+        .and_then(|imp| imp.target_entity)
+        .map(Entity::to_bits);
     save.crisis_impactor = opt_impactor.map(|imp| {
         let mut saved = imp.clone();
         if saved.target_name.is_empty()
@@ -532,11 +536,28 @@ pub fn build_system_save_data(
         probes,
         alfven_waves,
         progression: None,
+        campaign_state: None,
     }
 }
 
+fn build_campaign_save(queries: &Phase5SerializeQueries) -> Option<types::CampaignSave> {
+    let camp = queries.progression.4.as_deref()?;
+    if camp.active_mission.is_none() && camp.completed_missions.is_empty() {
+        return None;
+    }
+    let flyby_visited_ids = camp
+        .flyby_visited_entities
+        .iter()
+        .map(|e| e.to_bits())
+        .collect();
+    Some(types::CampaignSave {
+        state: camp.clone(),
+        flyby_visited_ids,
+    })
+}
+
 fn build_progression_save(queries: &Phase5SerializeQueries) -> Option<types::ProgressionSave> {
-    let (opt_prog, opt_science, opt_techs, opt_mgr) = &queries.progression;
+    let (opt_prog, opt_science, opt_techs, opt_mgr, _) = &queries.progression;
     if opt_prog.is_none() && opt_science.is_none() && opt_techs.is_none() && opt_mgr.is_none() {
         return None;
     }
@@ -601,6 +622,7 @@ pub fn handle_save_system_events(
             alfven_waves,
         );
         save_data.progression = build_progression_save(&phase5_queries);
+        save_data.campaign_state = build_campaign_save(&phase5_queries);
 
         match save_system_to_file(&save_data, &path) {
             Ok(()) => {
@@ -691,6 +713,7 @@ pub fn handle_load_system_events(
 
     // 3. Spawn bodies, resolve entity links, and restore probes/waves
     let links = spawn_and_link_saved_bodies(&mut commands, &save_data);
+    restore_campaign_state(&save_data, &links, &mut reset_res);
     spawn_saved_probes_and_waves(
         &mut commands,
         &save_data,
@@ -780,6 +803,7 @@ pub fn handle_clipboard_seed_export_events(
             alfven_waves,
         );
         save_data.progression = build_progression_save(&phase5_queries);
+        save_data.campaign_state = build_campaign_save(&phase5_queries);
 
         match encode_system_seed_json(&save_data) {
             Ok(seed) => {
@@ -885,6 +909,7 @@ pub fn handle_clipboard_seed_import_events(
     );
     restore_progression_and_events(&save_data, &mut reset_res);
     let links = spawn_and_link_saved_bodies(&mut commands, &save_data);
+    restore_campaign_state(&save_data, &links, &mut reset_res);
     spawn_saved_probes_and_waves(
         &mut commands,
         &save_data,

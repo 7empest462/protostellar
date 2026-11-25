@@ -480,13 +480,21 @@ pub fn draw_trajectory_prediction_gizmos(
     };
 
     // 2. Smooth forward trajectory arc with limb clearance + behind-sphere occlusion + arc fade
+    let use_f64_pts = predictor.trajectory_points_au.len() == predictor.trajectory_points.len();
     let total_segs = (predictor.trajectory_points.len() - 1).max(1) as f32;
     for (idx, window) in predictor.trajectory_points.windows(2).enumerate() {
         let [p0, p1] = window else {
             continue;
         };
-        let r0 = origin.shift_vec3(*p0);
-        let r1 = origin.shift_vec3(*p1);
+        let (r0, r1) = if use_f64_pts
+            && let (Some(&d0), Some(&d1)) = (
+                predictor.trajectory_points_au.get(idx),
+                predictor.trajectory_points_au.get(idx + 1),
+            ) {
+            (origin.to_render(d0), origin.to_render(d1))
+        } else {
+            (origin.shift_vec3(*p0), origin.shift_vec3(*p1))
+        };
         let seg_mid = r0.midpoint(r1);
         let limb_clear = occluders.0.map_or(1.0, |(body_c, body_r)| {
             let d = seg_mid.distance(body_c);

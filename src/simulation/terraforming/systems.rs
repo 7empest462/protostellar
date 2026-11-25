@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use super::climate::update_body_terraforming_climate;
+use super::climate::update_body_terraforming_climate_with_radius;
 use super::delivery::calculate_impact_delivery;
 use super::types::*;
 use crate::simulation::accretion::basins::record_impact_crater_basin;
@@ -442,6 +442,7 @@ pub fn update_terraforming_atmospheres(
         &mut PlanetaryClimate,
         &mut Composition,
         &Mass,
+        Option<&Radius>,
         Option<&mut Temperature>,
     )>,
 ) {
@@ -456,13 +457,16 @@ pub fn update_terraforming_atmospheres(
     };
     let relax = (2.0 * dt_yr).clamp(0.0, 1.0);
 
-    for (mut vol, mut terra, mut climate, mut comp, mass, opt_temp) in worlds_query.iter_mut() {
-        update_body_terraforming_climate(
+    for (mut vol, mut terra, mut climate, mut comp, mass, opt_rad, opt_temp) in
+        worlds_query.iter_mut()
+    {
+        update_body_terraforming_climate_with_radius(
             &mut vol,
             &mut terra,
             &mut climate,
             &mut comp,
             mass.0,
+            opt_rad.map(|r| r.0),
             dt_yr,
         );
         if let Some(mut temp) = opt_temp {

@@ -48,6 +48,17 @@ pub struct SystemSaveData {
     /// Saved progression mode, science telemetry, unlocked tech nodes, and crisis stats.
     #[serde(default)]
     pub progression: Option<ProgressionSave>,
+    /// Active campaign mission state and objective progress.
+    #[serde(default)]
+    pub campaign_state: Option<CampaignSave>,
+}
+
+/// Serializable snapshot of active campaign mission progress and persistent visited-world IDs.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CampaignSave {
+    pub state: crate::simulation::campaign::CampaignState,
+    #[serde(default)]
+    pub flyby_visited_ids: Vec<u64>,
 }
 
 /// Serializable snapshot of progression mode, economy state, and crisis counters.
@@ -340,6 +351,8 @@ pub struct CelestialBodySave {
     pub civilization: Option<crate::simulation::biology::CivilizationState>,
     #[serde(default)]
     pub crisis_impactor: Option<crate::simulation::events::CrisisImpactor>,
+    #[serde(default)]
+    pub crisis_impactor_target_id: Option<u64>,
 }
 
 impl Default for CelestialBodySave {
@@ -401,6 +414,7 @@ impl Default for CelestialBodySave {
             is_hazard_comet: false,
             civilization: None,
             crisis_impactor: None,
+            crisis_impactor_target_id: None,
         }
     }
 }
