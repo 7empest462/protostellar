@@ -114,6 +114,9 @@ fn test_surface_horizon_camera_pose_and_rover_drive() {
         samples_collected: 1,
         latest_assay: "Basaltic regolith".to_string(),
         traverse_trail_unspun: vec![DVec3::X],
+        deep_space_escape: false,
+        station_hold: false,
+        manual_speed_boost: 0.0,
     };
     apply_manual_rover_drive(&mut rover, 0.05, 0.02, EARTH_RADIUS_AU);
     assert!(

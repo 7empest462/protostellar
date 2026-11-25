@@ -107,7 +107,9 @@ pub fn update_megastructure_construction(
 #[inline]
 fn dyson_base_radius(opt_rad: Option<&Radius>) -> f32 {
     let star_phys_r = opt_rad.map_or(0.00465, |r| r.0) as f32;
-    (star_phys_r * 16.0).clamp(0.006, 0.28)
+    (star_phys_r * 16.0)
+        .clamp(0.006, 0.28)
+        .max(star_phys_r * 1.45)
 }
 
 fn dyson_ring_transform(center: Vec3, base_r: f32, ring_idx: usize, elapsed: f32) -> Transform {

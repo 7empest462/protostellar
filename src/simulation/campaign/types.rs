@@ -50,7 +50,7 @@ impl CampaignMissionId {
                 "Pilot a single deep-space exploration probe across the system. Execute gravitational slingshot maneuvers to perform close-proximity flybys (< 0.50 AU) of at least 4 distinct major planets in one continuous voyage."
             }
             Self::Exodus => {
-                "A 20 M☉ Red Supergiant will undergo iron core collapse within 50,000 years! Research propulsion, launch interstellar evacuation craft, and guide at least 2 colony vessels beyond 200 AU before the supernova blast arrives."
+                "Betelgeuse Secundus (20 M☉ Red Supergiant) will undergo iron core collapse in 2,000 years! Ark Alpha is outbound to Sedna Sanctuary, while Ark Beta holds orbit at Haven IV. Select Ark Beta and fire 'Escape Burn' (or cycle its target to Oort Haven, or launch new probes) so 2+ vessels cross 200 AU before detonation!"
             }
         }
     }

@@ -224,12 +224,14 @@ where
             b.mass_solar
                 .partial_cmp(&a.mass_solar)
                 .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.entity.cmp(&b.entity))
         });
     } else {
         other_worlds.sort_by(|a, b| {
             a.distance_au
                 .partial_cmp(&b.distance_au)
                 .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.entity.cmp(&b.entity))
         });
     }
 
@@ -443,24 +445,22 @@ where
     (embryo_bodies, minor_bodies)
 }
 
-/// Stabilizes satellite ordering immediately after each moon's parent planet so orbiting moons
-/// never swap indices back and forth with their host world at high time warp.
-pub(crate) fn stabilize_satellite_world_order(
-    major_worlds: &mut [SystemWorld],
-    bodies_query: &QuickBarBodiesQuery,
-    satellites_query: &Query<&SatelliteOf>,
-    sort_by_mass: bool,
-) {
-    if sort_by_mass || major_worlds.len() <= 2 {
+/// Stabilizes satellite ordering immediately after each moon's parent planet using a generic
+/// `(parent_heliocentric_dist_au, semi_major_axis_au)` lookup so orbiting moons never swap
+/// indices back and forth with their host world during `Tab` cycling or at high time warp.
+pub fn stabilize_worlds_with_satellites<F>(major_worlds: &mut [SystemWorld], mut lookup_sat: F)
+where
+    F: FnMut(Entity) -> Option<(f64, f64)>,
+{
+    if major_worlds.len() <= 2 {
         return;
     }
     for world in major_worlds.iter_mut() {
         if !world.is_central_star
-            && let Ok(sat) = satellites_query.get(world.entity)
-            && let Ok((_, _, p_pos, ..)) = bodies_query.get(sat.parent)
-            && p_pos.0.is_finite()
+            && let Some((parent_dist, sma_au)) = lookup_sat(world.entity)
+            && parent_dist.is_finite()
         {
-            world.distance_au = p_pos.0.length() + sat.semi_major_axis_au.clamp(1e-6, 0.5) * 0.01;
+            world.distance_au = parent_dist + sma_au.clamp(1e-6, 0.5) * 0.01;
         }
     }
     if let Some(rest) = major_worlds.get_mut(1..) {
@@ -474,4 +474,25 @@ pub(crate) fn stabilize_satellite_world_order(
             w.index = i + 1;
         }
     }
+}
+
+/// Stabilizes satellite ordering immediately after each moon's parent planet so orbiting moons
+/// never swap indices back and forth with their host world at high time warp.
+pub(crate) fn stabilize_satellite_world_order(
+    major_worlds: &mut [SystemWorld],
+    bodies_query: &QuickBarBodiesQuery,
+    satellites_query: &Query<&SatelliteOf>,
+    sort_by_mass: bool,
+) {
+    if sort_by_mass {
+        return;
+    }
+    stabilize_worlds_with_satellites(major_worlds, |ent| {
+        let sat = satellites_query.get(ent).ok()?;
+        let (_, _, p_pos, ..) = bodies_query.get(sat.parent).ok()?;
+        p_pos
+            .0
+            .is_finite()
+            .then_some((p_pos.0.length(), sat.semi_major_axis_au))
+    });
 }

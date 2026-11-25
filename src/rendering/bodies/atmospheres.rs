@@ -295,6 +295,8 @@ pub fn compute_stellar_corona_uniforms(
         ring_and_ozone_params: Vec4::ZERO,
         tidal_deformation,
         cloud_and_time_params: Vec4::ZERO,
+        eclipse_moons_pos: [Vec4::ZERO; 4],
+        eclipse_moons_data: [Vec4::ZERO; 4],
     };
     (uniforms, shell_scale)
 }
@@ -316,6 +318,8 @@ fn create_atmosphere_uniforms(
     ring_and_ozone_params: Vec4,
     tidal_deformation: Vec4,
     cloud_and_time_params: Vec4,
+    eclipse_moons_pos: [Vec4; 4],
+    eclipse_moons_data: [Vec4; 4],
 ) -> AtmosphereUniforms {
     AtmosphereUniforms {
         rayleigh_params: Vec4::new(
@@ -343,6 +347,8 @@ fn create_atmosphere_uniforms(
         ring_and_ozone_params,
         tidal_deformation,
         cloud_and_time_params,
+        eclipse_moons_pos,
+        eclipse_moons_data,
     }
 }
 
@@ -455,6 +461,73 @@ fn extract_primary_star_lighting(
     (star_pos, star_lum)
 }
 
+struct PlanetMatAtmosphereSync {
+    star_vector: Vec3,
+    spin_axis: Vec4,
+    tidal_deformation: Vec4,
+    ring_and_ozone: Vec4,
+    cloud_and_time_params: Vec4,
+    eclipse_moons_pos: [Vec4; 4],
+    eclipse_moons_data: [Vec4; 4],
+}
+
+fn sync_atmosphere_from_planet_material(
+    opt_planet_mat: Option<&PlanetMaterial>,
+    default_star_vec: Vec3,
+    default_spin_axis: Vec4,
+    cloud_coverage: f32,
+    show_clouds: bool,
+    base_flags: f32,
+) -> PlanetMatAtmosphereSync {
+    let mut sync = PlanetMatAtmosphereSync {
+        star_vector: default_star_vec,
+        spin_axis: default_spin_axis,
+        tidal_deformation: Vec4::ZERO,
+        ring_and_ozone: Vec4::new(0.0, 0.0, 0.0, base_flags),
+        cloud_and_time_params: Vec4::new(cloud_coverage, 0.0, 0.0, 0.0),
+        eclipse_moons_pos: [Vec4::ZERO; 4],
+        eclipse_moons_data: [Vec4::ZERO; 4],
+    };
+    let Some(p_mat) = opt_planet_mat else {
+        return sync;
+    };
+    let u = &p_mat.extension.uniforms;
+    let mat_star = u.star_dir_and_lum.xyz();
+    if mat_star.length_squared() > 0.25 {
+        sync.star_vector = mat_star.normalize();
+    }
+    let mat_clouds = if show_clouds {
+        u.climate_and_bio.w.max(cloud_coverage)
+    } else {
+        0.0
+    };
+    sync.cloud_and_time_params = Vec4::new(mat_clouds, u.time, u.spin_angle, u.color_seed.x);
+    sync.spin_axis = u.spin_axis;
+    let raw_w = u.tidal_deformation.w;
+    let roche_stretch = if raw_w >= 1.5 { raw_w - 2.0 } else { raw_w };
+    sync.tidal_deformation = Vec4::new(
+        u.tidal_deformation.x,
+        u.tidal_deformation.y,
+        u.tidal_deformation.z,
+        roche_stretch.clamp(0.0, 0.85),
+    );
+    let mut flags = base_flags;
+    if u.ring_shadow_params.w > 0.5 {
+        flags += 2.0;
+        sync.ring_and_ozone = Vec4::new(
+            u.ring_shadow_params.x,
+            u.ring_shadow_params.y,
+            u.ring_shadow_params.z,
+            flags,
+        );
+    } else {
+        sync.ring_and_ozone.w = flags;
+    }
+    sync.eclipse_moons_pos = u.eclipse_moons_pos;
+    sync.eclipse_moons_data = u.eclipse_moons_data;
+    sync
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Atmosphere uniform calculation requires planetary state components and starlight parameters"
@@ -507,7 +580,7 @@ pub fn build_planet_atmosphere_uniforms(
         || Vec3::new(p_pos.x as f32, p_pos.y as f32, p_pos.z as f32),
         |m| m.extension.uniforms.planet_center_and_radius.xyz(),
     );
-    let star_vector = (star_pos - planet_world_pos).normalize_or_zero();
+    let fallback_star_vector = (star_pos - planet_world_pos).normalize_or_zero();
 
     let profile = compute_atmosphere_spectral_profile(
         body.body_type,
@@ -523,52 +596,24 @@ pub fn build_planet_atmosphere_uniforms(
     } else {
         derive_auroral_params(opt_aurora, opt_diff)
     };
-    let mut spin_axis = compute_spin_axis(opt_spin);
-    let mut tidal_deformation = Vec4::ZERO;
-    let mut ring_and_ozone = Vec4::ZERO;
-    let mut cloud_and_time_params = Vec4::new(cloud_coverage, 0.0, 0.0, 0.0);
-
     let is_habitable_ozone = matches!(
         body.body_type,
         BodyType::TerrestrialPlanet | BodyType::SuperEarth
     ) && (0.05..=8.0).contains(&pressure_bar)
         && temp.0 < 365.0;
-    let mut flags = if is_habitable_ozone { 1.0f32 } else { 0.0f32 };
+    let base_flags = if is_habitable_ozone { 1.0f32 } else { 0.0f32 };
 
-    if let Some(p_mat) = opt_planet_mat {
-        let u = &p_mat.extension.uniforms;
-        let mat_clouds = if show_clouds {
-            u.climate_and_bio.w.max(cloud_coverage)
-        } else {
-            0.0
-        };
-        cloud_and_time_params = Vec4::new(mat_clouds, u.time, u.spin_angle, u.color_seed.x);
-        spin_axis = u.spin_axis;
-        let raw_w = u.tidal_deformation.w;
-        let roche_stretch = if raw_w >= 1.5 { raw_w - 2.0 } else { raw_w };
-        tidal_deformation = Vec4::new(
-            u.tidal_deformation.x,
-            u.tidal_deformation.y,
-            u.tidal_deformation.z,
-            roche_stretch.clamp(0.0, 0.85),
-        );
-        if u.ring_shadow_params.w > 0.5 {
-            flags += 2.0;
-            ring_and_ozone = Vec4::new(
-                u.ring_shadow_params.x,
-                u.ring_shadow_params.y,
-                u.ring_shadow_params.z,
-                flags,
-            );
-        } else {
-            ring_and_ozone.w = flags;
-        }
-    } else {
-        ring_and_ozone.w = flags;
-    }
+    let mut sync = sync_atmosphere_from_planet_material(
+        opt_planet_mat,
+        fallback_star_vector,
+        compute_spin_axis(opt_spin),
+        cloud_coverage,
+        show_clouds,
+        base_flags,
+    );
 
     let oblateness = if is_gas_giant || is_ice_giant {
-        if ring_and_ozone.w >= 1.5
+        if sync.ring_and_ozone.w >= 1.5
             || opt_planet_mat.is_some_and(|m| m.extension.uniforms.storm_features.x > 0.001)
         {
             0.098
@@ -578,9 +623,10 @@ pub fn build_planet_atmosphere_uniforms(
     } else {
         0.0
     };
-    spin_axis.w = oblateness;
+    sync.spin_axis.w = oblateness;
 
-    let max_stretch = 1.0 + tidal_deformation.w * 1.15 + spin_axis.w.clamp(0.0, 0.25) * 0.35;
+    let max_stretch =
+        1.0 + sync.tidal_deformation.w * 1.15 + sync.spin_axis.w.clamp(0.0, 0.25) * 0.35;
     let effective_shell_scale = profile.shell_outer_scale * max_stretch;
 
     let uniforms = create_atmosphere_uniforms(
@@ -588,14 +634,16 @@ pub fn build_planet_atmosphere_uniforms(
         pressure_bar,
         visual_r,
         atmo_r,
-        star_vector,
+        sync.star_vector,
         star_lum,
         planet_world_pos,
         aurora_params,
-        spin_axis,
-        ring_and_ozone,
-        tidal_deformation,
-        cloud_and_time_params,
+        sync.spin_axis,
+        sync.ring_and_ozone,
+        sync.tidal_deformation,
+        sync.cloud_and_time_params,
+        sync.eclipse_moons_pos,
+        sync.eclipse_moons_data,
     );
 
     (uniforms, has_atmosphere, effective_shell_scale)

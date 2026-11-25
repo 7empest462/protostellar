@@ -49,16 +49,35 @@ pub fn probe_navigation_system(
     };
     let surface_cam_active = camera_query.iter().any(|c| c.surface_horizon_mode);
     let rover_dt = if surface_cam_active { 0.0 } else { dt };
+    let primary_star = resolve_primary_star_kinematics(&targets);
 
     for (mut probe_vel, mut probe_pos, mut probe, mut computer, mut opt_rad) in probes.iter_mut() {
-        if targets.get(computer.target_entity).is_err()
-            && !computer.target_name.is_empty()
-            && let Some((retarget_ent, ..)) = targets
-                .iter()
-                .find(|(_, _, _, _, _, b, ..)| b.name == computer.target_name)
-        {
-            computer.target_entity = retarget_ent;
+        if probe.deep_space_escape || probe.station_hold {
+            if probe.deep_space_escape {
+                step_deep_space_escape_probe(
+                    &mut probe_pos.0,
+                    &mut probe_vel.0,
+                    &mut probe,
+                    &mut computer,
+                    dt,
+                    sim_time.elapsed_years,
+                    opt_techs.as_deref(),
+                );
+            } else {
+                step_station_hold_probe(
+                    &mut probe_pos.0,
+                    &mut probe_vel.0,
+                    &mut probe,
+                    &mut computer,
+                    primary_star,
+                    dt,
+                    sim_time.elapsed_years,
+                );
+            }
+            continue;
         }
+
+        retarget_probe_by_name_if_needed(&mut computer, &targets);
 
         if let Ok((
             _target_ent,
@@ -74,30 +93,23 @@ pub fn probe_navigation_system(
             opt_transform,
         )) = targets.get_mut(computer.target_entity)
         {
-            let to_target = target_pos.0 - probe_pos.0;
-            let distance = to_target.length();
+            let distance = (target_pos.0 - probe_pos.0).length();
             let radius = target_radius.map_or(0.001, |r| r.0);
             let target_mass_solar = opt_mass.map_or(EARTH_MASS_SOLAR, |m| m.0);
-            let vis_rad = opt_transform
-                .map(|t| f64::from(t.scale.x))
-                .filter(|&s| {
-                    s.is_finite() && s > 1e-10 && !((s - 1.0).abs() < 1e-6 && radius < 0.25)
-                })
-                .unwrap_or_else(|| {
-                    config.as_ref().map_or(radius, |c| {
-                        f64::from(c.calc_visual_radius_for_type(radius, target_body.body_type))
-                    })
-                });
+            let vis_rad = resolve_target_visual_radius(
+                opt_transform,
+                radius,
+                target_body.body_type,
+                config.as_deref(),
+            );
 
             computer.distance_to_target = distance;
             computer.relative_speed = (probe_vel.0 - target_vel.0).length();
 
             let threshold = (vis_rad * 2.8).clamp(1e-6, 0.25);
-            let mut arrived = distance <= threshold;
-
-            if !arrived && probe.status == ProbeStatus::Transit {
-                if dt > 0.0 {
-                    arrived = steer_probe_transit(
+            let arrived = if distance > threshold && probe.status == ProbeStatus::Transit {
+                dt > 0.0
+                    && steer_probe_transit(
                         &mut probe_pos.0,
                         &mut probe_vel.0,
                         target_pos.0,
@@ -105,12 +117,12 @@ pub fn probe_navigation_system(
                         distance,
                         threshold,
                         dt,
+                        probe.manual_speed_boost,
                         opt_techs.as_deref(),
-                    );
-                }
+                    )
             } else {
-                arrived = true;
-            }
+                true
+            };
 
             if arrived {
                 let is_giant_world = matches!(
@@ -156,23 +168,161 @@ pub fn probe_navigation_system(
                 sim_time.elapsed_years,
             );
         } else {
-            if probe.status != ProbeStatus::Transit
-                || !probe.latest_assay.starts_with("Target signal lost")
-            {
-                probe.status = ProbeStatus::Transit;
-                computer.distance_to_target = 0.0;
-                probe.latest_assay = format!(
-                    "Target signal lost (\"{}\" merged or disrupted); continuing deep-space trajectory",
-                    computer.target_name
-                );
-            }
-            if dt > 0.0 {
-                probe_pos.0 += probe_vel.0 * dt;
-            }
+            step_signal_lost_probe(&mut probe_pos.0, probe_vel.0, &mut probe, &mut computer, dt);
         }
     }
 }
 
+fn retarget_probe_by_name_if_needed(
+    computer: &mut FlightComputer,
+    targets: &Query<NavigationTargetData, Without<SpaceProbe>>,
+) {
+    if targets.get(computer.target_entity).is_err()
+        && !computer.target_name.is_empty()
+        && let Some((retarget_ent, ..)) = targets
+            .iter()
+            .find(|(_, _, _, _, _, b, ..)| b.name == computer.target_name)
+    {
+        computer.target_entity = retarget_ent;
+    }
+}
+
+fn resolve_primary_star_kinematics(
+    targets: &Query<NavigationTargetData, Without<SpaceProbe>>,
+) -> (DVec3, DVec3, f64) {
+    let mut best = (DVec3::ZERO, DVec3::ZERO, 1.0_f64);
+    let mut best_mass = 0.0_f64;
+    for (_, pos, vel, opt_m, _, body, ..) in targets.iter() {
+        let m = opt_m.map_or(0.0, |mass| mass.0);
+        if body.body_type.is_star_or_remnant() && m >= best_mass {
+            best_mass = m;
+            best = (pos.0, vel.0, m.max(0.08));
+        }
+    }
+    best
+}
+
+fn resolve_target_visual_radius(
+    opt_transform: Option<&Transform>,
+    radius: f64,
+    body_type: crate::simulation::components::BodyType,
+    config: Option<&SimulationConfig>,
+) -> f64 {
+    opt_transform
+        .map(|t| f64::from(t.scale.x))
+        .filter(|&s| s.is_finite() && s > 1e-10 && !((s - 1.0).abs() < 1e-6 && radius < 0.25))
+        .unwrap_or_else(|| {
+            config.map_or(radius, |c| {
+                f64::from(c.calc_visual_radius_for_type(radius, body_type))
+            })
+        })
+}
+
+fn step_station_hold_probe(
+    probe_pos: &mut DVec3,
+    probe_vel: &mut DVec3,
+    probe: &mut SpaceProbe,
+    computer: &mut FlightComputer,
+    (star_pos, star_vel, star_mass): (DVec3, DVec3, f64),
+    dt: f64,
+    elapsed_years: f64,
+) {
+    probe.status = ProbeStatus::InOrbit;
+    let rel = *probe_pos - star_pos;
+    let hold_r = rel.length().max(0.05);
+    let v_circ = (G_ASTRO * star_mass / hold_r).sqrt();
+    let mut rad_dir = rel / hold_r;
+    if !rad_dir.is_finite() || rad_dir.length_squared() < 0.5 {
+        rad_dir = DVec3::X;
+    }
+    let mut tangent = DVec3::new(-rad_dir.z, 0.0, rad_dir.x).normalize_or(DVec3::Z);
+    if dt > 0.0 {
+        let next_rel = (rel + tangent * (v_circ * dt)).normalize_or(rad_dir) * hold_r;
+        rad_dir = (next_rel / hold_r).normalize_or(DVec3::X);
+        tangent = DVec3::new(-rad_dir.z, 0.0, rad_dir.x).normalize_or(DVec3::Z);
+        *probe_pos = star_pos + next_rel;
+    }
+    *probe_vel = star_vel + tangent * v_circ;
+    computer.distance_to_target = 0.0;
+    computer.relative_speed = 0.0;
+    update_probe_orientation(
+        probe,
+        *probe_pos,
+        *probe_vel,
+        star_pos,
+        star_vel,
+        None,
+        elapsed_years,
+    );
+}
+
+fn step_signal_lost_probe(
+    probe_pos: &mut DVec3,
+    probe_vel: DVec3,
+    probe: &mut SpaceProbe,
+    computer: &mut FlightComputer,
+    dt: f64,
+) {
+    if probe.status != ProbeStatus::Transit || !probe.latest_assay.starts_with("Target signal lost")
+    {
+        probe.status = ProbeStatus::Transit;
+        computer.distance_to_target = 0.0;
+        probe.latest_assay = format!(
+            "Target signal lost (\"{}\" merged or disrupted); continuing deep-space trajectory",
+            computer.target_name
+        );
+    }
+    if dt > 0.0 {
+        *probe_pos += probe_vel * dt;
+    }
+}
+
+fn step_deep_space_escape_probe(
+    probe_pos: &mut DVec3,
+    probe_vel: &mut DVec3,
+    probe: &mut SpaceProbe,
+    computer: &mut FlightComputer,
+    dt: f64,
+    elapsed_years: f64,
+    opt_techs: Option<&crate::simulation::economy::UnlockedTechs>,
+) {
+    probe.status = ProbeStatus::Transit;
+    let r_len = probe_pos.length();
+    let out_dir = if r_len > 1e-8 {
+        *probe_pos / r_len
+    } else {
+        DVec3::X
+    };
+    let mut escape_speed = 12.0 + probe.manual_speed_boost.clamp(0.0, 40.0);
+    if let Some(techs) = opt_techs {
+        if techs.has(crate::simulation::economy::TechnologyId::AntimatterDrive) {
+            escape_speed *= 3.0;
+        } else if techs.has(crate::simulation::economy::TechnologyId::IonDrive) {
+            escape_speed *= 1.75;
+        }
+    }
+    let final_speed = escape_speed.max(probe_vel.dot(out_dir));
+    *probe_vel = out_dir * final_speed;
+    if dt > 0.0 {
+        *probe_pos += *probe_vel * dt;
+    }
+    computer.distance_to_target = (200.0 - probe_pos.length()).max(0.0);
+    computer.relative_speed = final_speed;
+    update_probe_orientation(
+        probe,
+        *probe_pos,
+        *probe_vel,
+        *probe_pos + out_dir * 10.0,
+        DVec3::ZERO,
+        None,
+        elapsed_years,
+    );
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Probe transit guidance integrates relative velocity, manual boost, and tech multipliers"
+)]
 fn steer_probe_transit(
     probe_pos: &mut DVec3,
     probe_vel: &mut DVec3,
@@ -181,6 +331,7 @@ fn steer_probe_transit(
     distance: f64,
     threshold: f64,
     dt: f64,
+    manual_speed_boost: f64,
     opt_techs: Option<&crate::simulation::economy::UnlockedTechs>,
 ) -> bool {
     let drifted_probe_pos = *probe_pos + target_vel * dt;
@@ -188,7 +339,8 @@ fn steer_probe_transit(
     let rel_distance = rel_to_target.length();
     let effective_dist = distance.min(rel_distance);
 
-    let mut cruise_speed = (effective_dist * 6.0).clamp(0.8, 5.0);
+    let mut cruise_speed =
+        (effective_dist * 6.0).clamp(0.8, 5.0) + manual_speed_boost.clamp(0.0, 40.0);
 
     // Apply propulsion speed bonuses if researched in Tech Tree
     if let Some(techs) = opt_techs {

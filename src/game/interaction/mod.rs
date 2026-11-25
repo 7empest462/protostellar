@@ -71,9 +71,10 @@ pub fn handle_player_tools(
     mut opt_predictor: Option<ResMut<crate::simulation::predictor::TrajectoryPredictorState>>,
     scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
     mut selected_query: SelectedBodyQuery,
-    (editable_query, opt_origin): (
+    (editable_query, opt_origin, probes_nav_query): (
         Query<(), With<bevy::text::EditableText>>,
         Option<Res<crate::rendering::origin::RenderOrigin>>,
+        ProbeNavQuery,
     ),
 ) {
     if keyboard.get_just_pressed().len() == 0 {
@@ -138,6 +139,7 @@ pub fn handle_player_tools(
         &mut toast,
         &mut camera_query,
         &selected_query,
+        &probes_nav_query,
     );
 
     handle_unselected_star_ignition_hotkey(

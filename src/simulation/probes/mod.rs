@@ -43,6 +43,15 @@ pub struct SpaceProbe {
     pub traverse_trail_unspun: Vec<bevy::math::DVec3>,
     /// Latest scientific discovery / surface assay summary
     pub latest_assay: String,
+    /// Manual interstellar escape burn override: propels spacecraft continuously outward from origin
+    #[serde(default)]
+    pub deep_space_escape: bool,
+    /// Manual heliocentric stationkeeping override: holds circular orbit at current heliocentric position
+    #[serde(default)]
+    pub station_hold: bool,
+    /// Player-commanded additive cruise speed boost (AU/yr) from manual thruster burns
+    #[serde(default)]
+    pub manual_speed_boost: f64,
 }
 
 impl SpaceProbe {
@@ -60,6 +69,9 @@ impl SpaceProbe {
             samples_collected: 0,
             traverse_trail_unspun: Vec::new(),
             latest_assay: String::from("Deep-space telemetry nominal; awaiting target encounter"),
+            deep_space_escape: false,
+            station_hold: false,
+            manual_speed_boost: 0.0,
         }
     }
 

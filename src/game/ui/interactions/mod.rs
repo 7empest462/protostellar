@@ -4,6 +4,7 @@ pub mod builder;
 pub mod campaign;
 pub mod editor;
 pub mod hazards;
+pub mod probe_controls;
 pub mod scenarios;
 pub mod selection;
 pub mod system_tools;
@@ -95,6 +96,14 @@ pub struct UiSimulationContext<'w, 's> {
     >,
     pub impactors_query:
         Query<'w, 's, (Entity, &'static crate::simulation::events::CrisisImpactor)>,
+    pub probes_query: Query<
+        'w,
+        's,
+        (
+            &'static mut crate::simulation::probes::SpaceProbe,
+            &'static mut crate::simulation::probes::FlightComputer,
+        ),
+    >,
 }
 
 /// UI widget queries for button hover, click styling, and tooltip updates.
@@ -257,11 +266,21 @@ fn dispatch_pressed_button_action(
         enforce_modal_exclusion_for_action(action, core, optional, campaign);
         return;
     }
+    if probe_controls::handle_probe_flight_action(
+        action,
+        &core.player_state,
+        selected_query,
+        &mut sim.probes_query,
+        &mut core.toast,
+    ) {
+        return;
+    }
     if handle_selection_action(
         action,
         &mut core.player_state,
         camera_query,
         selected_query,
+        sat_diff_query,
         &sim.config,
         &mut core.toast,
         &mut core.quick_bar_state,

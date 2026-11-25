@@ -85,35 +85,70 @@ pub fn compute_ring_shadow_on_planet(
     1.0 - shadow_atten
 }
 
-/// Calculates moon solar eclipse illumination on a planet surface point (1.0 = daylight, 0.0 = total umbra).
+/// Solar angular radius `sin(theta_sun) = R_sun / 1 AU` at 1 AU (`~0.00465047 rad` / `0.2665 deg`).
+pub const DEFAULT_SOLAR_SIN_THETA_1AU: f32 = 0.004_650_47;
+
+/// Calculates finite-disc solar eclipse illumination on a normalized target point
+/// (`1.0` = full daylight, `1.0 - shadow_depth` = full umbra totality).
+///
+/// Handles **total** (`moon_rad_norm >= r_sun_proj`), **annular / transit**
+/// (`moon_rad_norm < r_sun_proj`, bounded by `(moon_rad_norm / r_sun_proj)^2`),
+/// and **partial penumbral** overlap cones at True 1:1 physical scale.
+pub fn compute_moon_eclipse_cone_shadow(
+    surf_norm: Vec3,
+    star_dir: Vec3,
+    moon_rel_pos_norm: Vec3,
+    moon_rad_norm: f32,
+    sin_theta_star: f32,
+    shadow_depth: f32,
+) -> f32 {
+    let v = moon_rel_pos_norm - surf_norm;
+    let t_close = v.dot(star_dir);
+    if t_close <= 0.0 || moon_rad_norm <= 0.0 {
+        return 1.0;
+    }
+    let sin_theta = if sin_theta_star > 0.0 {
+        sin_theta_star.clamp(1e-5, 0.48)
+    } else {
+        DEFAULT_SOLAR_SIN_THETA_1AU
+    };
+    let r_sun_proj = (t_close * sin_theta).max(1e-5);
+    let r_penumbra = moon_rad_norm + r_sun_proj;
+    let d_sq = (v.length_squared() - t_close * t_close).max(0.0);
+    if d_sq >= r_penumbra * r_penumbra {
+        return 1.0;
+    }
+
+    let d_perp = d_sq.sqrt();
+    let r_core = (moon_rad_norm - r_sun_proj).abs();
+    let max_occ_frac =
+        ((moon_rad_norm * moon_rad_norm) / (r_sun_proj * r_sun_proj)).clamp(0.0, 1.0);
+    let occ_frac = if d_perp <= r_core {
+        max_occ_frac
+    } else {
+        let u = ((d_perp - r_core) / (r_penumbra - r_core).max(1e-5)).clamp(0.0, 1.0);
+        max_occ_frac * (1.0 - u).powf(1.48)
+    };
+    let depth = shadow_depth.clamp(0.0, 1.0);
+    (1.0 - depth * occ_frac).clamp(0.0, 1.0)
+}
+
+/// Calculates moon solar eclipse illumination on a planet surface point (1.0 = daylight, 0.04 = total umbra)
+/// assuming 1 AU solar angular diameter (`0.533 deg`).
 pub fn compute_moon_eclipse_shadow(
     surf_norm: Vec3,
     star_dir: Vec3,
     moon_rel_pos_norm: Vec3,
     moon_rad_norm: f32,
 ) -> f32 {
-    let v = moon_rel_pos_norm - surf_norm;
-    let t_close = v.dot(star_dir);
-    if t_close <= 0.0 {
-        return 1.0;
-    }
-    let d_sq = v.length_squared() - t_close * t_close;
-    let max_r = moon_rad_norm * 1.45;
-    if d_sq >= max_r * max_r {
-        return 1.0;
-    }
-    let d_perp = d_sq.max(0.0).sqrt();
-    let umbra_r = moon_rad_norm * 0.70;
-    let penumbra_r = moon_rad_norm * 1.25;
-    if d_perp <= umbra_r {
-        0.04
-    } else if d_perp >= penumbra_r {
-        1.0
-    } else {
-        let t = (d_perp - umbra_r) / (penumbra_r - umbra_r);
-        let smooth_t = t * t * (3.0 - 2.0 * t);
-        0.04 + 0.96 * smooth_t
-    }
+    compute_moon_eclipse_cone_shadow(
+        surf_norm,
+        star_dir,
+        moon_rel_pos_norm,
+        moon_rad_norm,
+        DEFAULT_SOLAR_SIN_THETA_1AU,
+        0.96,
+    )
 }
 
 /// Resolves effective `(inner_ratio, outer_ratio)` in units of host planet radius.
@@ -186,11 +221,26 @@ pub fn compute_ring_shadow_params(opt_rings: Option<&PlanetaryRingSystem>, radiu
     }
 }
 
-pub fn compute_eclipse_moons_data(
+/// Computes up to 4 active solar eclipse occluders (or slot-0 night-side parent planetshine)
+/// in target-radius-normalized coordinates with physical finite-star angular cone metadata.
+///
+/// `moons_data[i]` layout:
+/// - `x`: active flag (`1.0` active, `0.0` inactive)
+/// - `y`: mode (`0.25` solar eclipse occluder, `-1.0` night-side planetshine companion only)
+/// - `z`: max shadow depth (`0.985 * star_flux_share`, weighted for multi-star systems)
+/// - `w`: stellar angular radius `sin(theta_star) = R_star / dist_to_star`
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Physical eclipse packing combines target geometry, stellar cone angle, flux share, and moon table"
+)]
+pub fn compute_eclipse_moons_data_physical(
     entity: Entity,
     planet_pos: Vec3,
     visual_radius: f32,
     star_dir: Vec3,
+    sin_theta_star: f32,
+    star_flux_share: f32,
+    min_moon_rad_norm: f32,
     all_moons: &[(Entity, Vec3, f32, Option<Entity>)],
 ) -> ([Vec4; 4], [Vec4; 4]) {
     let mut moons_pos = [Vec4::ZERO; 4];
@@ -198,6 +248,7 @@ pub fn compute_eclipse_moons_data(
     let [mut s0, mut s1, mut s2, mut s3] = [(f32::INFINITY, Vec4::ZERO); 4];
     let inv_vis_r = 1.0 / visual_radius.max(1e-10);
     let max_unbound_moon_dist_sq = (visual_radius * 80.0).max(0.025).powi(2);
+    let sin_theta = sin_theta_star.clamp(1e-4, 0.48);
 
     // If `entity` is a satellite, resolve its host parent entity (`p != Some(e)` filters out
     // self-tagged host planets so planets never treat themselves as having a parent).
@@ -228,16 +279,17 @@ pub fn compute_eclipse_moons_data(
                 // Moon's night side faces the sunlit hemisphere of its parent planet -> planetshine
                 let mut norm_pos = d_vec * inv_vis_r;
                 let s_norm = norm_pos.dot(star_dir);
-                if s_norm > -1.25 {
-                    norm_pos -= star_dir * (1.25 + s_norm);
+                if s_norm > -2.50 {
+                    norm_pos -= star_dir * (2.50 + s_norm);
                 }
-                let norm_rad = (m_rad * inv_vis_r).clamp(0.08, 8.0);
+                let norm_rad = (m_rad * inv_vis_r).clamp(min_moon_rad_norm, 128.0);
                 parent_planetshine = Some(Vec4::new(norm_pos.x, norm_pos.y, norm_pos.z, norm_rad));
             }
             continue;
         }
         let d_perp_sq = (d_len_sq - s * s).max(0.0);
-        let max_touch_dist = visual_radius + m_rad * 1.6;
+        // Include outer atmospheric shell (1.35 * R_p) + finite-star penumbra growth `s * sin(theta_star)`
+        let max_touch_dist = visual_radius * 1.38 + m_rad + s * sin_theta + m_rad * 0.25;
         if d_perp_sq >= max_touch_dist * max_touch_dist || d_perp_sq >= s3.0 {
             continue;
         }
@@ -247,8 +299,10 @@ pub fn compute_eclipse_moons_data(
         if s_norm < 1.30 {
             norm_pos += star_dir * (1.30 - s_norm);
         }
-        let max_norm_rad = if is_my_parent { 8.0 } else { 0.65 };
-        let norm_rad = (m_rad * inv_vis_r).clamp(0.08, max_norm_rad);
+        // Allow gas giants (`R_Jupiter / R_Io = 38.4`, `R_Saturn / R_Enceladus > 100`) to cast full
+        // 1:1 lunar-eclipse shadow cones onto their moons instead of truncating at `8.0`.
+        let max_norm_rad = if is_my_parent { 256.0 } else { 0.95 };
+        let norm_rad = (m_rad * inv_vis_r).clamp(min_moon_rad_norm, max_norm_rad);
         let entry = (
             d_perp_sq,
             Vec4::new(norm_pos.x, norm_pos.y, norm_pos.z, norm_rad),
@@ -271,7 +325,8 @@ pub fn compute_eclipse_moons_data(
         }
     }
 
-    let active_data = Vec4::new(1.0, 0.25, 0.96, 0.0);
+    let shadow_depth = (0.985 * star_flux_share.clamp(0.05, 1.0)).clamp(0.05, 0.985);
+    let active_data = Vec4::new(1.0, 0.25, shadow_depth, sin_theta);
     for ((dst_pos, dst_data), &(dist_sq, pos)) in moons_pos
         .iter_mut()
         .zip(moons_data.iter_mut())
@@ -288,7 +343,26 @@ pub fn compute_eclipse_moons_data(
         && dst_data.x < 0.5
     {
         *dst_pos = ps_pos;
-        *dst_data = active_data;
+        *dst_data = Vec4::new(1.0, -1.0, 0.0, sin_theta);
     }
     (moons_pos, moons_data)
+}
+
+pub fn compute_eclipse_moons_data(
+    entity: Entity,
+    planet_pos: Vec3,
+    visual_radius: f32,
+    star_dir: Vec3,
+    all_moons: &[(Entity, Vec3, f32, Option<Entity>)],
+) -> ([Vec4; 4], [Vec4; 4]) {
+    compute_eclipse_moons_data_physical(
+        entity,
+        planet_pos,
+        visual_radius,
+        star_dir,
+        DEFAULT_SOLAR_SIN_THETA_1AU,
+        1.0,
+        0.08,
+        all_moons,
+    )
 }

@@ -136,6 +136,44 @@ pub(crate) fn is_cursor_over_active_ui(
             })
 }
 
+fn pick_screen_fallback_target(
+    mut best_target: Option<Entity>,
+    cursor_pos: Vec2,
+    camera_comp: &Camera,
+    global_transform: &GlobalTransform,
+    targets_query: &CameraTargetsQuery,
+    origin: &crate::rendering::origin::RenderOrigin,
+) -> Option<Entity> {
+    let best_is_extended_star = best_target.is_some_and(|ent| {
+        targets_query
+            .get(ent)
+            .is_ok_and(|(_, _, rad, body, _, _, _, _)| {
+                body.body_type.is_star_or_remnant() && rad.0 > 0.08
+            })
+    });
+    if best_target.is_none() || best_is_extended_star {
+        let mut min_screen_dist = if best_is_extended_star {
+            24.0f32
+        } else {
+            42.0f32
+        };
+        for (entity, pos, _rad, body, _mass, _opt_t, _, _) in targets_query.iter() {
+            if best_is_extended_star && body.body_type.is_star_or_remnant() {
+                continue;
+            }
+            let center = origin.to_render(pos.0);
+            if let Ok(screen_pos) = camera_comp.world_to_viewport(global_transform, center) {
+                let dist = cursor_pos.distance(screen_pos);
+                if dist < min_screen_dist {
+                    min_screen_dist = dist;
+                    best_target = Some(entity);
+                }
+            }
+        }
+    }
+    best_target
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "3D raycast picking and screen-space fallback helper"
@@ -224,19 +262,14 @@ pub(crate) fn handle_camera_target_picking(
         }
     }
 
-    if best_target.is_none() {
-        let mut min_screen_dist = 42.0f32;
-        for (entity, pos, _rad, _body, _mass, _opt_t, _, _) in targets_query.iter() {
-            let center = origin.to_render(pos.0);
-            if let Ok(screen_pos) = camera_comp.world_to_viewport(global_transform, center) {
-                let dist = cursor_pos.distance(screen_pos);
-                if dist < min_screen_dist {
-                    min_screen_dist = dist;
-                    best_target = Some(entity);
-                }
-            }
-        }
-    }
+    let best_target = pick_screen_fallback_target(
+        best_target,
+        cursor_pos,
+        camera_comp,
+        global_transform,
+        targets_query,
+        origin,
+    );
 
     if player_state.hovered_entity != best_target {
         player_state.hovered_entity = best_target;

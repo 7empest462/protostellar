@@ -228,6 +228,9 @@ fn test_surface_mode_rover_pauses_autonomous_wandering_and_upgrades_host_hires_m
                 samples_collected: 2,
                 traverse_trail_unspun: vec![initial_unspun],
                 latest_assay: String::new(),
+                deep_space_escape: false,
+                station_hold: false,
+                manual_speed_boost: 0.0,
             },
             FlightComputer {
                 target_entity: earth,

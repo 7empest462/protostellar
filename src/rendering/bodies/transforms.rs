@@ -58,15 +58,18 @@ pub type CelestialBodyQuery<'w, 's> = Query<'w, 's, CelestialBodyQueryItem<'stat
 
 fn find_star_position_and_min_orbit(
     query: &CelestialBodyQuery,
+    config: &SimulationConfig,
     origin: &crate::rendering::origin::RenderOrigin,
     stars: &mut Vec<(Entity, Vec3, f32)>,
+    star_radii: &mut Vec<(Entity, Vec3, f32, f32)>,
 ) -> (Vec3, f64, Option<Entity>, f32) {
     stars.clear();
+    star_radii.clear();
     let mut s_pos = Vec3::ZERO;
     let mut s_mass = 1.0;
     let mut s_ent = None;
 
-    for (e, p, m, _, _, _, b, _, _, _, _, (_, _, opt_bhs, ..), _) in query.iter() {
+    for (e, p, m, r, _, _, b, _, _, _, _, (_, _, opt_bhs, ..), _) in query.iter() {
         if b.body_type.is_star_or_remnant() {
             let p_vec = origin.to_render(p.0);
             if stars.is_empty() || m.0 > s_mass {
@@ -86,7 +89,9 @@ fn find_star_position_and_min_orbit(
             } else {
                 (m.0.max(0.01) as f32).powf(3.5).clamp(1e-4, 1.0e6)
             };
+            let s_vis_r = compute_realistic_visual_radius(r.0, b.body_type, 0.0, 1.0, 25.0, config);
             stars.push((e, p_vec, lum_weight));
+            star_radii.push((e, p_vec, lum_weight, s_vis_r));
         }
     }
 
@@ -270,6 +275,7 @@ fn sync_body_uniforms(
     star_pos: Vec3,
     star_mass: f64,
     star_dir: Vec3,
+    star_radii: &[(Entity, Vec3, f32, f32)],
     all_moons: &[(Entity, Vec3, f32, Option<Entity>)],
     all_parents: &[(Entity, Vec3, f64)],
     opt_climate: Option<&PlanetaryClimate>,
@@ -368,12 +374,17 @@ fn sync_body_uniforms(
         base_ring_shadow
     };
 
-    // Update real-time moon solar eclipse parameters
-    let (moons_pos, moons_data) = compute_eclipse_moons_data(
+    // Update real-time True 1:1 moon & parent solar eclipse cone parameters
+    let (sin_theta_star, star_flux_share) =
+        resolve_star_eclipse_profile(entity, transform.translation, star_radii);
+    let (moons_pos, moons_data) = compute_eclipse_moons_data_physical(
         entity,
         transform.translation,
         visual_radius,
         star_dir,
+        sin_theta_star,
+        star_flux_share,
+        0.005,
         all_moons,
     );
     mat.extension.uniforms.eclipse_moons_pos = moons_pos;
@@ -574,6 +585,7 @@ fn sync_single_body_material(
     star_pos: Vec3,
     star_mass: f64,
     star_dir: Vec3,
+    star_radii: &[(Entity, Vec3, f32, f32)],
     moons_scratch: &[(Entity, Vec3, f32, Option<Entity>)],
     parents_scratch: &[(Entity, Vec3, f64)],
     opt_climate: Option<&PlanetaryClimate>,
@@ -628,6 +640,7 @@ fn sync_single_body_material(
         star_pos,
         star_mass,
         star_dir,
+        star_radii,
         moons_scratch,
         parents_scratch,
         opt_climate,
@@ -688,6 +701,11 @@ type TransformCameraQuery<'w, 's> = Query<
     (With<Camera3d>, Without<CelestialBody>),
 >;
 
+type StarScratchPair<'s> = (
+    Local<'s, Vec<(Entity, Vec3, f32)>>,
+    Local<'s, Vec<(Entity, Vec3, f32, f32)>>,
+);
+
 #[allow(clippy::type_complexity, reason = "Celestial transform sync queries")]
 pub fn sync_celestial_transforms(
     (sim_time, time_warp): (Option<Res<SimTime>>, Option<Res<TimeWarp>>),
@@ -702,19 +720,26 @@ pub fn sync_celestial_transforms(
     ),
     opt_player_state: Option<Res<PlayerInteractionState>>,
     mut query: CelestialBodyQuery,
-    mut stars_scratch: Local<Vec<(Entity, Vec3, f32)>>,
+    (mut stars_scratch, mut star_radii_scratch): StarScratchPair,
     mut moons_scratch: Local<Vec<(Entity, Vec3, f32, Option<Entity>)>>,
     mut parents_scratch: Local<Vec<(Entity, Vec3, f64)>>,
     mut scratch_mat: Local<Option<PlanetMaterial>>,
 ) {
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
     let cam_entry = camera_query.iter().next();
-    let cam_pos = cam_entry.map(|(t, _)| t.translation);
-    let opt_cam = cam_entry.and_then(|(_, c)| c);
+    let (cam_pos, opt_cam) = (
+        cam_entry.map(|(t, _)| t.translation),
+        cam_entry.and_then(|(_, c)| c),
+    );
     let ps = opt_player_state.as_deref();
     let (focused_host, surface_host) = resolve_focused_and_surface_host(opt_cam, ps, &probes_query);
-    let (star_pos, star_mass, _, min_orbit_r) =
-        find_star_position_and_min_orbit(&query, &origin, &mut stars_scratch);
+    let (star_pos, star_mass, _, min_orbit_r) = find_star_position_and_min_orbit(
+        &query,
+        &config,
+        &origin,
+        &mut stars_scratch,
+        &mut star_radii_scratch,
+    );
     let show_atmospheres = ps.is_none_or(PlayerInteractionState::show_atmospheres);
     let show_clouds = ps.is_none_or(PlayerInteractionState::show_clouds);
 
@@ -751,11 +776,7 @@ pub fn sync_celestial_transforms(
         let is_surface = surface_host == Some(entity);
         transform.translation =
             resolve_surface_latched_translation(pos.0, opt_origin.as_deref(), is_surface, opt_cam);
-        let eff_cam = if is_surface {
-            Some(transform.translation)
-        } else {
-            cam_pos
-        };
+        let eff_cam = is_surface.then_some(transform.translation).or(cam_pos);
         let eff_dt_yr = clamp_surface_mode_spin_dt_yr(current_dt_yr, opt_spin, is_surface);
         let star_dir =
             resolve_star_direction(entity, transform.translation, star_pos, &stars_scratch);
@@ -809,6 +830,7 @@ pub fn sync_celestial_transforms(
             star_pos,
             star_mass,
             star_dir,
+            &star_radii_scratch,
             &moons_scratch,
             &parents_scratch,
             opt_climate,

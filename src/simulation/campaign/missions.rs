@@ -87,15 +87,15 @@ pub fn create_mission_objectives(mission: CampaignMissionId) -> Vec<MissionObjec
             MissionObjective::new(
                 "exodus_evacuate",
                 "Escape Beyond 200 AU",
-                "Propel at least 2 Ark Colony Ships beyond 200 AU into interstellar space",
+                "Guide or launch at least 2 spacecraft beyond 200 AU (e.g. Launch Probe to Sedna Sanctuary or Oort Haven)",
                 2.0,
                 "Ships",
                 true,
             ),
             MissionObjective::new(
                 "exodus_outrun_supernova",
-                "Outrun Core Collapse",
-                "Complete evacuation before Betelgeuse Secundus goes supernova",
+                "Outrun Core Collapse (2,000 yr)",
+                "Complete evacuation before Betelgeuse Secundus reaches core collapse at 2,000 yr",
                 1.0,
                 "",
                 true,
@@ -395,24 +395,27 @@ fn spawn_grand_tour_mission(
         ),
     ];
 
+    let mut outer_planet_ent = central_star;
     for (name, r, m, rad, btype, comp) in planets {
         let v = (mu / r).sqrt();
-        commands.spawn((
-            CelestialBody {
-                name: name.to_string(),
-                body_type: btype,
-            },
-            Mass(m),
-            Radius(rad),
-            SimPosition(DVec3::new(r, 0.0, 0.0)),
-            SimVelocity(DVec3::new(0.0, 0.0, v)),
-            SimAcceleration(DVec3::ZERO),
-            Temperature(250.0 / r.sqrt()),
-            comp,
-        ));
+        outer_planet_ent = commands
+            .spawn((
+                CelestialBody {
+                    name: name.to_string(),
+                    body_type: btype,
+                },
+                Mass(m),
+                Radius(rad),
+                SimPosition(DVec3::new(r, 0.0, 0.0)),
+                SimVelocity(DVec3::new(0.0, 0.0, v)),
+                SimAcceleration(DVec3::ZERO),
+                Temperature(250.0 / r.sqrt()),
+                comp,
+            ))
+            .id();
     }
 
-    // Space probe: Voyager III
+    // Space probe: Voyager III launched outward toward Planet Oceanus (10.5 AU)
     let probe_r = 0.82;
     let v_transfer = (mu / probe_r).sqrt() * 1.15;
     commands.spawn((
@@ -429,10 +432,10 @@ fn spawn_grand_tour_mission(
         Composition::metal_rich(),
         SpaceProbe::new(ProbeType::Orbiter, 101),
         FlightComputer {
-            target_entity: central_star,
-            target_name: "Sol Major".to_string(),
+            target_entity: outer_planet_ent,
+            target_name: "Planet Oceanus".to_string(),
             launch_pos: DVec3::new(probe_r, 0.0, 0.0),
-            distance_to_target: probe_r,
+            distance_to_target: (10.50 - probe_r).abs(),
             relative_speed: v_transfer,
         },
     ));
@@ -448,7 +451,7 @@ fn spawn_exodus_mission(
     disk_params.disk_mass = 0.0;
     config.gas_density_scale = 0.0;
 
-    // 20 M☉ Red Supergiant nearing iron core collapse
+    // 20 M☉ Red Supergiant with full 2,000-year countdown before iron core collapse (`rsg_limit = 2000.0`)
     let central_star = commands
         .spawn((
             CelestialBody {
@@ -475,7 +478,7 @@ fn spawn_exodus_mission(
                 hydrogen_core_fraction: 0.05,
                 helium_core_fraction: 0.95,
                 envelope_mass_loss_rate: 1.5e-4,
-                phase_timer_years: 49_000.0,
+                phase_timer_years: 0.0,
                 nebula_expansion_radius_au: 0.0,
                 nebula_opacity: 0.0,
             },
@@ -485,58 +488,138 @@ fn spawn_exodus_mission(
     let mu = G_ASTRO * 20.0;
     let r_haven = 8.5;
     let v_haven = (mu / r_haven).sqrt();
+    let haven_ent = commands
+        .spawn((
+            CelestialBody {
+                name: "Haven IV (Colony World)".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            Mass(1.5 * EARTH_MASS_SOLAR),
+            Radius(EARTH_RADIUS_AU * 1.15),
+            SimPosition(DVec3::new(r_haven, 0.0, 0.0)),
+            SimVelocity(DVec3::new(0.0, 0.0, v_haven)),
+            SimAcceleration(DVec3::ZERO),
+            Temperature(288.0),
+            Composition::rocky(),
+            BiosphereState {
+                habitability_score: 0.95,
+                biomass_coverage_frac: 0.65,
+                oxygen_fraction: 0.21,
+                emergence_year: Some(10_000.0),
+                technosignature: 1.40,
+                flora_pigment: FloraPigmentClass::SolarChlorophyll,
+                bioluminescence_intensity: 0.8,
+                surface_samples_collected: 0,
+            },
+        ))
+        .id();
+
+    spawn_exodus_sanctuaries_and_arks(commands, mu, r_haven, v_haven, haven_ent);
+    central_star
+}
+
+fn spawn_exodus_sanctuaries_and_arks(
+    commands: &mut Commands,
+    mu: f64,
+    r_haven: f64,
+    v_haven: f64,
+    haven_ent: Entity,
+) {
+    // Outer sanctuary worlds beyond the 200 AU blast-survival perimeter so players can launch
+    // evacuation spacecraft directly to distant safe havens via 'Launch Probe'.
+    let sanctuaries = [
+        (
+            "Sedna Sanctuary",
+            DVec3::new(216.0, 0.0, 24.0),
+            0.35 * EARTH_MASS_SOLAR,
+            EARTH_RADIUS_AU * 0.72,
+        ),
+        (
+            "Oort Haven",
+            DVec3::new(-175.0, 0.0, 165.0),
+            0.48 * EARTH_MASS_SOLAR,
+            EARTH_RADIUS_AU * 0.82,
+        ),
+    ];
+    let mut sedna_sanctuary_ent = haven_ent;
+    let mut sedna_pos = DVec3::new(216.0, 0.0, 24.0);
+    for (idx, (s_name, pos, s_mass, s_rad)) in sanctuaries.into_iter().enumerate() {
+        let r_s = pos.length();
+        let v_mag = (mu / r_s).sqrt();
+        let tangent = DVec3::new(-pos.z / r_s, 0.0, pos.x / r_s);
+        let ent = commands
+            .spawn((
+                CelestialBody {
+                    name: s_name.to_string(),
+                    body_type: BodyType::TerrestrialPlanet,
+                },
+                Mass(s_mass),
+                Radius(s_rad),
+                SimPosition(pos),
+                SimVelocity(tangent * v_mag),
+                SimAcceleration(DVec3::ZERO),
+                Temperature(185.0),
+                Composition::icy(),
+            ))
+            .id();
+        if idx == 0 {
+            sedna_sanctuary_ent = ent;
+            sedna_pos = pos;
+        }
+    }
+
+    // Ark Colony Ship Alpha is already outbound toward Sedna Sanctuary (> 200 AU);
+    // Ark Colony Ship Beta holds parking orbit around Haven IV while the player launches
+    // additional evacuation craft toward Sedna Sanctuary / Oort Haven.
+    let alpha_pos = DVec3::new(15.0, 0.0, 0.0);
+    let alpha_to_sedna = sedna_pos - alpha_pos;
     commands.spawn((
         CelestialBody {
-            name: "Haven IV (Colony World)".to_string(),
-            body_type: BodyType::TerrestrialPlanet,
+            name: "Ark Colony Ship Alpha".to_string(),
+            body_type: BodyType::Asteroid,
         },
-        Mass(1.5 * EARTH_MASS_SOLAR),
-        Radius(EARTH_RADIUS_AU * 1.15),
-        SimPosition(DVec3::new(r_haven, 0.0, 0.0)),
-        SimVelocity(DVec3::new(0.0, 0.0, v_haven)),
+        Mass(0.0),
+        Radius(EARTH_RADIUS_AU * 0.02),
+        SimPosition(alpha_pos),
+        SimVelocity(alpha_to_sedna.normalize_or_zero() * 5.0),
         SimAcceleration(DVec3::ZERO),
-        Temperature(288.0),
-        Composition::rocky(),
-        BiosphereState {
-            habitability_score: 0.95,
-            biomass_coverage_frac: 0.65,
-            oxygen_fraction: 0.21,
-            emergence_year: Some(10_000.0),
-            technosignature: 1.85,
-            flora_pigment: FloraPigmentClass::SolarChlorophyll,
-            bioluminescence_intensity: 0.8,
-            surface_samples_collected: 0,
+        Temperature(150.0),
+        Composition::metal_rich(),
+        SpaceProbe::new(ProbeType::Orbiter, 201),
+        FlightComputer {
+            target_entity: sedna_sanctuary_ent,
+            target_name: "Sedna Sanctuary".to_string(),
+            launch_pos: alpha_pos,
+            distance_to_target: alpha_to_sedna.length(),
+            relative_speed: 5.0,
         },
     ));
 
-    // Ark Colony Ships escaping outward
-    let ships = [
-        ("Ark Colony Ship Alpha", 15.0, 30.0),
-        ("Ark Colony Ship Beta", 18.0, 32.0),
-    ];
-    for (idx, (name, r_ship, v_out)) in ships.into_iter().enumerate() {
-        commands.spawn((
-            CelestialBody {
-                name: name.to_string(),
-                body_type: BodyType::Asteroid,
-            },
-            Mass(0.0),
-            Radius(EARTH_RADIUS_AU * 0.02),
-            SimPosition(DVec3::new(r_ship, 0.0, 0.0)),
-            SimVelocity(DVec3::new(v_out, 0.0, 0.0)),
-            SimAcceleration(DVec3::ZERO),
-            Temperature(150.0),
-            Composition::metal_rich(),
-            SpaceProbe::new(ProbeType::Orbiter, 201 + idx),
-            FlightComputer {
-                target_entity: central_star,
-                target_name: "Betelgeuse Secundus".to_string(),
-                launch_pos: DVec3::new(r_ship, 0.0, 0.0),
-                distance_to_target: r_ship,
-                relative_speed: v_out,
-            },
-        ));
-    }
-
-    central_star
+    let beta_pos = DVec3::new(r_haven + 0.02, 0.0, 0.0);
+    let mut beta_probe = SpaceProbe::new(ProbeType::Orbiter, 202);
+    beta_probe.status = crate::simulation::probes::ProbeStatus::InOrbit;
+    beta_probe.orbit_axis = Some(DVec3::Y);
+    beta_probe.latest_assay =
+        String::from("Holding evacuation staging orbit at Haven IV; launch probes beyond 200 AU!");
+    commands.spawn((
+        CelestialBody {
+            name: "Ark Colony Ship Beta".to_string(),
+            body_type: BodyType::Asteroid,
+        },
+        Mass(0.0),
+        Radius(EARTH_RADIUS_AU * 0.02),
+        SimPosition(beta_pos),
+        SimVelocity(DVec3::new(0.0, 0.0, v_haven)),
+        SimAcceleration(DVec3::ZERO),
+        Temperature(260.0),
+        Composition::metal_rich(),
+        beta_probe,
+        FlightComputer {
+            target_entity: haven_ent,
+            target_name: "Haven IV (Colony World)".to_string(),
+            launch_pos: beta_pos,
+            distance_to_target: 0.02,
+            relative_speed: 0.0,
+        },
+    ));
 }

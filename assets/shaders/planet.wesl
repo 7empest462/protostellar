@@ -4707,24 +4707,31 @@ fn fragment(
             }
         }
 
-        // 2. Moon Solar Eclipse Calculation: Transiting moons cast umbra and penumbra spots
+        // 2. True 1:1 Finite-Star Umbra / Antumbra / Penumbra Solar & Lunar Eclipse Cones
         var eclipse_light = 1.0;
         for (var i = 0u; i < 4u; i = i + 1u) {
-            if (planet.eclipse_moons_data[i].x > 0.5) {
+            let e_data = planet.eclipse_moons_data[i];
+            if (e_data.x > 0.5 && e_data.y >= 0.0) {
                 let m_pos = planet.eclipse_moons_pos[i].xyz;
                 let m_rad = planet.eclipse_moons_pos[i].w;
                 let V = m_pos - geom_N;
                 let t_close = dot(V, star_dir);
-                if (t_close > 0.0) {
-                    let d_sq = dot(V, V) - t_close * t_close;
-                    let max_r = m_rad * 1.45;
-                    if (d_sq < max_r * max_r) {
-                        let d_perp = sqrt(max(d_sq, 0.0));
-                        let umbra_r = m_rad * 0.70;
-                        let penumbra_r = m_rad * 1.25;
-                        let spot_shadow = smoothstep(umbra_r, penumbra_r, d_perp);
-                        let shadow_depth = select(0.96, planet.eclipse_moons_data[i].z, planet.eclipse_moons_data[i].z > 0.0);
-                        let moon_illum = mix(1.0 - shadow_depth, 1.0, spot_shadow);
+                if (t_close > 0.0 && m_rad > 0.0) {
+                    let sin_theta_star = select(0.00465047, clamp(e_data.w, 1e-5, 0.48), e_data.w > 0.0);
+                    let r_sun_proj = max(t_close * sin_theta_star, 1e-5);
+                    let r_penumbra = m_rad + r_sun_proj;
+                    let d_sq = max(dot(V, V) - t_close * t_close, 0.0);
+                    if (d_sq < r_penumbra * r_penumbra) {
+                        let d_perp = sqrt(d_sq);
+                        let r_core = abs(m_rad - r_sun_proj);
+                        let max_occ = clamp((m_rad * m_rad) / (r_sun_proj * r_sun_proj), 0.0, 1.0);
+                        var occ_frac = max_occ;
+                        if (d_perp > r_core) {
+                            let u_pen = clamp((d_perp - r_core) / max(r_penumbra - r_core, 1e-5), 0.0, 1.0);
+                            occ_frac = max_occ * pow(1.0 - u_pen, 1.48);
+                        }
+                        let shadow_depth = select(0.96, clamp(e_data.z, 0.05, 0.99), e_data.z > 0.0);
+                        let moon_illum = 1.0 - shadow_depth * occ_frac;
                         eclipse_light = min(eclipse_light, moon_illum);
                     }
                 }

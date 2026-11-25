@@ -43,7 +43,8 @@ pub use remnant_beams::{
     sync_quasar_beams,
 };
 pub use shadows::{
-    compute_eclipse_moons_data, compute_moon_eclipse_shadow, compute_planetary_ring_shadow,
+    DEFAULT_SOLAR_SIN_THETA_1AU, compute_eclipse_moons_data, compute_eclipse_moons_data_physical,
+    compute_moon_eclipse_cone_shadow, compute_moon_eclipse_shadow, compute_planetary_ring_shadow,
     compute_ring_shadow_on_planet,
 };
 pub use spawner::spawn_missing_visuals;
@@ -53,7 +54,7 @@ pub use structures::{
 };
 pub use transforms::{
     compute_magma_incandescence, compute_magma_ocean_crust_fraction, resolve_star_direction,
-    sync_camera_adaptive_body_scales, sync_celestial_transforms,
+    resolve_star_eclipse_profile, sync_camera_adaptive_body_scales, sync_celestial_transforms,
 };
 pub use view_overrides::{stripped_core_display_temp_k, stripped_interior_composition};
 

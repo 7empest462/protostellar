@@ -321,6 +321,9 @@ fn test_track4_event_cues_route_distinct_handles_and_filter_dust_merges() {
         samples_collected: 0,
         traverse_trail_unspun: Vec::new(),
         latest_assay: String::new(),
+        deep_space_escape: false,
+        station_hold: false,
+        manual_speed_boost: 0.0,
     };
     app.world_mut().spawn(base_probe.clone());
     app.update();

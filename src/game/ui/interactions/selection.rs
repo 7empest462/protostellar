@@ -139,17 +139,30 @@ fn select_and_toast_body(
 
 fn cycle_target_body(
     selected_query: &SelectedWorldQuery,
+    sat_diff_query: &Query<
+        (Option<&SatelliteOf>, Option<&mut InternalDifferentiation>),
+        Without<PanOrbitCamera>,
+    >,
     player_state: &mut PlayerInteractionState,
     camera_query: &mut Query<&mut PanOrbitCamera>,
     config: &SimulationConfig,
     toast: &mut NotificationToast,
 ) {
-    let worlds = collect_sorted_system_worlds(
+    let mut worlds = collect_sorted_system_worlds(
         selected_query
             .iter()
             .map(|(e, m, r, p, _v, _c, b, s, ..)| (e, b, p, m, r, s)),
         false,
     );
+    crate::game::ui::world_list::stabilize_worlds_with_satellites(&mut worlds, |ent| {
+        let sat = sat_diff_query.get(ent).ok()?.0?;
+        let parent_item = selected_query.get(sat.parent).ok()?;
+        parent_item
+            .3
+            .0
+            .is_finite()
+            .then_some((parent_item.3.0.length(), sat.semi_major_axis_au))
+    });
 
     if worlds.is_empty() {
         return;
@@ -299,11 +312,19 @@ fn select_entity_from_query(
     true
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Selection action dispatch coordinates worlds, satellites, camera, and quick-bar"
+)]
 pub fn handle_selection_action(
     action: &UiButtonAction,
     player_state: &mut PlayerInteractionState,
     camera_query: &mut Query<&mut PanOrbitCamera>,
     selected_query: &SelectedWorldQuery,
+    sat_diff_query: &Query<
+        (Option<&SatelliteOf>, Option<&mut InternalDifferentiation>),
+        Without<PanOrbitCamera>,
+    >,
     config: &SimulationConfig,
     toast: &mut NotificationToast,
     quick_bar_state: &mut QuickBarState,
@@ -384,7 +405,14 @@ pub fn handle_selection_action(
             true
         }
         UiButtonAction::CycleTarget => {
-            cycle_target_body(selected_query, player_state, camera_query, config, toast);
+            cycle_target_body(
+                selected_query,
+                sat_diff_query,
+                player_state,
+                camera_query,
+                config,
+                toast,
+            );
             true
         }
         UiButtonAction::SelectEpochTargetPlanet(planet) => {

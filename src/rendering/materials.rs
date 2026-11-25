@@ -205,6 +205,10 @@ pub struct AtmosphereUniforms {
     pub tidal_deformation: Vec4,
     /// x: cloud_coverage (0.0..1.0), y: visual_time_secs, z: spin_angle, w: color_seed
     pub cloud_and_time_params: Vec4,
+    /// xyz: relative occluder pos in planet radii, w: occluder radius in planet radii
+    pub eclipse_moons_pos: [Vec4; 4],
+    /// x: active flag, y: mode (>=0 eclipse, <0 planetshine), z: shadow depth, w: sin(theta_star)
+    pub eclipse_moons_data: [Vec4; 4],
 }
 
 impl Default for AtmosphereUniforms {
@@ -220,6 +224,8 @@ impl Default for AtmosphereUniforms {
             ring_and_ozone_params: Vec4::ZERO,
             tidal_deformation: Vec4::ZERO,
             cloud_and_time_params: Vec4::ZERO,
+            eclipse_moons_pos: [Vec4::ZERO; 4],
+            eclipse_moons_data: [Vec4::ZERO; 4],
         }
     }
 }

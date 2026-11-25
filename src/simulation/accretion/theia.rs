@@ -414,6 +414,39 @@ fn guide_theia_trajectory(
     theia.2.0 = theia.2.0.lerp(v_desired, blend);
 }
 
+fn activate_theia_intercept_if_ready(
+    theia_state: &mut TheiaImpactState,
+    elapsed: f64,
+    toast: &mut Option<ResMut<NotificationToast>>,
+) -> bool {
+    let should_trigger = theia_state.manual_trigger_requested
+        || (elapsed >= 50.0 && !theia_state.moon_formed && !theia_state.intercept_active);
+    if !should_trigger && !theia_state.intercept_active {
+        return false;
+    }
+    if theia_state.manual_trigger_requested {
+        theia_state.manual_trigger_requested = false;
+        theia_state.intercept_active = true;
+        theia_state.intercept_start_year.get_or_insert(elapsed);
+        if let Some(t) = toast {
+            t.message =
+                "🌑 THEIA MOON COLLISION TRIGGERED // Intercept trajectory locked for Moon formation!"
+                    .to_string();
+            t.timer = 8.0;
+        }
+    } else if !theia_state.intercept_active {
+        theia_state.intercept_active = true;
+        theia_state.intercept_start_year.get_or_insert(elapsed);
+        if let Some(t) = toast {
+            t.message =
+                "🌑 THEIA INTERCEPT DETECTED // Proto-Earth & Theia entering Moon-forming encounter!"
+                    .to_string();
+            t.timer = 8.0;
+        }
+    }
+    true
+}
+
 /// Automatically activates intercept at T ~ 50-100 yr or upon on-demand trigger,
 /// guiding Theia into an oblique collision with Proto-Earth and forming The Moon.
 pub fn update_theia_rendezvous(
@@ -422,6 +455,7 @@ pub fn update_theia_rendezvous(
     time_warp: Res<TimeWarp>,
     mut theia_state: ResMut<TheiaImpactState>,
     scenario_state: Option<Res<ActiveScenarioState>>,
+    campaign_state: Option<Res<crate::simulation::campaign::CampaignState>>,
     star_query: Query<(&SimPosition, &Mass), With<CentralStar>>,
     mut bodies_query: TheiaBodiesQuery,
     mut toast: Option<ResMut<NotificationToast>>,
@@ -434,12 +468,19 @@ pub fn update_theia_rendezvous(
         return;
     }
 
-    if !theia_state.manual_trigger_requested
-        && scenario_state
+    if !theia_state.manual_trigger_requested {
+        if campaign_state
+            .as_ref()
+            .is_some_and(|c| c.active_mission.is_some())
+        {
+            return;
+        }
+        if scenario_state
             .as_ref()
             .is_some_and(|s| s.current_preset != ScenarioPreset::SolarNebulaMmsn)
-    {
-        return;
+        {
+            return;
+        }
     }
 
     // Check if Moon already formed in previous step or scenario
@@ -461,33 +502,17 @@ pub fn update_theia_rendezvous(
         return;
     }
 
-    let elapsed = sim_time.elapsed_years;
-    let should_trigger = theia_state.manual_trigger_requested
-        || (elapsed >= 50.0 && !theia_state.moon_formed && !theia_state.intercept_active);
-
-    if !should_trigger && !theia_state.intercept_active {
-        return;
+    if !theia_state.manual_trigger_requested && !theia_state.intercept_active {
+        let has_theia_or_earth = bodies_query.iter().any(|(_, _, _, _, _, body, ..)| {
+            is_explicit_theia(body.name.as_str()) || is_explicit_earth(body.name.as_str())
+        });
+        if !has_theia_or_earth {
+            return;
+        }
     }
 
-    if theia_state.manual_trigger_requested {
-        theia_state.manual_trigger_requested = false;
-        theia_state.intercept_active = true;
-        theia_state.intercept_start_year.get_or_insert(elapsed);
-        if let Some(ref mut t) = toast {
-            t.message =
-                "🌑 THEIA MOON COLLISION TRIGGERED // Intercept trajectory locked for Moon formation!"
-                    .to_string();
-            t.timer = 8.0;
-        }
-    } else if !theia_state.intercept_active {
-        theia_state.intercept_active = true;
-        theia_state.intercept_start_year.get_or_insert(elapsed);
-        if let Some(ref mut t) = toast {
-            t.message =
-                "🌑 THEIA INTERCEPT DETECTED // Proto-Earth & Theia entering Moon-forming encounter!"
-                    .to_string();
-            t.timer = 8.0;
-        }
+    if !activate_theia_intercept_if_ready(&mut theia_state, sim_time.elapsed_years, &mut toast) {
+        return;
     }
 
     let Ok((star_pos, star_mass)) = star_query.single() else {

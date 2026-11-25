@@ -500,7 +500,8 @@ pub fn apply_hud_slider_changes(
 /// Synchronizes focus highlights and two-way string binding for editable text inputs.
 #[allow(clippy::type_complexity, reason = "Two-way text input binding system")]
 pub fn sync_hud_text_inputs(
-    focus: Option<Res<InputFocus>>,
+    mut focus: Option<ResMut<InputFocus>>,
+    keyboard: Option<Res<ButtonInput<KeyCode>>>,
     mut wrapper_query: Query<(&HudTextInputWrapper, &mut BorderColor, &Children)>,
     mut input_query: Query<(Entity, &HudTextInput, &mut EditableText)>,
     mut builder_state: Option<ResMut<PlanetBuilderState>>,
@@ -509,7 +510,17 @@ pub fn sync_hud_text_inputs(
     player_state: Option<Res<PlayerInteractionState>>,
     mut body_name_query: Query<&mut CelestialBody>,
 ) {
-    let focused_ent = focus.as_ref().and_then(|f| f.get());
+    let mut focused_ent = focus.as_ref().and_then(|f| f.get());
+    if let (Some(f_ent), Some(kb), Some(f_res)) =
+        (focused_ent, keyboard.as_deref(), focus.as_deref_mut())
+        && input_query.contains(f_ent)
+        && (kb.just_pressed(KeyCode::Escape)
+            || kb.just_pressed(KeyCode::Enter)
+            || kb.just_pressed(KeyCode::Tab))
+    {
+        f_res.clear();
+        focused_ent = None;
+    }
 
     for (_wrapper, mut border_color, children) in wrapper_query.iter_mut() {
         let is_wrapper_focused = children.iter().any(|child| focused_ent == Some(child));

@@ -17,6 +17,8 @@ struct AtmosphereUniforms {
     ring_and_ozone_params: vec4<f32>, // x = inner_ring_ratio, y = outer_ring_ratio, z = ring_opt_depth, w = flags (1 = ozone, 2 = rings)
     tidal_deformation: vec4<f32>,     // xyz = unit world vector toward tidal perturber, w = roche_stretch (0.0..0.85)
     cloud_and_time_params: vec4<f32>, // x = cloud_coverage (0..1), y = visual_time_secs, z = spin_angle, w = color_seed
+    eclipse_moons_pos: array<vec4<f32>, 4>,  // xyz = occluder pos in planet radii, w = occluder radius in planet radii
+    eclipse_moons_data: array<vec4<f32>, 4>, // x = active, y = mode (>=0 eclipse), z = shadow depth, w = sin(theta_star)
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
@@ -126,6 +128,89 @@ fn evaluate_ring_shadow_transmittance(
     let edge_feather = smoothstep(r_inner, r_inner + 0.035, r_int) * (1.0 - smoothstep(r_outer - 0.035, r_outer, r_int));
     let shadow_atten = clamp(ring_density * opt_depth * edge_feather, 0.0, 0.94);
     return 1.0 - shadow_atten;
+}
+
+/// Evaluates True 1:1 finite-star umbra/antumbra/penumbra solar & lunar eclipse transmittance
+/// at any normalized atmospheric or cloud sample point `p_rel_norm` (in units of planet radius).
+fn evaluate_eclipse_transmittance(
+    p_rel_norm: vec3<f32>,
+    star_dir: vec3<f32>,
+) -> f32 {
+    var eclipse_trans = 1.0;
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let e_data = atmo.eclipse_moons_data[i];
+        if (e_data.x > 0.5 && e_data.y >= 0.0) {
+            let m_pos = atmo.eclipse_moons_pos[i].xyz;
+            let m_rad = atmo.eclipse_moons_pos[i].w;
+            let v = m_pos - p_rel_norm;
+            let t_close = dot(v, star_dir);
+            if (t_close > 0.0 && m_rad > 0.0) {
+                let sin_theta_star = select(0.00465047, clamp(e_data.w, 1e-5, 0.48), e_data.w > 0.0);
+                let r_sun_proj = max(t_close * sin_theta_star, 1e-5);
+                let r_penumbra = m_rad + r_sun_proj;
+                let d_sq = max(dot(v, v) - t_close * t_close, 0.0);
+                if (d_sq < r_penumbra * r_penumbra) {
+                    let d_perp = sqrt(d_sq);
+                    let r_core = abs(m_rad - r_sun_proj);
+                    let max_occ = clamp((m_rad * m_rad) / (r_sun_proj * r_sun_proj), 0.0, 1.0);
+                    var occ_frac = max_occ;
+                    if (d_perp > r_core) {
+                        let u_pen = clamp((d_perp - r_core) / max(r_penumbra - r_core, 1e-5), 0.0, 1.0);
+                        occ_frac = max_occ * pow(1.0 - u_pen, 1.48);
+                    }
+                    let shadow_depth = select(0.96, clamp(e_data.z, 0.05, 0.99), e_data.z > 0.0);
+                    eclipse_trans = min(eclipse_trans, 1.0 - shadow_depth * occ_frac);
+                }
+            }
+        }
+    }
+    return eclipse_trans;
+}
+
+/// Renders the pearly K-corona, ruby H-alpha chromosphere rim, and diamond-ring Baily's bead glint
+/// around a transiting moon or parent planet during deep/total solar eclipses in Surface View.
+fn evaluate_surface_eclipse_corona(
+    cam_rel_norm: vec3<f32>,
+    ray_dir: vec3<f32>,
+    star_dir: vec3<f32>,
+    star_intensity: f32,
+) -> vec3<f32> {
+    var corona_glow = vec3<f32>(0.0);
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let e_data = atmo.eclipse_moons_data[i];
+        if (e_data.x > 0.5 && e_data.y >= 0.0) {
+            let m_pos = atmo.eclipse_moons_pos[i].xyz;
+            let m_rad = atmo.eclipse_moons_pos[i].w;
+            let v_cam = m_pos - cam_rel_norm;
+            let dist_m = length(v_cam);
+            if (dist_m > m_rad * 1.02 && dot(v_cam, star_dir) > 0.0) {
+                let dir_m = v_cam / dist_m;
+                let sin_ang_m = clamp(m_rad / dist_m, 1e-5, 0.98);
+                let sin_ang_s = select(0.00465047, clamp(e_data.w, 1e-4, 0.48), e_data.w > 0.0);
+                let ang_m = asin(sin_ang_m);
+                let ang_s = asin(sin_ang_s);
+                let sep_ms = acos(clamp(dot(dir_m, star_dir), -1.0, 1.0));
+                if (sep_ms < ang_m + ang_s * 0.65 && ang_m >= ang_s * 0.75) {
+                    let align_excess = max(sep_ms - abs(ang_m - ang_s), 0.0);
+                    let totality = 1.0 - smoothstep(0.0, max(ang_s * 0.65, 1e-4), align_excess);
+                    let ang_ray = acos(clamp(dot(ray_dir, dir_m), -1.0, 1.0));
+                    if (ang_ray >= ang_m * 0.985 && ang_ray < ang_m + ang_s * 5.5) {
+                        let limb_d = max(ang_ray - ang_m, 0.0);
+                        let k_halo = exp(-limb_d / max(ang_s * 1.25, 4e-4));
+                        let chromo = exp(-pow(limb_d / max(ang_s * 0.14, 1e-4), 2.0));
+                        // Diamond-ring glint peaks where the solar center is closest to the lunar limb
+                        let sun_limb_align = clamp(dot(normalize(ray_dir - dir_m * dot(ray_dir, dir_m) + star_dir * 1e-5), normalize(star_dir - dir_m * dot(star_dir, dir_m) + ray_dir * 1e-5)), 0.0, 1.0);
+                        let diamond = pow(sun_limb_align, 10.0) * exp(-limb_d / max(ang_s * 0.35, 1.5e-4)) * smoothstep(0.0, ang_s * 0.35, sep_ms);
+                        let limb_mask = smoothstep(ang_m * 0.985, ang_m * 1.002, ang_ray);
+                        let glow_rgb = vec3<f32>(0.94, 0.96, 1.04) * (k_halo * 0.85 + diamond * 1.65)
+                            + vec3<f32>(1.05, 0.24, 0.42) * (chromo * 0.55);
+                        corona_glow += glow_rgb * totality * limb_mask * clamp(star_intensity, 0.5, 2.2);
+                    }
+                }
+            }
+        }
+    }
+    return corona_glow;
 }
 
 /// Renders 3D Volumetric Stellar Corona, Magnetic Helmet Streamers, and Telescope Optical Diffraction Spikes.
@@ -331,9 +416,10 @@ fn evaluate_orbital_limb_clouds(
         return vec4<f32>(0.0);
     }
 
+    let eclipse_c = evaluate_eclipse_transmittance(p_cm_w * (r_c_mid / max(r_ground_eff, 1e-10)), star_dir);
     let mu_s = dot(p_cm_w, star_dir);
-    let day_light = smoothstep(-0.16, 0.24, mu_s);
-    let twilight = smoothstep(-0.18, 0.04, mu_s) * (1.0 - smoothstep(0.04, 0.32, mu_s));
+    let day_light = smoothstep(-0.16, 0.24, mu_s) * eclipse_c;
+    let twilight = smoothstep(-0.18, 0.04, mu_s) * (1.0 - smoothstep(0.04, 0.32, mu_s)) * eclipse_c;
     let cos_theta = dot(ray_dir, star_dir);
     let silver = pow(clamp(cos_theta, 0.0, 1.0), 6.0) * (1.0 - cloud_alpha * 0.5) * day_light * 0.42;
 
@@ -418,9 +504,10 @@ fn evaluate_surface_sky_clouds(
     let sun_occ = atmo_fbm(p_sun_sample * 28.0 + seed_ofs + vec3<f32>(sim_t * 0.045, sim_t * 0.032, -sim_t * 0.038));
     let self_shadow = clamp(1.0 - smoothstep(thresh - 0.04, thresh + 0.20, sun_occ) * 0.65, 0.28, 1.0);
 
+    let eclipse_sky_c = evaluate_eclipse_transmittance(p_base_w * (r_cloud_base / max(r_planet_def, 1e-10)), star_dir);
     let mu_s = dot(p_base_w, star_dir);
-    let day_light = smoothstep(-0.14, 0.22, mu_s);
-    let twilight = smoothstep(-0.16, 0.04, mu_s) * (1.0 - smoothstep(0.04, 0.32, mu_s));
+    let day_light = smoothstep(-0.14, 0.22, mu_s) * eclipse_sky_c;
+    let twilight = smoothstep(-0.16, 0.04, mu_s) * (1.0 - smoothstep(0.04, 0.32, mu_s)) * mix(0.25, 1.0, eclipse_sky_c);
     let cos_theta = dot(ray_dir, star_dir);
     let silver_lining = pow(clamp(cos_theta, 0.0, 1.0), 6.0) * (1.0 - cumulus_density * 0.65) * 0.65;
 
@@ -649,9 +736,11 @@ fn fragment(
             sun_visible = smoothstep(-0.75 * h_r, 1.25 * h_r, graze_alt);
         }
 
-        // 3D Volumetric Ring Shadow God-Rays through the atmosphere shell
-        let ring_trans = evaluate_ring_shadow_transmittance(p_rel / max(r_p_step, 1e-10), star_dir, s_axis);
-        sun_visible *= ring_trans;
+        // 3D Volumetric Ring Shadow & Eclipse Cone God-Rays through the atmosphere shell
+        let p_rel_norm = p_rel / max(r_p_step, 1e-10);
+        let ring_trans = evaluate_ring_shadow_transmittance(p_rel_norm, star_dir, s_axis);
+        let eclipse_trans = evaluate_eclipse_transmittance(p_rel_norm, star_dir);
+        sun_visible *= ring_trans * eclipse_trans;
 
         // Sunlight optical depth from sample point using spherical Chapman airmass
         let r_over_hr = max(r_p_step / h_r, 6.0);
@@ -672,7 +761,7 @@ fn fragment(
 
         // Hillaire 2nd/3rd-order isotropic multiple-scattering energy transfer approximation
         let ms_atten = exp(-((tau_r + tau_m) * 0.42 + tau_o3 * 0.65)) * smoothstep(-1.10 * h_r, 0.85 * h_r, select(h_r, length(p_rel + s_closest * star_dir) - r_p_step, s_closest > 0.0));
-        let multi_slice = (beta_r * density_r + beta_m * density_m * 0.65) * vec3<f32>(0.88, 0.90, 0.94) * p_iso * ms_atten * ring_trans * star_intensity * 0.52;
+        let multi_slice = (beta_r * density_r + beta_m * density_m * 0.65) * vec3<f32>(0.88, 0.90, 0.94) * p_iso * ms_atten * ring_trans * mix(0.06, 1.0, eclipse_trans) * star_intensity * 0.52;
 
         in_scatter += (single_slice + multi_slice) * mix(1.8, 3.4, surface_blend);
 
@@ -798,10 +887,18 @@ fn fragment(
         }
     }
 
-    // Surface Horizon Mode: full Rayleigh/Mie sky dome + 3D overhead dynamic cloud canopy
+    // Surface Horizon Mode: full Rayleigh/Mie sky dome + totality solar corona + 3D cloud canopy
     if (surface_blend > 0.01 && !hit_ground) {
+        let cam_rel_norm = -center / max(r_planet_def, 1e-10);
+        let eclipse_corona = evaluate_surface_eclipse_corona(cam_rel_norm, ray_dir, star_dir, star_intensity);
+        final_rgb += eclipse_corona * surface_blend;
         let day_sky_lum = clamp(max(final_rgb.r, max(final_rgb.g, final_rgb.b)) * 1.35, 0.0, 1.0);
-        let sky_dome_alpha = clamp(max(alpha_base * 1.45, day_sky_lum * 0.94) + aurora_alpha, 0.08, 0.96);
+        let night_or_totality_clear = mix(0.22, 1.0, day_sky_lum);
+        let sky_dome_alpha = clamp(
+            max(alpha_base * 1.45 * night_or_totality_clear, day_sky_lum * 0.94) + aurora_alpha,
+            0.08,
+            0.96,
+        );
         alpha = mix(orbital_alpha, sky_dome_alpha, surface_blend);
 
         let sky_clouds = evaluate_surface_sky_clouds(

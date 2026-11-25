@@ -5,7 +5,6 @@
 //! clipboard seed exchange, and `UiTransform` / gradient primitives.
 
 use bevy::input_focus::InputFocus;
-use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::picking::Pickable;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -491,6 +490,7 @@ pub fn spawn_hud_text_input(
                         ..default()
                     },
                     TextInput,
+                    bevy::input_focus::tab_navigation::TabIndex(-1),
                     EditableText::new(initial_text),
                     TextCursorStyle {
                         color: Color::srgb(0.4, 0.95, 1.0),
@@ -499,7 +499,6 @@ pub fn spawn_hud_text_input(
                         selected_text_color: None,
                         selection_radius: 0.15,
                     },
-                    TabIndex(0),
                     Hovered::default(),
                     TextFont {
                         font: hud_font_source(),

@@ -345,6 +345,7 @@ pub enum InspectorSection {
     TerraformingBombardment,
     Astrophysics,
     ExoticExperiments,
+    ProbeFlightControl,
 }
 
 /// Marker component for the dynamic header text in the Exotic Experiments section.
@@ -585,6 +586,10 @@ pub enum UiButtonAction {
     CycleFloraAndBiolum,
     ClearCivilization,
     LaunchProbe,
+    ProbeEscapeBurn,
+    ProbeCycleTarget,
+    ProbeBoostSpeed,
+    ProbeHoldPosition,
     // Hydrosphere & Bathymetric Sea Level Controls
     AddOceanWater,
     DrainOceanWater,

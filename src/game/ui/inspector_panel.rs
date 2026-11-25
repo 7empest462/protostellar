@@ -221,12 +221,73 @@ fn spawn_inspector_chip(col: &mut ChildSpawnerCommands) {
 }
 
 fn spawn_inspector_toolbar_rows(actions: &mut ChildSpawnerCommands) {
+    spawn_probe_flight_control_row(actions);
     spawn_orbit_tracking_row(actions);
     spawn_mass_composition_row(actions);
     spawn_hydrosphere_bathymetry_row(actions);
     spawn_terraforming_bombardment_row(actions);
     spawn_astrophysics_actions_row(actions);
     spawn_exotic_experiments_row(actions);
+}
+
+fn spawn_probe_flight_control_row(actions: &mut ChildSpawnerCommands) {
+    actions
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                margin: UiRect::bottom(Val::Px(4.0)),
+                ..default()
+            },
+            InspectorSection::ProbeFlightControl,
+        ))
+        .with_children(|section| {
+            section.spawn((
+                Text::new("🚀 SPACECRAFT FLIGHT DECK & NAVIGATION:"),
+                TextFont {
+                    font_size: FontSize::Px(9.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.35, 0.92, 1.0)),
+            ));
+            section
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    margin: UiRect::top(Val::Px(2.0)),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                })
+                .with_children(|row| {
+                    const PROBE_BUTTONS: [(UiButtonAction, &str, Color, Color); 4] = [
+                        (
+                            UiButtonAction::ProbeEscapeBurn,
+                            "🚀 Escape Burn",
+                            Color::srgba(0.08, 0.24, 0.28, 0.92),
+                            Color::srgb(0.30, 0.95, 1.0),
+                        ),
+                        (
+                            UiButtonAction::ProbeCycleTarget,
+                            "🎯 Cycle Target",
+                            Color::srgba(0.16, 0.10, 0.28, 0.92),
+                            Color::srgb(0.85, 0.55, 1.0),
+                        ),
+                        (
+                            UiButtonAction::ProbeBoostSpeed,
+                            "⚡ Full Burn (+Boost)",
+                            Color::srgba(0.26, 0.14, 0.04, 0.92),
+                            Color::srgb(1.0, 0.78, 0.28),
+                        ),
+                        (
+                            UiButtonAction::ProbeHoldPosition,
+                            "🛑 Hold Orbit",
+                            Color::srgba(0.20, 0.08, 0.10, 0.92),
+                            Color::srgb(0.95, 0.45, 0.50),
+                        ),
+                    ];
+                    for (act, label, bg, border) in PROBE_BUTTONS {
+                        create_compact_button(row, act, label, bg, border);
+                    }
+                });
+        });
 }
 
 fn spawn_hydrosphere_bathymetry_row(actions: &mut ChildSpawnerCommands) {

@@ -505,6 +505,18 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
         UiButtonAction::LaunchProbe => {
             "Launch a Space Probe: sends an Orbiter or Rover from a technologically advanced world (or star) to explore the selected target."
         }
+        UiButtonAction::ProbeEscapeBurn => {
+            "Interstellar Escape Burn: breaks orbit and fires continuous outward thrusters away from the star to escape beyond 200+ AU."
+        }
+        UiButtonAction::ProbeCycleTarget => {
+            "Cycle Target World: retargets this spacecraft's flight computer to the next major planet or sanctuary world and engages transit."
+        }
+        UiButtonAction::ProbeBoostSpeed => {
+            "Full Burn (+Boost): fires an immediate overdrive thruster pulse (+8 AU/yr cruise speed) along the spacecraft's flight vector."
+        }
+        UiButtonAction::ProbeHoldPosition => {
+            "Hold Orbit / Stationkeep: cuts interstellar escape thrust and parks in orbit around the current target world."
+        }
         UiButtonAction::ToggleListSortMode => {
             "Toggle whether the list of celestial bodies is sorted by distance from the central star or by descending mass."
         }

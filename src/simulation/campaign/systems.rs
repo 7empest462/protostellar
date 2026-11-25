@@ -14,12 +14,110 @@ use crate::simulation::resources::*;
 pub struct CampaignLaunchReset<'w, 's> {
     probes: Query<'w, 's, Entity, With<SpaceProbe>>,
     waves: Query<'w, 's, Entity, With<crate::simulation::neutron_stars::AlfvenBlastWave>>,
+    megastructures: Query<
+        'w,
+        's,
+        Entity,
+        Or<(
+            With<crate::rendering::effects::DysonRingVisual>,
+            With<crate::rendering::effects::ShkadovEngineVisual>,
+            With<crate::rendering::effects::CivilizationVisualMarker>,
+        )>,
+    >,
+    swarm_mesh_query: Query<
+        'w,
+        's,
+        &'static mut Visibility,
+        With<crate::rendering::particle_swarm::ParticleSwarmMesh>,
+    >,
+    camera_query: Query<'w, 's, &'static mut crate::rendering::camera::PanOrbitCamera>,
     supernova_pool: Option<ResMut<'w, crate::rendering::effects::supernova::SupernovaDebrisPool>>,
     tidal_pool: Option<ResMut<'w, TidalDisruptionPool>>,
     kilonova_pool: Option<ResMut<'w, crate::rendering::effects::kilonova::KilonovaPool>>,
     energy_monitor: Option<ResMut<'w, EnergyMonitor>>,
     phase_manager: Option<ResMut<'w, crate::game::phases::PhaseManager>>,
+    theia_state: Option<ResMut<'w, crate::simulation::accretion::TheiaImpactState>>,
     particle_swarm: Option<ResMut<'w, crate::rendering::particle_swarm::ParticleSwarmData>>,
+    event_log: Option<ResMut<'w, crate::game::ui::types::CosmicEventLog>>,
+}
+
+fn clear_campaign_world_and_pools(
+    commands: &mut Commands,
+    bodies_query: &Query<Entity, With<CelestialBody>>,
+    reset: &mut CampaignLaunchReset<'_, '_>,
+) {
+    for ent in bodies_query
+        .iter()
+        .chain(reset.probes.iter())
+        .chain(reset.waves.iter())
+        .chain(reset.megastructures.iter())
+    {
+        if let Ok(mut cmd) = commands.get_entity(ent) {
+            cmd.try_despawn();
+        }
+    }
+    if let Some(pool) = reset.supernova_pool.as_deref_mut() {
+        pool.clear();
+    }
+    if let Some(pool) = reset.tidal_pool.as_deref_mut() {
+        *pool = TidalDisruptionPool::default();
+    }
+    if let Some(pool) = reset.kilonova_pool.as_deref_mut() {
+        pool.clear();
+    }
+    if let Some(monitor) = reset.energy_monitor.as_deref_mut() {
+        *monitor = EnergyMonitor::default();
+    }
+    if let Some(phase) = reset.phase_manager.as_deref_mut() {
+        *phase = crate::game::phases::PhaseManager::default();
+    }
+    if let Some(theia) = reset.theia_state.as_deref_mut() {
+        *theia = crate::simulation::accretion::TheiaImpactState::default();
+    }
+    if let Some(log) = reset.event_log.as_deref_mut() {
+        log.clear();
+    }
+}
+
+fn sync_campaign_swarm_and_camera(
+    mission_id: CampaignMissionId,
+    star_ent: Option<Entity>,
+    disk_params: &DiskParameters,
+    config: &mut SimulationConfig,
+    reset: &mut CampaignLaunchReset<'_, '_>,
+) {
+    let has_disk = disk_params.disk_mass > 0.0;
+    config.active_particles = if has_disk {
+        config.target_particle_count as u32
+    } else {
+        0
+    };
+    for mut vis in reset.swarm_mesh_query.iter_mut() {
+        *vis = if has_disk {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    if let Some(swarm) = reset.particle_swarm.as_deref_mut() {
+        swarm.pending_gpu_accretions.clear();
+        crate::rendering::particle_swarm::reseed_particle_swarm(swarm, disk_params, config);
+    }
+    let frame_r = match mission_id {
+        CampaignMissionId::Exodus => 32.0,
+        CampaignMissionId::TheGrandTour => 18.0,
+        CampaignMissionId::TheStellarForge | CampaignMissionId::GenesisWorld => 8.0,
+    };
+    if let Some(mut cam) = reset.camera_query.iter_mut().next() {
+        cam.surface_horizon_mode = false;
+        cam.set_focus_au(bevy::math::DVec3::ZERO);
+        cam.set_target_focus_au(bevy::math::DVec3::ZERO);
+        cam.target_entity = star_ent;
+        cam.previous_target_entity = star_ent;
+        cam.focus_transition_progress = 1.0;
+        cam.radius = frame_r;
+        cam.target_radius = frame_r;
+    }
 }
 
 /// Handles launching new campaign missions, resetting the world and initializing mission objectives.
@@ -46,44 +144,19 @@ pub fn handle_start_campaign_mission(
         let mission_id = event.0;
         info!("🎯 Starting Campaign Mission: {:?}", mission_id);
 
-        // Despawn all existing bodies
-        for ent in bodies_query.iter() {
-            if let Ok(mut cmd) = commands.get_entity(ent) {
-                cmd.try_despawn();
-            }
-        }
+        clear_campaign_world_and_pools(&mut commands, &bodies_query, &mut reset);
 
-        for ent in reset.probes.iter().chain(reset.waves.iter()) {
-            if let Ok(mut cmd) = commands.get_entity(ent) {
-                cmd.try_despawn();
-            }
-        }
-        if let Some(pool) = reset.supernova_pool.as_deref_mut() {
-            pool.clear();
-        }
-        if let Some(pool) = reset.tidal_pool.as_deref_mut() {
-            *pool = TidalDisruptionPool::default();
-        }
-        if let Some(pool) = reset.kilonova_pool.as_deref_mut() {
-            pool.clear();
-        }
-        if let Some(monitor) = reset.energy_monitor.as_deref_mut() {
-            *monitor = EnergyMonitor::default();
-        }
-        if let Some(phase) = reset.phase_manager.as_deref_mut() {
-            *phase = crate::game::phases::PhaseManager::default();
-        }
-        if let Some(swarm) = reset.particle_swarm.as_deref_mut() {
-            swarm.pending_gpu_accretions.clear();
-        }
-        // Reset clocks
+        // Reset clocks and clamp high time-warp back to 1x real-time so timed missions
+        // (such as Exodus's 2,000-year supernova countdown) never blow past t=0 in one frame.
         sim_time.elapsed_years = 0.0;
         sim_time.current_dt_yr = config.base_dt_yr;
+        time_warp.multiplier = 1.0;
         time_warp.step_once = false;
 
-        // Spawn mission world
+        // Spawn mission world and synchronize disk particle swarm + camera framing
         let star_ent =
             spawn_campaign_mission(mission_id, &mut commands, &mut disk_params, &mut config);
+        sync_campaign_swarm_and_camera(mission_id, star_ent, &disk_params, &mut config, &mut reset);
         player_state.selected_entity = star_ent;
         if let Some(generation) = reload_gen.as_deref_mut() {
             generation.0 = generation.0.wrapping_add(1);
@@ -320,7 +393,7 @@ fn eval_grand_tour(
         .iter()
         .find(|(_, body, _, _)| body.name.contains("Voyager"));
 
-    let Some((_, _, probe_pos, _)) = voyager else {
+    if voyager.is_none() {
         if let Some(obj) = state
             .objectives
             .iter_mut()
@@ -330,13 +403,14 @@ fn eval_grand_tour(
         }
         state.failure_reason = Some("Voyager III probe was destroyed or lost!".to_string());
         return;
-    };
+    }
 
-    // Flyby proximity threshold is 0.50 AU
-    for (planet_ent, planet_body, planet_pos, _, _, _) in bodies_query.iter() {
-        if planet_body.name.starts_with("Planet ") {
-            let dist = (probe_pos.0 - planet_pos.0).length();
-            if dist <= 0.50 {
+    // Flyby proximity threshold is 0.50 AU across Voyager III or any player-launched probes
+    for (_, _, probe_pos, _) in probes_query.iter() {
+        for (planet_ent, planet_body, planet_pos, _, _, _) in bodies_query.iter() {
+            if planet_body.name.starts_with("Planet ")
+                && (probe_pos.0 - planet_pos.0).length() <= 0.50
+            {
                 state.flyby_visited_entities.insert(planet_ent);
             }
         }
@@ -368,12 +442,11 @@ fn eval_exodus(
     stars_query: &Query<(&Mass, &IgnitionState, Option<&StellarEvolutionState>), With<CentralStar>>,
     probes_query: &Query<(Entity, &CelestialBody, &SimPosition, &SpaceProbe)>,
 ) {
-    // 1. Count escaped ships (> 200 AU)
+    // 1. Count escaped spacecraft (> 200 AU), including both pre-spawned Ark Colony Ships
+    // and player-launched evacuation probes sent from Haven IV to Sedna Sanctuary / Oort Haven.
     let escaped_count = probes_query
         .iter()
-        .filter(|(_, body, pos, _)| {
-            body.name.contains("Ark Colony Ship") && pos.0.length() >= 200.0
-        })
+        .filter(|(_, _, pos, _)| pos.0.length() >= 200.0)
         .count();
 
     state.evacuated_probe_count = escaped_count;

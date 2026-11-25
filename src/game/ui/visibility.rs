@@ -500,6 +500,7 @@ pub fn update_scenario_contextual_ui(
                 });
 
         let target_display = match section {
+            InspectorSection::ProbeFlightControl => flex_or_none(is_probe),
             InspectorSection::TerraformingBombardment | InspectorSection::HydrosphereBathymetry => {
                 // Targeted bombardment (Comet, Chondrite Asteroid, Volatile Salvo, Core Impactor)
                 // and hydrosphere bathymetry are universally available across all scenarios

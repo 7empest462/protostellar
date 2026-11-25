@@ -88,6 +88,48 @@ pub fn resolve_star_direction(
     }
 }
 
+/// Resolves `(sin_theta_star, dominant_flux_share)` for finite-disc solar eclipse cones
+/// and multi-star shadow depth weighting at `body_pos`.
+///
+/// `star_radii` holds `(star_entity, star_render_pos, lum_weight, star_visual_radius)`.
+pub fn resolve_star_eclipse_profile(
+    entity: Entity,
+    body_pos: Vec3,
+    star_radii: &[(Entity, Vec3, f32, f32)],
+) -> (f32, f32) {
+    const SOLAR_SIN_THETA_1AU: f32 = 0.004_650_47;
+    if star_radii.is_empty() {
+        return (SOLAR_SIN_THETA_1AU, 1.0);
+    }
+
+    let mut total_flux = 0.0_f32;
+    let mut best_flux = -1.0_f32;
+    let mut best_sin_theta = SOLAR_SIN_THETA_1AU;
+
+    for &(s_ent, s_pos, lum_weight, s_vis_r) in star_radii {
+        if s_ent == entity {
+            continue;
+        }
+        let dist = (s_pos - body_pos).length();
+        if dist < 1e-6 {
+            continue;
+        }
+        let flux = lum_weight.max(1e-4) / (dist * dist).max(1e-6);
+        total_flux += flux;
+        if flux > best_flux {
+            best_flux = flux;
+            best_sin_theta = (s_vis_r / dist).clamp(1e-4, 0.48);
+        }
+    }
+
+    if total_flux <= 0.0 || best_flux < 0.0 {
+        (SOLAR_SIN_THETA_1AU, 1.0)
+    } else {
+        let flux_share = (best_flux / total_flux).clamp(0.05, 1.0);
+        (best_sin_theta, flux_share)
+    }
+}
+
 /// Computes a zoom-invariant, physically proportioned 1:1 visual radius across all distances.
 pub fn compute_realistic_visual_radius(
     physical_radius_au: f64,
