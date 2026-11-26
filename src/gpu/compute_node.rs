@@ -99,6 +99,7 @@ pub struct GpuSimExtractedParams {
     pub snow_line_au: f32,
     pub total_ecs_bodies: u32,
     pub quasar_blown_out: bool,
+    pub is_pds70: bool,
 }
 
 fn deterministic_gpu_reseed_seed(
@@ -172,41 +173,45 @@ pub fn build_gpu_disk_particles(
         base_mass = individual_mass;
         alive_count = active;
 
-        for _ in 0..active {
-            let (r, comp_struct) =
-                crate::simulation::disk::sample_disk_radius(&mut rng, &disk_params);
-            let phi = rng.f64_range(0.0, 2.0 * PI);
-            let h_scale = (0.030 * r * (r / 1.0).powf(0.25)).max(1e-4);
-            let z_height: f64 = rng.normal_f64(0.0, h_scale);
+        if params.is_pds70 {
+            extraction::push_pds70_gpu_particles(&mut particles, active, individual_mass, &mut rng);
+        } else {
+            for _ in 0..active {
+                let (r, comp_struct) =
+                    crate::simulation::disk::sample_disk_radius(&mut rng, &disk_params);
+                let phi = rng.f64_range(0.0, 2.0 * PI);
+                let h_scale = (0.030 * r * (r / 1.0).powf(0.25)).max(1e-4);
+                let z_height: f64 = rng.normal_f64(0.0, h_scale);
 
-            let pos = [
-                (r * phi.cos()) as f32,
-                z_height as f32,
-                (r * phi.sin()) as f32,
-                individual_mass,
-            ];
+                let pos = [
+                    (r * phi.cos()) as f32,
+                    z_height as f32,
+                    (r * phi.sin()) as f32,
+                    individual_mass,
+                ];
 
-            let v_k = (G_ASTRO * safe_star_mass / r.max(1e-6)).sqrt();
-            let v_phi = v_k as f32;
-            let vel = [
-                (-v_phi * phi.sin() as f32),
-                0.0,
-                (v_phi * phi.cos() as f32),
-                (ref_temp * (r.max(1e-6) / 1.0).powf(-0.5)) as f32,
-            ];
+                let v_k = (G_ASTRO * safe_star_mass / r.max(1e-6)).sqrt();
+                let v_phi = v_k as f32;
+                let vel = [
+                    (-v_phi * phi.sin() as f32),
+                    0.0,
+                    (v_phi * phi.cos() as f32),
+                    (ref_temp * (r.max(1e-6) / 1.0).powf(-0.5)) as f32,
+                ];
 
-            let comp = [
-                comp_struct.silicate_frac as f32,
-                comp_struct.ice_frac as f32,
-                comp_struct.metal_frac as f32,
-                comp_struct.gas_frac as f32,
-            ];
+                let comp = [
+                    comp_struct.silicate_frac as f32,
+                    comp_struct.ice_frac as f32,
+                    comp_struct.metal_frac as f32,
+                    comp_struct.gas_frac as f32,
+                ];
 
-            particles.push(GpuParticle {
-                pos_mass: pos,
-                vel_temp: vel,
-                composition: comp,
-            });
+                particles.push(GpuParticle {
+                    pos_mass: pos,
+                    vel_temp: vel,
+                    composition: comp,
+                });
+            }
         }
     }
 
@@ -694,7 +699,9 @@ fn should_skip_gpu_step(
 fn gpu_substep_count(params: &GpuSimExtractedParams) -> u32 {
     let prev_star = Vec3::from_array(params.prev_star_pos);
     let curr_star = Vec3::from_array(params.star_pos);
+    let safe_star_mass = params.star_mass.max(0.01);
     let mut max_companion_disp = 0.0f32;
+    let mut max_giant_substeps = 1u32;
 
     if params.has_prev_state {
         if prev_star.is_finite() && curr_star.is_finite() {
@@ -708,11 +715,25 @@ fn gpu_substep_count(params: &GpuSimExtractedParams) -> u32 {
             ) else {
                 break;
             };
-            if curr.pos_mass[3] >= 0.08 && prev.pos_mass[3] > 0.0 {
-                let p0 = Vec3::new(prev.pos_mass[0], prev.pos_mass[1], prev.pos_mass[2]);
-                let p1 = Vec3::new(curr.pos_mass[0], curr.pos_mass[1], curr.pos_mass[2]);
-                if p0.is_finite() && p1.is_finite() {
-                    max_companion_disp = max_companion_disp.max(p1.distance(p0));
+            let m_body = curr.pos_mass[3];
+            if m_body <= 0.0 || prev.pos_mass[3] <= 0.0 {
+                continue;
+            }
+            let p0 = Vec3::new(prev.pos_mass[0], prev.pos_mass[1], prev.pos_mass[2]);
+            let p1 = Vec3::new(curr.pos_mass[0], curr.pos_mass[1], curr.pos_mass[2]);
+            if !p0.is_finite() || !p1.is_finite() {
+                continue;
+            }
+            let disp = p1.distance(p0);
+            if m_body >= 0.08 {
+                max_companion_disp = max_companion_disp.max(disp);
+            } else if m_body >= 0.000_047_7 {
+                let p_r = (p1 - curr_star).length().max(0.1);
+                let hill_r = p_r * (m_body / (3.0 * safe_star_mass)).cbrt();
+                let target_step = (hill_r * 0.45).max(0.15);
+                if disp > target_step {
+                    let needed = ((disp / target_step).ceil() as u32).min(256);
+                    max_giant_substeps = max_giant_substeps.max(needed);
                 }
             }
         }
@@ -727,6 +748,7 @@ fn gpu_substep_count(params: &GpuSimExtractedParams) -> u32 {
     };
     base_substeps
         .max(disp_substeps)
+        .max(max_giant_substeps)
         .min(MAX_COMPANION_GPU_SUBSTEPS)
 }
 
@@ -777,9 +799,16 @@ fn ensure_uniform_capacity(
     engine.uniform_capacity_substeps = new_cap;
 }
 
-fn interpolated_massive_bodies(params: &GpuSimExtractedParams, t: f32) -> [MassiveBodyGpu; 32] {
+fn interpolated_massive_bodies(
+    params: &GpuSimExtractedParams,
+    star_pos: [f32; 3],
+    t: f32,
+) -> [MassiveBodyGpu; 32] {
     let mut bodies = params.massive_bodies;
     if params.has_prev_state {
+        let prev_star = Vec3::from_array(params.prev_star_pos);
+        let curr_star = Vec3::from_array(params.star_pos);
+        let interp_star = Vec3::from_array(star_pos);
         let n_bodies = (params.num_massive_bodies as usize).min(32);
         for j in 0..n_bodies {
             let (Some(curr), Some(prev)) = (
@@ -792,7 +821,30 @@ fn interpolated_massive_bodies(params: &GpuSimExtractedParams, t: f32) -> [Massi
                 let p0 = Vec3::new(prev.pos_mass[0], prev.pos_mass[1], prev.pos_mass[2]);
                 let p1 = Vec3::new(curr.pos_mass[0], curr.pos_mass[1], curr.pos_mass[2]);
                 if p0.is_finite() && p1.is_finite() {
-                    let pm = p0.lerp(p1, t);
+                    let rel0 = p0 - prev_star;
+                    let rel1 = p1 - curr_star;
+                    let r0 = (rel0.x * rel0.x + rel0.z * rel0.z).sqrt();
+                    let r1 = (rel1.x * rel1.x + rel1.z * rel1.z).sqrt();
+                    // Use polar arc interpolation for orbiting planets so high time warp
+                    // never cuts a straight chord away from a giant planet's circumplanetary disk.
+                    let pm = if curr.pos_mass[3] < 0.08 && r0 > 0.05 && r1 > 0.05 {
+                        let phi0 = rel0.z.atan2(rel0.x);
+                        let phi1 = rel1.z.atan2(rel1.x);
+                        let mut dphi = phi1 - phi0;
+                        let tau = std::f32::consts::TAU;
+                        let pi = std::f32::consts::PI;
+                        if dphi > pi {
+                            dphi -= tau;
+                        } else if dphi < -pi {
+                            dphi += tau;
+                        }
+                        let r_m = r0 + (r1 - r0) * t;
+                        let y_m = rel0.y + (rel1.y - rel0.y) * t;
+                        let phi_m = phi0 + dphi * t;
+                        interp_star + Vec3::new(r_m * phi_m.cos(), y_m, r_m * phi_m.sin())
+                    } else {
+                        p0.lerp(p1, t)
+                    };
                     if let Some(interp) = bodies.get_mut(j) {
                         interp.pos_mass = [pm.x, pm.y, pm.z, curr.pos_mass[3]];
                     }
@@ -840,7 +892,7 @@ fn substep_uniforms(
         num_massive_bodies: params.num_massive_bodies,
         snow_line_au: params.snow_line_au,
         tractor_pos_mass: params.tractor_pos_mass,
-        massive_bodies: interpolated_massive_bodies(params, t),
+        massive_bodies: interpolated_massive_bodies(params, star_pos, t),
     }
 }
 

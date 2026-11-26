@@ -274,3 +274,108 @@ fn test_organic_exomoon_nucleation_spawns_satellite_of_outside_roche_limit() {
         "Nucleated exomoon orbit must be prograde"
     );
 }
+
+#[test]
+fn test_circumplanetary_subdisk_is_shielded_from_stellar_ignition_shockwave() {
+    let mut world = World::new();
+    let giant_mass = 4.0 * JUPITER_MASS_SOLAR;
+    let giant_r_au = 20.0_f64;
+    let giant_pos = DVec3::new(giant_r_au, 0.0, 0.0);
+    let giant_vel = DVec3::new(0.0, 0.0, (G_ASTRO * 1.0 / giant_r_au).sqrt());
+    let giant_ent = world
+        .spawn((
+            CelestialBody {
+                name: "Shielded Gas Giant".to_string(),
+                body_type: BodyType::GasGiant,
+            },
+            Mass(giant_mass),
+            SimPosition(giant_pos),
+            SimVelocity(giant_vel),
+            Radius(EARTH_RADIUS_AU * 12.0),
+        ))
+        .id();
+
+    let hill_r = compute_hill_radius_au(giant_r_au, giant_mass, 1.0);
+    let count = 48usize;
+    let mut positions = Vec::with_capacity(count);
+    let mut velocities = Vec::with_capacity(count);
+    for i in 0..count {
+        let phi = (i as f64 / count as f64) * 2.0 * PI;
+        let d = hill_r * (0.12 + 0.45 * (i as f64 / count as f64)); // spans 0.12..0.57 R_Hill
+        let v_c = (G_ASTRO * giant_mass / d).sqrt();
+        let (sp, cp) = phi.sin_cos();
+        let p = giant_pos + DVec3::new(d * cp, 0.0, d * sp);
+        let v = giant_vel + DVec3::new(-v_c * sp, 0.0, v_c * cp);
+        positions.push([p.x as f32, p.y as f32, p.z as f32]);
+        velocities.push([v.x as f32, v.y as f32, v.z as f32]);
+    }
+    let mut swarm = ParticleSwarmData {
+        positions,
+        velocities,
+        masses: vec![1e-8_f32; count],
+        compositions: vec![Composition::icy(); count],
+        temperatures: vec![75.0_f32; count],
+        colors: vec![[0.6, 0.85, 1.0, 1.0]; count],
+        mesh_positions: Vec::new(),
+        mesh_colors: Vec::new(),
+        bin_heads: Vec::new(),
+        bin_next: Vec::new(),
+        mesh_handle: Handle::default(),
+        count,
+        base_mass: 1e-8,
+        is_dirty: false,
+        pending_gpu_accretions: Vec::new(),
+    };
+    let disk_params = DiskParameters {
+        central_star_mass: 1.0,
+        inner_radius_au: 0.4,
+        outer_radius_au: 60.0,
+        disk_mass: 0.02,
+        ..Default::default()
+    };
+
+    // Sweep a strong stellar ignition shockwave (shockwave_r = 40 AU) directly across the giant at 20 AU!
+    let dt = 0.05_f32;
+    let mut cur_pos = giant_pos;
+    for _ in 0..10 {
+        let massive_bodies = [(giant_ent, cur_pos, giant_mass, BodyType::GasGiant)];
+        let params = ParticleIntegrationParams {
+            star_pos_f32: [0.0, 0.0, 0.0],
+            star_m: 1.0,
+            g_const: G_ASTRO as f32,
+            shockwave_r: 40.0,
+            enable_gas_drag: true,
+            gas_scale: 1.0,
+            star_is_ignited: true,
+            quasar_blown_out: false,
+            tractor_pos_mass: [0.0; 4],
+            speed_mult: 10.0,
+            visual_flow_dt: dt,
+            gpu_active: false,
+            lhb_active: false,
+            lhb_resonance: false,
+            disk_params: &disk_params,
+            massive_bodies: &massive_bodies,
+            base_mass: 1e-8,
+        };
+        let _ = integrate_particles_and_collect_accretions(&mut swarm, &params);
+        cur_pos += giant_vel * f64::from(dt);
+    }
+
+    let retained = (0..count)
+        .filter(|&i| {
+            swarm.masses[i] > 0.0
+                && (DVec3::new(
+                    f64::from(swarm.positions[i][0]),
+                    f64::from(swarm.positions[i][1]),
+                    f64::from(swarm.positions[i][2]),
+                ) - cur_pos)
+                    .length()
+                    < hill_r * 0.85
+        })
+        .count();
+    assert!(
+        retained >= 38,
+        "Captured circumplanetary sub-disk dust must stay shielded inside the giant's Hill sphere even when a stellar shockwave sweeps past (retained {retained}/{count})"
+    );
+}

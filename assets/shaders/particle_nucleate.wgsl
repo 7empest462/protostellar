@@ -309,18 +309,40 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let cell_hash = pcg_hash(cell_idx ^ (nu.frame_seed * 747796405u));
 
+    // Check if this cell overlaps a giant planet's circumplanetary moon-forming annulus
+    var in_cpd_zone = false;
+    if (!is_massive) {
+        let c_preview = cell_center_local_offset(cell_idx, r_min, r_max);
+        let approx_pos = nu.star_pos + c_preview.xyz;
+        let n_b = min(nu.num_massive_bodies, 32u);
+        for (var j: u32 = 0u; j < n_b; j = j + 1u) {
+            let mb = nu.massive_bodies[j];
+            if (mb.w >= 0.0000477 && mb.w < 0.08) {
+                let mb_r = max(length(mb.xyz - nu.star_pos), 0.01);
+                let hill_r = mb_r * pow(mb.w / (3.0 * max(nu.star_mass, 0.01)), 0.3333333);
+                if (length(approx_pos - mb.xyz) < max(hill_r * 0.85, c_preview.w * 1.2)) {
+                    in_cpd_zone = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    let eff_req_contrast = select(req_contrast, 1.0, in_cpd_zone);
+    let eff_min_particles = select(zone_min_particles, max(nu.min_peak_particles / 3u, 2u), in_cpd_zone);
+
     // Check promotion into full ECS planetesimal / protoplanet if budget & thresholds are satisfied
     if (nu.enable_promotion != 0u
         && nu.max_promotions > 0u
-        && is_strict_peak
-        && contrast >= req_contrast
-        && my_count >= zone_min_particles
+        && (is_strict_peak || in_cpd_zone)
+        && contrast >= eff_req_contrast
+        && my_count >= eff_min_particles
         && cell_mass_solar >= max(nu.min_clump_mass_solar, 2.0 * safe_base)
         && r_cell >= min_promo_r
         && r_cell <= max_promo_r)
     {
-        // Priority bias guarantees snow-line & 0.35 AU traps compete fairly across all radii
-        let pass_thresh = select(28u, 260u, in_trap);
+        // Priority bias guarantees snow-line, 0.35 AU traps, and circumplanetary moon sub-disks compete fairly
+        let pass_thresh = select(select(28u, 260u, in_trap), 512u, in_cpd_zone);
         if ((cell_hash & 1023u) < pass_thresh) {
             let w_sum = max(f32(atomicLoad(&cells[cell_idx].weight_sum)), 1.0);
             let inv_w = 1.0 / w_sum;
@@ -332,14 +354,15 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                 f32(atomicLoad(&cells[cell_idx].py_fp)),
                 f32(atomicLoad(&cells[cell_idx].pz_fp)),
             ) * (c_info.w * inv_w / POS_FP_SCALE);
-            let ev_pos = nu.star_pos + c_info.xyz + pos_offset;
+            var ev_pos = nu.star_pos + c_info.xyz + pos_offset;
 
             let xz = ev_pos.xz - nu.star_pos.xz;
             let ev_r = length(xz);
             if (ev_r >= min_promo_r && ev_r <= max_promo_r) {
-                // Skip cells already inside an existing planet's Hill clearing zone.
-                // For companion/intruder stars (mass >= 0.08 M_sun), only exclude the star's own
-                // immediate clearing radius (1.5 AU) so captured circumstellar disks can birth planets!
+                // Skip cells already inside an existing planet's Hill clearing zone, EXCEPT inside
+                // a giant planet's moon-forming Hill sphere (`d < 0.55 R_Hill`) so circumplanetary
+                // sub-disks can organically nucleate SatelliteOf exomoons even when the symmetric
+                // sub-disk centroid averages near the host planet center.
                 var inside_hill = false;
                 var near_companion_star = false;
                 let n_bodies = min(nu.num_massive_bodies, 32u);
@@ -351,12 +374,28 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let mb_r = max(length(mb.xyz - nu.star_pos), 0.01);
                     let hill_r = mb_r * pow(mb.w / (3.0 * max(nu.star_mass, 0.01)), 0.3333333);
                     let is_companion_star = mb.w >= 0.08;
+                    let is_cpd_giant = !is_massive && mb.w >= 0.0000477 && mb.w < 0.08;
+                    let d = length(ev_pos - mb.xyz);
+                    if (is_cpd_giant && d < hill_r * 0.55) {
+                        let phys_r = clamp(0.0000426 * pow(mb.w / 0.000003003, 0.3333333), 0.00018, 0.0012);
+                        let roche_r = phys_r * 2.8;
+                        if (d <= roche_r) {
+                            // Symmetric circumplanetary disk centroid landed near planet center:
+                            // place the nucleating moonlet cleanly in the planet's moon-forming annulus.
+                            let h_ang = f32(pcg_hash(cell_idx ^ nu.frame_seed ^ (j * 2654435761u)) & 65535u) / 65536.0;
+                            let phi_m = h_ang * TWO_PI;
+                            let r_frac = 0.14 + 0.22 * (f32((cell_hash >> 10u) & 255u) / 255.0);
+                            let r_moon = clamp(hill_r * r_frac, roche_r * 1.35, max(hill_r * 0.38, roche_r * 1.45));
+                            ev_pos = mb.xyz + vec3<f32>(r_moon * cos(phi_m), 0.0, r_moon * sin(phi_m));
+                        }
+                        near_companion_star = true;
+                        continue;
+                    }
                     let excl_r = select(
                         select(max(hill_r * 2.2, 0.14), max(hill_r * 1.5, 4.0), is_massive),
                         1.5,
                         is_companion_star,
                     );
-                    let d = length(ev_pos - mb.xyz);
                     if (is_companion_star && d < max(hill_r, 25.0)) {
                         near_companion_star = true;
                     }

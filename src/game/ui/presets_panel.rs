@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 16] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 17] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -116,6 +116,13 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 16] = [
         "Inclined hyperbolic 4.2 M☉ B-star tears spiral arms & steals disk material (Sedna encounter).",
         Color::srgba(0.05, 0.14, 0.26, 0.90),
         Color::srgb(0.45, 0.82, 1.00),
+    ),
+    (
+        UiButtonAction::LoadScenarioPds70MoonFactory,
+        "PDS 70 Moon Factory",
+        "ALMA protoplanets PDS 70b & 70c carving a resonant gap with active moon-forming sub-disks.",
+        Color::srgba(0.18, 0.10, 0.04, 0.90),
+        Color::srgb(1.00, 0.72, 0.35),
     ),
 ];
 

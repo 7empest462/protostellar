@@ -295,6 +295,7 @@ fn analyze_companion_dynamics(
                 best_comp_score = score;
                 dynamics.dom_mass = m_body;
                 dynamics.dom_d = d_comp;
+                dynamics.cpd_host = None;
             }
         } else if m_body >= min_cpd_mass && matches!(btype, BodyType::GasGiant | BodyType::IceGiant)
         {
@@ -305,7 +306,9 @@ fn analyze_companion_dynamics(
             let phys_r = (0.000_042_6 * (mb_mass_f64 / EARTH_MASS_SOLAR).cbrt() as f32)
                 .clamp(0.00018, 0.0012);
             let roche_r = phys_r * 2.6;
-            let cpd_outer = hill_r * 0.45;
+            // Shield captured Hill-sphere dust (up to 0.85 R_Hill) from stellar wind & ignition
+            // shockwaves while locking it into the moon-forming circumplanetary sub-disk.
+            let cpd_outer = hill_r * 0.85;
             if cpd_outer > roche_r * 1.2 && d_p > roche_r && d_p < cpd_outer {
                 dynamics.is_dominated = true;
                 let score = m_body / (d_p * d_p);
@@ -321,47 +324,74 @@ fn analyze_companion_dynamics(
     dynamics
 }
 
-/// Applies gentle prograde circumplanetary viscous circularization in the giant planet's
-/// co-moving velocity frame so captured Hill-sphere dust settles into a rotating exomoon sub-disk.
+/// Returns `true` if a Keplerian particle is inside a giant planet's `1.35 R_Hill` wind shadow.
 #[inline]
-fn apply_circumplanetary_circularization(
-    pos_v: &mut Vec3,
-    vel_v: &mut Vec3,
-    star_v: Vec3,
+pub(crate) fn is_in_giant_wind_shadow(
+    pos: [f32; 3],
     safe_star_m: f32,
-    g_const: f32,
-    dt: f32,
-    cpd_host: (Vec3, f32, f32, f32),
-) {
-    let (p_pos, p_mass, roche_r, cpd_outer) = cpd_host;
-    let rel_p = *pos_v - p_pos;
-    let d_xz = (rel_p.x * rel_p.x + rel_p.z * rel_p.z).sqrt();
-    let d_3d = rel_p.length();
-    if d_xz < 1e-5 || d_3d <= roche_r || d_3d >= cpd_outer {
-        return;
+    params: &ParticleIntegrationParams,
+) -> bool {
+    if params.shockwave_r <= 0.0 {
+        return false;
     }
-    // Co-moving Keplerian velocity of the host planet around the central star
-    let star_rel = p_pos - star_v;
+    let p_v = Vec3::from_array(pos);
+    params
+        .massive_bodies
+        .iter()
+        .any(|&(_, p_pos, p_m, p_type)| {
+            matches!(p_type, BodyType::GasGiant | BodyType::IceGiant)
+                && p_m >= 0.05 * JUPITER_MASS_SOLAR
+                && {
+                    let p_r = p_pos.length().max(0.01) as f32;
+                    let hill_r = p_r * ((p_m / (3.0 * f64::from(safe_star_m))).cbrt() as f32);
+                    (p_v - p_pos.as_vec3()).length() < hill_r * 1.35
+                }
+        })
+}
+
+/// Direct co-moving circumplanetary Keplerian step: locks captured dust to the moving
+/// giant planet so neither high time warp nor stellar ignition shockwaves strip the sub-disk.
+#[inline]
+fn step_particle_circumplanetary(
+    pos_v: Vec3,
+    star_v: Vec3,
+    dt: f32,
+    params: &ParticleIntegrationParams,
+    cpd_host: (Vec3, f32, f32, f32),
+) -> (Vec3, Vec3) {
+    let (cpd_pos, cpd_mass, cpd_roche, cpd_outer) = cpd_host;
+    let safe_star_m = params.star_m.max(1.0e-9);
+    let rel_p = pos_v - cpd_pos;
+    let r_cpd_raw = (rel_p.x * rel_p.x + rel_p.z * rel_p.z)
+        .sqrt()
+        .max(cpd_roche * 1.10);
+    let r_cpd = (r_cpd_raw * (-0.015 * dt).exp()).clamp(cpd_roche * 1.12, cpd_outer * 0.90);
+    let phi_cpd_0 = rel_p.z.atan2(rel_p.x);
+    let omega_cpd = (params.g_const * cpd_mass / (r_cpd * r_cpd * r_cpd)).sqrt();
+    let v_cpd = omega_cpd * r_cpd;
+    let phi_cpd = (phi_cpd_0 + omega_cpd * dt).rem_euclid(std::f32::consts::TAU);
+    let y_rel = (rel_p.y * (-1.2 * dt).exp()).clamp(-r_cpd * 0.12, r_cpd * 0.12);
+
+    let star_rel = cpd_pos - star_v;
     let r_p = (star_rel.x * star_rel.x + star_rel.z * star_rel.z)
         .sqrt()
         .max(0.01);
-    let v_p_mag = (g_const * safe_star_m / r_p).sqrt();
+    let v_p_mag = (params.g_const * safe_star_m / r_p).sqrt();
     let p_vel = Vec3::new(
         -v_p_mag * (star_rel.z / r_p),
         0.0,
         v_p_mag * (star_rel.x / r_p),
     );
-
-    // Prograde circular velocity around the giant planet
-    let v_cpd = (g_const * p_mass / d_xz).sqrt();
-    let tangent = Vec3::new(-rel_p.z / d_xz, 0.0, rel_p.x / d_xz);
-    let target_vel = p_vel + tangent * v_cpd;
-
-    let relax = (1.0 - (-1.4 * dt).exp()).clamp(0.0, 0.45);
-    *vel_v = vel_v.lerp(target_vel, relax);
-    // Gentle vertical settling toward the planet's equatorial plane
-    let y_damp = (-1.2 * dt).exp();
-    pos_v.y = p_pos.y + (pos_v.y - p_pos.y) * y_damp;
+    let omega_p = v_p_mag / r_p;
+    let phi_p = star_rel.z.atan2(star_rel.x) + omega_p * dt;
+    let next_cpd_pos = Vec3::new(
+        star_v.x + r_p * phi_p.cos(),
+        cpd_pos.y,
+        star_v.z + r_p * phi_p.sin(),
+    );
+    let next_pos = next_cpd_pos + Vec3::new(r_cpd * phi_cpd.cos(), y_rel, r_cpd * phi_cpd.sin());
+    let next_vel = p_vel + Vec3::new(-v_cpd * phi_cpd.sin(), 0.0, v_cpd * phi_cpd.cos());
+    (next_pos, next_vel)
 }
 
 fn step_particle_cpu_newtonian(
@@ -387,74 +417,66 @@ fn step_particle_cpu_newtonian(
     params: &ParticleIntegrationParams,
     chunk_accretions: &mut Vec<(Entity, f64)>,
 ) {
-    let mut min_period: f32 = 1.0e9;
-    if dom_mass > 0.0 {
-        min_period = min_period.min(
-            2.0 * PI as f32
-                * ((dom_d * dom_d * dom_d) / (params.g_const * dom_mass).max(1.0e-9)).sqrt(),
-        );
-    }
-    if params.star_m > 0.0 {
-        min_period = min_period.min(
-            2.0 * PI as f32
-                * ((r_3d * r_3d * r_3d) / (params.g_const * params.star_m).max(1.0e-9)).sqrt(),
-        );
-    }
-    let inner_steps = ((dt / (min_period * 0.05).max(1.0e-4)).ceil() as u32).clamp(1, 32);
-    let h = dt / (inner_steps as f32);
-    let half_h = 0.5 * h;
-    let mut acc = compute_cpu_newtonian_accel(pos_v, star_v, is_massive_central, max_a, params);
-
-    for _ in 0..inner_steps {
-        vel_v_cur += acc * half_h;
-        let v_half_mag = vel_v_cur.length();
-        if v_half_mag > max_speed {
-            vel_v_cur *= max_speed / v_half_mag;
-        }
-        pos_v += vel_v_cur * h;
-
-        acc = compute_cpu_newtonian_accel(pos_v, star_v, is_massive_central, max_a, params);
-        vel_v_cur += acc * half_h;
-        let v_end_mag = vel_v_cur.length();
-        if v_end_mag > max_speed {
-            vel_v_cur *= max_speed / v_end_mag;
-        }
-
-        for &(p_ent, p_pos, p_m, p_type) in params.massive_bodies {
-            if !p_m.is_finite() || p_m <= 0.0 {
-                continue;
-            }
-            let is_major_body = p_m >= 0.01 * EARTH_MASS_SOLAR
-                && !matches!(p_type, BodyType::Asteroid | BodyType::Comet);
-            let dist = (p_pos.as_vec3() - pos_v).length().max(0.001);
-            let p_dist_au = (p_pos.as_vec3() - star_v).length().max(0.001);
-            let acc_r = compute_body_accretion_radius(
-                p_m,
-                p_dist_au,
-                is_major_body,
-                params.star_m.max(max_mb_mass),
-                params.speed_mult,
-            );
-            if dist < acc_r {
-                chunk_accretions.push((p_ent, f64::from(m)));
-                *mass_slot = 0.0;
-                *pos_slot = [0.0, -5000.0, 0.0];
-                *vel_slot = [0.0, 0.0, 0.0];
-                return;
-            }
-        }
-    }
-
     if let Some(cpd) = cpd_host {
-        apply_circumplanetary_circularization(
-            &mut pos_v,
-            &mut vel_v_cur,
-            star_v,
-            params.star_m.max(1.0e-9),
-            params.g_const,
-            dt,
-            cpd,
-        );
+        (pos_v, vel_v_cur) = step_particle_circumplanetary(pos_v, star_v, dt, params, cpd);
+    } else {
+        let mut min_period: f32 = 1.0e9;
+        if dom_mass > 0.0 {
+            min_period = min_period.min(
+                2.0 * PI as f32
+                    * ((dom_d * dom_d * dom_d) / (params.g_const * dom_mass).max(1.0e-9)).sqrt(),
+            );
+        }
+        if params.star_m > 0.0 {
+            min_period = min_period.min(
+                2.0 * PI as f32
+                    * ((r_3d * r_3d * r_3d) / (params.g_const * params.star_m).max(1.0e-9)).sqrt(),
+            );
+        }
+        let inner_steps = ((dt / (min_period * 0.05).max(1.0e-4)).ceil() as u32).clamp(1, 32);
+        let h = dt / (inner_steps as f32);
+        let half_h = 0.5 * h;
+        let mut acc = compute_cpu_newtonian_accel(pos_v, star_v, is_massive_central, max_a, params);
+
+        for _ in 0..inner_steps {
+            vel_v_cur += acc * half_h;
+            let v_half_mag = vel_v_cur.length();
+            if v_half_mag > max_speed {
+                vel_v_cur *= max_speed / v_half_mag;
+            }
+            pos_v += vel_v_cur * h;
+
+            acc = compute_cpu_newtonian_accel(pos_v, star_v, is_massive_central, max_a, params);
+            vel_v_cur += acc * half_h;
+            let v_end_mag = vel_v_cur.length();
+            if v_end_mag > max_speed {
+                vel_v_cur *= max_speed / v_end_mag;
+            }
+
+            for &(p_ent, p_pos, p_m, p_type) in params.massive_bodies {
+                if !p_m.is_finite() || p_m <= 0.0 {
+                    continue;
+                }
+                let is_major_body = p_m >= 0.01 * EARTH_MASS_SOLAR
+                    && !matches!(p_type, BodyType::Asteroid | BodyType::Comet);
+                let dist = (p_pos.as_vec3() - pos_v).length().max(0.001);
+                let p_dist_au = (p_pos.as_vec3() - star_v).length().max(0.001);
+                let acc_r = compute_body_accretion_radius(
+                    p_m,
+                    p_dist_au,
+                    is_major_body,
+                    params.star_m.max(max_mb_mass),
+                    params.speed_mult,
+                );
+                if dist < acc_r {
+                    chunk_accretions.push((p_ent, f64::from(m)));
+                    *mass_slot = 0.0;
+                    *pos_slot = [0.0, -5000.0, 0.0];
+                    *vel_slot = [0.0, 0.0, 0.0];
+                    return;
+                }
+            }
+        }
     }
 
     let rel_after = pos_v - star_v;

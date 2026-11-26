@@ -74,6 +74,8 @@ pub fn infer_scenario_preset(
         .any(|b| b.name.contains("Cluster Flyby B-Star") || b.name.contains("Sedna Progenitor"))
     {
         ScenarioPreset::StellarFlybyDiskTheft
+    } else if bodies.iter().any(|b| b.name.contains("PDS 70")) {
+        ScenarioPreset::Pds70MoonFactory
     } else if star_count > 3
         || bodies
             .iter()

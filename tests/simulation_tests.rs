@@ -84,6 +84,8 @@ mod neutron_stars;
 mod oort_cloud;
 #[path = "simulation_tests/orbits_and_effects.rs"]
 mod orbits_and_effects;
+#[path = "simulation_tests/pds70_moon_factory.rs"]
+mod pds70_moon_factory;
 #[path = "simulation_tests/pebble_accretion.rs"]
 mod pebble_accretion;
 #[path = "simulation_tests/physics.rs"]

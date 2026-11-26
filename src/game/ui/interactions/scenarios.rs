@@ -152,6 +152,14 @@ fn handle_scenario_preset_load(
             toast.timer = 5.5;
             true
         }
+        UiButtonAction::LoadScenarioPds70MoonFactory => {
+            scenario_events.write(LoadScenarioEvent(ScenarioPreset::Pds70MoonFactory));
+            toast.message =
+                "🌙 Loaded Scenario: PDS 70 — Protoplanets & Circumplanetary Moon-Forming Disks"
+                    .to_string();
+            toast.timer = 5.5;
+            true
+        }
         _ => false,
     }
 }

@@ -252,6 +252,9 @@ pub fn extract_gpu_sim_data(
         snow_line_au: disk_params.snow_line_au as f32,
         total_ecs_bodies,
         quasar_blown_out: star.quasar_blown_out,
+        is_pds70: scenario_state.as_ref().is_some_and(|s| {
+            s.current_preset == crate::simulation::scenarios::ScenarioPreset::Pds70MoonFactory
+        }),
     });
 }
 
@@ -338,4 +341,98 @@ fn extract_star_state(
         prev_state.prev_star_state = None;
     }
     star
+}
+
+pub(super) fn push_pds70_gpu_particles(
+    particles: &mut Vec<GpuParticle>,
+    active: u32,
+    individual_mass: f32,
+    rng: &mut fastrand::Rng,
+) {
+    use crate::simulation::accretion::compute_hill_radius_au;
+    use crate::simulation::scenarios::{
+        PDS70_STAR_MASS, PDS70B_A_AU, PDS70B_MASS_SOLAR, PDS70B_PHI, PDS70C_A_AU,
+        PDS70C_MASS_SOLAR, PDS70C_PHI,
+    };
+
+    let orb = |a: f64, phi: f64| {
+        let v = (G_ASTRO * PDS70_STAR_MASS / a).sqrt();
+        let (sp, cp) = phi.sin_cos();
+        (
+            bevy::math::DVec3::new(a * cp, 0.0, a * sp),
+            bevy::math::DVec3::new(-v * sp, 0.0, v * cp),
+        )
+    };
+    let (b_pos, b_vel) = orb(PDS70B_A_AU, PDS70B_PHI);
+    let (c_pos, c_vel) = orb(PDS70C_A_AU, PDS70C_PHI);
+    let hill_b = compute_hill_radius_au(PDS70B_A_AU, PDS70B_MASS_SOLAR, PDS70_STAR_MASS);
+    let hill_c = compute_hill_radius_au(PDS70C_A_AU, PDS70C_MASS_SOLAR, PDS70_STAR_MASS);
+
+    for _ in 0..active {
+        let roll: f64 = rng.f64_range(0.0, 1.0);
+        let (pos, vel, comp_s, temp) = if roll < 0.14 {
+            let d = hill_c * rng.f64_range(0.04, 0.36);
+            let phi = rng.f64_range(0.0, 2.0 * PI);
+            let y = rng.normal_f64(0.0, d * 0.025);
+            let vc = (G_ASTRO * PDS70C_MASS_SOLAR / d).sqrt();
+            let (sp, cp) = phi.sin_cos();
+            (
+                c_pos + bevy::math::DVec3::new(d * cp, y, d * sp),
+                c_vel + bevy::math::DVec3::new(-vc * sp, 0.0, vc * cp),
+                Composition::icy(),
+                110.0_f32,
+            )
+        } else if roll < 0.20 {
+            let d = hill_b * rng.f64_range(0.05, 0.34);
+            let phi = rng.f64_range(0.0, 2.0 * PI);
+            let y = rng.normal_f64(0.0, d * 0.025);
+            let vc = (G_ASTRO * PDS70B_MASS_SOLAR / d).sqrt();
+            let (sp, cp) = phi.sin_cos();
+            (
+                b_pos + bevy::math::DVec3::new(d * cp, y, d * sp),
+                b_vel + bevy::math::DVec3::new(-vc * sp, 0.0, vc * cp),
+                Composition::icy(),
+                135.0_f32,
+            )
+        } else if roll < 0.36 {
+            let u = rng.f64_range(0.0, 1.0);
+            let r = (0.40_f64 * 0.40 + u * (17.0 * 17.0 - 0.40 * 0.40)).sqrt();
+            let phi = rng.f64_range(0.0, 2.0 * PI);
+            let y = rng.normal_f64(0.0, 0.028 * r);
+            let (p0, v) = orb(r, phi);
+            let comp = if r < 2.2 {
+                Composition::rocky()
+            } else {
+                Composition::carbonaceous()
+            };
+            (
+                bevy::math::DVec3::new(p0.x, y, p0.z),
+                v,
+                comp,
+                (230.0 / r.sqrt()) as f32,
+            )
+        } else {
+            let u = rng.f64_range(0.0, 1.0);
+            let r = (44.0_f64 * 44.0 + u * (85.0 * 85.0 - 44.0 * 44.0)).sqrt();
+            let phi = rng.f64_range(0.0, 2.0 * PI);
+            let y = rng.normal_f64(0.0, 0.032 * r);
+            let (p0, v) = orb(r, phi);
+            (
+                bevy::math::DVec3::new(p0.x, y, p0.z),
+                v,
+                Composition::icy(),
+                (230.0 / r.sqrt()) as f32,
+            )
+        };
+        particles.push(GpuParticle {
+            pos_mass: [pos.x as f32, pos.y as f32, pos.z as f32, individual_mass],
+            vel_temp: [vel.x as f32, vel.y as f32, vel.z as f32, temp],
+            composition: [
+                comp_s.silicate_frac as f32,
+                comp_s.ice_frac as f32,
+                comp_s.metal_frac as f32,
+                comp_s.gas_frac as f32,
+            ],
+        });
+    }
 }

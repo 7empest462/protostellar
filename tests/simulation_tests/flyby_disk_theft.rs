@@ -217,35 +217,13 @@ fn count_b_star_bound_particles(
     captured
 }
 
-#[test]
-fn test_stellar_flyby_periapsis_excites_sedna_orbits_and_captures_disk_around_b_star() {
-    let mut app = create_flyby_test_app();
-    app.world_mut()
-        .resource_mut::<Messages<LoadScenarioEvent>>()
-        .write(LoadScenarioEvent(ScenarioPreset::StellarFlybyDiskTheft));
-    app.update();
-
-    let disk_init = app.world().resource::<DiskParameters>().clone();
-    let count = 1200usize;
-    let (mut swarm, outer_disk_count) = seed_flyby_test_disk(&disk_init, count);
-    assert!(
-        outer_disk_count >= (count * 60) / 100,
-        "Extended 65 AU disk must place >= 60% of particles in the 18–65 AU outer disk (got {outer_disk_count}/{count})"
-    );
-
-    // Unpause at high warp (500x) and advance across delayed periapsis (~350 yr total)
-    {
-        let mut cfg = app.world_mut().resource_mut::<SimulationConfig>();
-        cfg.base_dt_yr = 0.0005;
-    }
-    {
-        let mut tw = app.world_mut().resource_mut::<TimeWarp>();
-        tw.is_paused = false;
-        tw.multiplier = 500.0;
-    }
-
+fn advance_flyby_swarm_across_periapsis(
+    app: &mut App,
+    swarm: &mut ParticleSwarmData,
+    steps: usize,
+) -> f64 {
     let mut min_star_sep = f64::MAX;
-    for _ in 0..1400 {
+    for _ in 0..steps {
         app.update();
         let dt_actual = app.world().resource::<SimTime>().current_dt_yr.max(1e-6);
 
@@ -300,35 +278,109 @@ fn test_stellar_flyby_periapsis_excites_sedna_orbits_and_captures_disk_around_b_
             massive_bodies: &massive_bodies,
             base_mass: 1e-8,
         };
-        let _ = integrate_particles_and_collect_accretions(&mut swarm, &params);
+        let _ = integrate_particles_and_collect_accretions(swarm, &params);
     }
+    min_star_sep
+}
 
-    // 1. Verify B-star swept close to analytical 42 AU periapsis and continued outbound
-    let (star_pos, star_vel, b_pos, b_vel, b_mass) = {
-        let mut q = app.world_mut().query::<(
-            &CelestialBody,
-            &SimPosition,
-            &SimVelocity,
-            &Mass,
-            Option<&CentralStar>,
-        )>();
-        let mut sp = DVec3::ZERO;
-        let mut sv = DVec3::ZERO;
-        let mut bp = DVec3::ZERO;
-        let mut bv = DVec3::ZERO;
-        let mut bm = 4.2;
-        for (body, pos, vel, mass, opt_star) in q.iter(app.world()) {
-            if opt_star.is_some() {
-                sp = pos.0;
-                sv = vel.0;
-            } else if body.name.contains("Cluster Flyby B-Star") {
-                bp = pos.0;
-                bv = vel.0;
-                bm = mass.0;
+fn query_flyby_star_kinematics(app: &mut App) -> (DVec3, DVec3, DVec3, DVec3, f64) {
+    let mut q = app.world_mut().query::<(
+        &CelestialBody,
+        &SimPosition,
+        &SimVelocity,
+        &Mass,
+        Option<&CentralStar>,
+    )>();
+    let mut sp = DVec3::ZERO;
+    let mut sv = DVec3::ZERO;
+    let mut bp = DVec3::ZERO;
+    let mut bv = DVec3::ZERO;
+    let mut bm = 4.2;
+    for (body, pos, vel, mass, opt_star) in q.iter(app.world()) {
+        if opt_star.is_some() {
+            sp = pos.0;
+            sv = vel.0;
+        } else if body.name.contains("Cluster Flyby B-Star") {
+            bp = pos.0;
+            bv = vel.0;
+            bm = mass.0;
+        }
+    }
+    (sp, sv, bp, bv, bm)
+}
+
+fn count_flyby_surviving_and_excited_bodies(
+    app: &mut App,
+    star_pos: DVec3,
+    star_vel: DVec3,
+    b_pos: DVec3,
+    b_vel: DVec3,
+    b_mass: f64,
+) -> (usize, usize) {
+    let mut inner_survived = 0usize;
+    let mut excited_outer_orbits = 0usize;
+    let mut q = app
+        .world_mut()
+        .query::<(&CelestialBody, &SimPosition, &SimVelocity, &Mass)>();
+    for (body, pos, vel, mass) in q.iter(app.world()) {
+        if body.name.contains("Inner Embryo") {
+            if let Some(els) =
+                state_vectors_to_orbital_elements(pos.0 - star_pos, vel.0 - star_vel, 1.0, mass.0)
+                && els.semi_major_axis > 0.0
+                && els.semi_major_axis < 3.0
+                && els.eccentricity < 0.25
+            {
+                inner_survived += 1;
+            }
+        } else if body.name.contains("Sedna")
+            || body.name.contains("Kuiper")
+            || body.name.contains("Dwarf")
+        {
+            let els_a =
+                state_vectors_to_orbital_elements(pos.0 - star_pos, vel.0 - star_vel, 1.0, mass.0);
+            let els_b =
+                state_vectors_to_orbital_elements(pos.0 - b_pos, vel.0 - b_vel, b_mass, mass.0);
+            let excited_a = els_a.is_some_and(|e| e.eccentricity > 0.25);
+            let bound_b = els_b.is_some_and(|e| e.semi_major_axis > 0.0 && e.eccentricity < 1.0);
+            if excited_a || bound_b {
+                excited_outer_orbits += 1;
             }
         }
-        (sp, sv, bp, bv, bm)
-    };
+    }
+    (inner_survived, excited_outer_orbits)
+}
+
+#[test]
+fn test_stellar_flyby_periapsis_excites_sedna_orbits_and_captures_disk_around_b_star() {
+    let mut app = create_flyby_test_app();
+    app.world_mut()
+        .resource_mut::<Messages<LoadScenarioEvent>>()
+        .write(LoadScenarioEvent(ScenarioPreset::StellarFlybyDiskTheft));
+    app.update();
+
+    let disk_init = app.world().resource::<DiskParameters>().clone();
+    let count = 1200usize;
+    let (mut swarm, outer_disk_count) = seed_flyby_test_disk(&disk_init, count);
+    assert!(
+        outer_disk_count >= (count * 60) / 100,
+        "Extended 65 AU disk must place >= 60% of particles in the 18–65 AU outer disk (got {outer_disk_count}/{count})"
+    );
+
+    // Unpause at high warp (500x) and advance across delayed periapsis (~350 yr total)
+    {
+        let mut cfg = app.world_mut().resource_mut::<SimulationConfig>();
+        cfg.base_dt_yr = 0.0005;
+    }
+    {
+        let mut tw = app.world_mut().resource_mut::<TimeWarp>();
+        tw.is_paused = false;
+        tw.multiplier = 500.0;
+    }
+
+    let min_star_sep = advance_flyby_swarm_across_periapsis(&mut app, &mut swarm, 1400);
+
+    // 1. Verify B-star swept close to analytical 34 AU periapsis and continued outbound
+    let (star_pos, star_vel, b_pos, b_vel, b_mass) = query_flyby_star_kinematics(&mut app);
     let final_sep = (b_pos - star_pos).length();
     assert!(
         (28.0..=40.0).contains(&min_star_sep),
@@ -340,46 +392,9 @@ fn test_stellar_flyby_periapsis_excites_sedna_orbits_and_captures_disk_around_b_
     );
 
     // 2. Verify inner embryo survival and outer Sedna/Kuiper eccentricity excitation around Star A
-    let mut inner_survived = 0usize;
-    let mut excited_outer_orbits = 0usize;
-    {
-        let mut q = app
-            .world_mut()
-            .query::<(&CelestialBody, &SimPosition, &SimVelocity, &Mass)>();
-        for (body, pos, vel, mass) in q.iter(app.world()) {
-            if body.name.contains("Inner Embryo") {
-                if let Some(els) = state_vectors_to_orbital_elements(
-                    pos.0 - star_pos,
-                    vel.0 - star_vel,
-                    1.0,
-                    mass.0,
-                ) && els.semi_major_axis > 0.0
-                    && els.semi_major_axis < 3.0
-                    && els.eccentricity < 0.25
-                {
-                    inner_survived += 1;
-                }
-            } else if body.name.contains("Sedna")
-                || body.name.contains("Kuiper")
-                || body.name.contains("Dwarf")
-            {
-                let els_a = state_vectors_to_orbital_elements(
-                    pos.0 - star_pos,
-                    vel.0 - star_vel,
-                    1.0,
-                    mass.0,
-                );
-                let els_b =
-                    state_vectors_to_orbital_elements(pos.0 - b_pos, vel.0 - b_vel, b_mass, mass.0);
-                let excited_a = els_a.is_some_and(|e| e.eccentricity > 0.25);
-                let bound_b =
-                    els_b.is_some_and(|e| e.semi_major_axis > 0.0 && e.eccentricity < 1.0);
-                if excited_a || bound_b {
-                    excited_outer_orbits += 1;
-                }
-            }
-        }
-    }
+    let (inner_survived, excited_outer_orbits) = count_flyby_surviving_and_excited_bodies(
+        &mut app, star_pos, star_vel, b_pos, b_vel, b_mass,
+    );
     assert_eq!(
         inner_survived, 2,
         "Both inner rocky embryos must survive on low-eccentricity orbits inside Star A's inner disk"

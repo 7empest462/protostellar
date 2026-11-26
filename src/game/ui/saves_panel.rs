@@ -74,7 +74,8 @@ fn scenario_badge_style(entry: &SaveSlotEntry) -> (&'static str, Color) {
         ScenarioPreset::SolarNebulaMmsn
         | ScenarioPreset::AccretionDiskGenesis
         | ScenarioPreset::Trappist1System
-        | ScenarioPreset::Kepler16Circumbinary => Color::srgb(0.40, 0.88, 1.00),
+        | ScenarioPreset::Kepler16Circumbinary
+        | ScenarioPreset::Pds70MoonFactory => Color::srgb(0.40, 0.88, 1.00),
         ScenarioPreset::HotJupiterMigration
         | ScenarioPreset::RoguePlanetFlyby
         | ScenarioPreset::KozaiLidovTriple

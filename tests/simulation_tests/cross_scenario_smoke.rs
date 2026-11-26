@@ -29,7 +29,7 @@ fn create_test_app() -> App {
     app
 }
 
-const ALL_15_PRESETS: [ScenarioPreset; 16] = [
+const ALL_15_PRESETS: [ScenarioPreset; 17] = [
     ScenarioPreset::GalacticCollision,
     ScenarioPreset::SolarNebulaMmsn,
     ScenarioPreset::AccretionDiskGenesis,
@@ -46,6 +46,7 @@ const ALL_15_PRESETS: [ScenarioPreset; 16] = [
     ScenarioPreset::MolecularCloudCluster,
     ScenarioPreset::TidalDisruptionEvent,
     ScenarioPreset::StellarFlybyDiskTheft,
+    ScenarioPreset::Pds70MoonFactory,
 ];
 
 #[test]

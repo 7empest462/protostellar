@@ -872,6 +872,7 @@ pub(crate) fn step_particle_cpu_keplerian(
         let migration = (v_drift * dt).clamp(max_inward, r * 0.004);
         r = (r + migration).max(params.disk_params.inner_radius_au as f32 * 0.8);
     }
+    let in_giant_wind_shadow = simulation::is_in_giant_wind_shadow(*pos, safe_star_m, params);
     if params.quasar_blown_out && r < 25.0 {
         *mass_slot = 0.0;
         *pos_slot = [0.0, -5000.0, 0.0];
@@ -879,7 +880,7 @@ pub(crate) fn step_particle_cpu_keplerian(
             *alpha = 0.0;
         }
         return;
-    } else if params.shockwave_r > 0.0 {
+    } else if params.shockwave_r > 0.0 && !in_giant_wind_shadow {
         if r < params.shockwave_r {
             let push_rate = 1.80 * dt;
             r = (r + push_rate).min(outer_radius);

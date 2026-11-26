@@ -13,6 +13,7 @@ pub mod galaxy;
 pub mod genesis;
 pub mod kepler;
 pub mod molecular_cloud;
+pub mod pds70;
 pub mod sagittarius;
 pub mod solar;
 pub mod trappist;
@@ -23,6 +24,7 @@ pub use galaxy::*;
 pub use genesis::*;
 pub use kepler::*;
 pub use molecular_cloud::*;
+pub use pds70::*;
 pub use sagittarius::*;
 pub use solar::*;
 pub use trappist::*;
@@ -54,6 +56,7 @@ pub enum ScenarioPreset {
     MolecularCloudCluster,
     TidalDisruptionEvent,
     StellarFlybyDiskTheft,
+    Pds70MoonFactory,
 }
 
 impl ScenarioPreset {
@@ -75,6 +78,7 @@ impl ScenarioPreset {
             ScenarioPreset::MolecularCloudCluster => "GMC Cluster (Jeans Instability)",
             ScenarioPreset::TidalDisruptionEvent => "Tidal Disruption Spaghetti",
             ScenarioPreset::StellarFlybyDiskTheft => "Stellar Flyby Disk Theft (Sedna Encounter)",
+            ScenarioPreset::Pds70MoonFactory => "PDS 70 (Circumplanetary Moon Factory)",
         }
     }
 
@@ -128,6 +132,9 @@ impl ScenarioPreset {
             ScenarioPreset::StellarFlybyDiskTheft => {
                 "An inclined (16°) hyperbolic 4.2 M☉ B-star approaches from 260 AU and sweeps past a young 1.0 M☉ star's rich 65 AU outer disk at 34 AU, tearing out tidal spiral arms, detaching Sedna-like orbits, and stealing a captured disk."
             }
+            ScenarioPreset::Pds70MoonFactory => {
+                "ALMA-imaged K7 T-Tauri star (0.76 M☉) with an 18–42 AU resonant cavity carved by PDS 70b (3.2 M_Jup) and PDS 70c (5.5 M_Jup), hosting active circumplanetary moon-forming sub-disks."
+            }
         }
     }
 
@@ -150,6 +157,7 @@ impl ScenarioPreset {
             ScenarioPreset::MolecularCloudCluster => "molecular_cloud",
             ScenarioPreset::TidalDisruptionEvent => "tidal_disruption",
             ScenarioPreset::StellarFlybyDiskTheft => "stellar_flyby_theft",
+            ScenarioPreset::Pds70MoonFactory => "pds70_moon_factory",
         }
     }
 
@@ -172,6 +180,7 @@ impl ScenarioPreset {
             ScenarioPreset::MolecularCloudCluster => "GMC Cluster",
             ScenarioPreset::TidalDisruptionEvent => "TDE",
             ScenarioPreset::StellarFlybyDiskTheft => "Flyby Disk Theft",
+            ScenarioPreset::Pds70MoonFactory => "PDS 70",
         }
     }
 }
@@ -233,6 +242,7 @@ pub fn scenario_preset_camera_pose(preset: ScenarioPreset) -> (f32, f32, f32) {
         ScenarioPreset::MolecularCloudCluster => (1650.0, 0.785, 0.65),
         ScenarioPreset::TidalDisruptionEvent => (250.0, 0.785, 0.65),
         ScenarioPreset::StellarFlybyDiskTheft => (165.0, 0.72, 0.68),
+        ScenarioPreset::Pds70MoonFactory => (95.0, 0.75, 0.65),
     }
 }
 
@@ -292,6 +302,9 @@ fn spawn_scenario_preset(
                 spawn_stellar_flyby_disk_theft_scenario(commands, disk_params);
             scenario_state.rogue_planet_entity = Some(intruder);
             Some(host_star)
+        }
+        ScenarioPreset::Pds70MoonFactory => {
+            Some(spawn_pds70_moon_factory_scenario(commands, disk_params))
         }
     }
 }
@@ -507,6 +520,11 @@ pub fn update_scenario_system_phase(
             "🌠 Stellar Flyby Disk Theft: Hyperbolic 4.2 M☉ B-star sweeping past a 65 AU protoplanetary disk at 42 AU.",
             crate::game::phases::default_milestones(),
         ),
+        ScenarioPreset::Pds70MoonFactory => (
+            crate::game::phases::SystemPhase::ProtoplanetaryDisk,
+            "🌙 PDS 70 Moon Factory: Young protoplanets carving an 18–42 AU ALMA gap with active circumplanetary moon-forming disks.",
+            crate::game::phases::default_milestones(),
+        ),
         ScenarioPreset::AccretionDiskGenesis => (
             crate::game::phases::SystemPhase::ProtoplanetaryDisk,
             "🌌 Protoplanetary Disk Genesis: SPH viscous gas fluid, aerodynamic drag, snow line trap & electrostatic coagulation.",
@@ -587,6 +605,9 @@ fn configure_scenario_particles_and_swarm(
 
     if let Some(swarm_data) = swarm {
         crate::rendering::particle_swarm::reseed_particle_swarm(swarm_data, disk_params, config);
+        if preset == ScenarioPreset::Pds70MoonFactory {
+            sculpt_pds70_particle_swarm(swarm_data);
+        }
     }
 }
 
@@ -676,7 +697,8 @@ pub fn handle_load_scenario_events(
         | ScenarioPreset::MolecularCloudCluster
         | ScenarioPreset::HotJupiterMigration
         | ScenarioPreset::LittleRedDot
-        | ScenarioPreset::StellarFlybyDiskTheft => 1.0,
+        | ScenarioPreset::StellarFlybyDiskTheft
+        | ScenarioPreset::Pds70MoonFactory => 1.0,
         ScenarioPreset::RoguePlanetFlyby => 0.5,
         ScenarioPreset::Trappist1System
         | ScenarioPreset::Kepler16Circumbinary
