@@ -32,6 +32,8 @@ mod cross_scenario_smoke;
 mod economy_tests;
 #[path = "simulation_tests/engulfment.rs"]
 mod engulfment;
+#[path = "simulation_tests/flyby_disk_theft.rs"]
+mod flyby_disk_theft;
 #[path = "simulation_tests/genesis_scenario.rs"]
 mod genesis_scenario;
 #[path = "simulation_tests/geological_epochs.rs"]

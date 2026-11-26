@@ -8,6 +8,7 @@
 //! - Hayashi Minimum Mass Solar Nebula (Default Solar System)
 
 pub mod exotic;
+pub mod flyby_theft;
 pub mod galaxy;
 pub mod genesis;
 pub mod kepler;
@@ -17,6 +18,7 @@ pub mod solar;
 pub mod trappist;
 
 pub use exotic::*;
+pub use flyby_theft::*;
 pub use galaxy::*;
 pub use genesis::*;
 pub use kepler::*;
@@ -51,6 +53,7 @@ pub enum ScenarioPreset {
     SagittariusAStar,
     MolecularCloudCluster,
     TidalDisruptionEvent,
+    StellarFlybyDiskTheft,
 }
 
 impl ScenarioPreset {
@@ -71,6 +74,7 @@ impl ScenarioPreset {
             ScenarioPreset::SagittariusAStar => "Sagittarius A* & S-Stars (Galactic Center)",
             ScenarioPreset::MolecularCloudCluster => "GMC Cluster (Jeans Instability)",
             ScenarioPreset::TidalDisruptionEvent => "Tidal Disruption Spaghetti",
+            ScenarioPreset::StellarFlybyDiskTheft => "Stellar Flyby Disk Theft (Sedna Encounter)",
         }
     }
 
@@ -121,6 +125,9 @@ impl ScenarioPreset {
             ScenarioPreset::TidalDisruptionEvent => {
                 "A doomed red giant star on a highly elliptical orbit plunges inside the Roche limit of a Supermassive Black Hole, triggering a violent Tidal Disruption Event (TDE)."
             }
+            ScenarioPreset::StellarFlybyDiskTheft => {
+                "An inclined (16°) hyperbolic 4.2 M☉ B-star approaches from 260 AU and sweeps past a young 1.0 M☉ star's rich 65 AU outer disk at 34 AU, tearing out tidal spiral arms, detaching Sedna-like orbits, and stealing a captured disk."
+            }
         }
     }
 
@@ -142,6 +149,7 @@ impl ScenarioPreset {
             ScenarioPreset::SagittariusAStar => "sgr_a_star",
             ScenarioPreset::MolecularCloudCluster => "molecular_cloud",
             ScenarioPreset::TidalDisruptionEvent => "tidal_disruption",
+            ScenarioPreset::StellarFlybyDiskTheft => "stellar_flyby_theft",
         }
     }
 
@@ -163,6 +171,7 @@ impl ScenarioPreset {
             ScenarioPreset::SagittariusAStar => "Sgr A*",
             ScenarioPreset::MolecularCloudCluster => "GMC Cluster",
             ScenarioPreset::TidalDisruptionEvent => "TDE",
+            ScenarioPreset::StellarFlybyDiskTheft => "Flyby Disk Theft",
         }
     }
 }
@@ -223,6 +232,7 @@ pub fn scenario_preset_camera_pose(preset: ScenarioPreset) -> (f32, f32, f32) {
         ScenarioPreset::SagittariusAStar => (1200.0, 0.785, 0.65),
         ScenarioPreset::MolecularCloudCluster => (1650.0, 0.785, 0.65),
         ScenarioPreset::TidalDisruptionEvent => (250.0, 0.785, 0.65),
+        ScenarioPreset::StellarFlybyDiskTheft => (165.0, 0.72, 0.68),
     }
 }
 
@@ -277,6 +287,12 @@ fn spawn_scenario_preset(
         ScenarioPreset::TidalDisruptionEvent => Some(
             crate::simulation::scenarios::spawn_tde_scenario(commands, disk_params),
         ),
+        ScenarioPreset::StellarFlybyDiskTheft => {
+            let (host_star, intruder) =
+                spawn_stellar_flyby_disk_theft_scenario(commands, disk_params);
+            scenario_state.rogue_planet_entity = Some(intruder);
+            Some(host_star)
+        }
     }
 }
 
@@ -486,6 +502,11 @@ pub fn update_scenario_system_phase(
             "Dense protoplanetary disk orbiting young protostar. Dust and pebbles are accreting.",
             crate::game::phases::default_milestones(),
         ),
+        ScenarioPreset::StellarFlybyDiskTheft => (
+            crate::game::phases::SystemPhase::ProtoplanetaryDisk,
+            "🌠 Stellar Flyby Disk Theft: Hyperbolic 4.2 M☉ B-star sweeping past a 65 AU protoplanetary disk at 42 AU.",
+            crate::game::phases::default_milestones(),
+        ),
         ScenarioPreset::AccretionDiskGenesis => (
             crate::game::phases::SystemPhase::ProtoplanetaryDisk,
             "🌌 Protoplanetary Disk Genesis: SPH viscous gas fluid, aerodynamic drag, snow line trap & electrostatic coagulation.",
@@ -654,7 +675,8 @@ pub fn handle_load_scenario_events(
         | ScenarioPreset::AccretionDiskGenesis
         | ScenarioPreset::MolecularCloudCluster
         | ScenarioPreset::HotJupiterMigration
-        | ScenarioPreset::LittleRedDot => 1.0,
+        | ScenarioPreset::LittleRedDot
+        | ScenarioPreset::StellarFlybyDiskTheft => 1.0,
         ScenarioPreset::RoguePlanetFlyby => 0.5,
         ScenarioPreset::Trappist1System
         | ScenarioPreset::Kepler16Circumbinary

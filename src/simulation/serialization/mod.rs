@@ -69,6 +69,11 @@ pub fn infer_scenario_preset(
         .any(|b| b.name.contains("TDE Supermassive") || b.name.contains("Doomed Red Giant"))
     {
         ScenarioPreset::TidalDisruptionEvent
+    } else if bodies
+        .iter()
+        .any(|b| b.name.contains("Cluster Flyby B-Star") || b.name.contains("Sedna Progenitor"))
+    {
+        ScenarioPreset::StellarFlybyDiskTheft
     } else if star_count > 3
         || bodies
             .iter()

@@ -144,6 +144,14 @@ fn handle_scenario_preset_load(
             toast.timer = 5.0;
             true
         }
+        UiButtonAction::LoadScenarioStellarFlybyTheft => {
+            scenario_events.write(LoadScenarioEvent(ScenarioPreset::StellarFlybyDiskTheft));
+            toast.message =
+                "🌠 Loaded Scenario: Stellar Flyby Disk Theft (4.2 M☉ B-Star Hyperbolic Encounter)"
+                    .to_string();
+            toast.timer = 5.5;
+            true
+        }
         _ => false,
     }
 }

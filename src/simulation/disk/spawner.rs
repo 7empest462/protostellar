@@ -589,6 +589,9 @@ fn sample_standard_disk_radius(
     rng: &mut fastrand::Rng,
     disk_params: &DiskParameters,
 ) -> (f64, Composition) {
+    if disk_params.outer_radius_au > 50.0 {
+        return sample_extended_outer_disk_radius(rng, disk_params);
+    }
     let roll: f64 = rng.f64_range(0.0, 1.0);
     if roll < 0.25 {
         let u = roll / 0.25;
@@ -622,6 +625,40 @@ fn sample_standard_disk_radius(
         let r_out_sqrt = 45.0f64.sqrt();
         let r_sqrt = r_in_sqrt + u * (r_out_sqrt - r_in_sqrt);
         let r = r_sqrt * r_sqrt;
+        (r, Composition::icy())
+    }
+}
+
+/// Samples an extended young-cluster protoplanetary disk (`outer_radius_au > 50 AU`) with the
+/// bulk of its mass and particles populating the 18..outer_radius_au outer disk for tidal encounters.
+fn sample_extended_outer_disk_radius(
+    rng: &mut fastrand::Rng,
+    disk_params: &DiskParameters,
+) -> (f64, Composition) {
+    let r_in = disk_params.inner_radius_au.max(0.25);
+    let r_out = disk_params.outer_radius_au.max(55.0);
+    let r_mid = (r_out * 0.65).max(36.0);
+    let roll: f64 = rng.f64_range(0.0, 1.0);
+    if roll < 0.12 {
+        let u = roll / 0.12;
+        let r = (r_in * r_in + u * (5.0 * 5.0 - r_in * r_in)).sqrt();
+        let comp = if r < 2.2 {
+            Composition::rocky()
+        } else {
+            Composition::carbonaceous()
+        };
+        (r, comp)
+    } else if roll < 0.30 {
+        let u = (roll - 0.12) / 0.18;
+        let r = (5.0 * 5.0 + u * (18.0 * 18.0 - 5.0 * 5.0)).sqrt();
+        (r, Composition::icy())
+    } else if roll < 0.68 {
+        let u = (roll - 0.30) / 0.38;
+        let r = (18.0 * 18.0 + u * (r_mid * r_mid - 18.0 * 18.0)).sqrt();
+        (r, Composition::icy())
+    } else {
+        let u = (roll - 0.68) / 0.32;
+        let r = (r_mid * r_mid + u * (r_out * r_out - r_mid * r_mid)).sqrt();
         (r, Composition::icy())
     }
 }

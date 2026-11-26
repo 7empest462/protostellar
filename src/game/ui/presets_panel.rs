@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 15] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 16] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -109,6 +109,13 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 15] = [
         "A red giant plunges inside a supermassive black hole's tidal radius.",
         Color::srgba(0.22, 0.05, 0.16, 0.90),
         Color::srgb(1.00, 0.50, 0.80),
+    ),
+    (
+        UiButtonAction::LoadScenarioStellarFlybyTheft,
+        "Stellar Flyby Disk Theft",
+        "Inclined hyperbolic 4.2 M☉ B-star tears spiral arms & steals disk material (Sedna encounter).",
+        Color::srgba(0.05, 0.14, 0.26, 0.90),
+        Color::srgb(0.45, 0.82, 1.00),
     ),
 ];
 
