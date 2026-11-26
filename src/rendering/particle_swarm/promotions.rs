@@ -12,6 +12,59 @@ use super::ParticleSwarmData;
 
 pub type PromotedBodyBatch = smallvec::SmallVec<[(DVec3, DVec3, f64, f64, Composition); 4]>;
 
+/// Collects eligible giant planet circumplanetary sub-disk hosts and their existing satellite counts.
+pub(crate) fn collect_giant_hosts_from_iter<'a, I>(
+    iter: I,
+    star_mass_solar: f64,
+) -> Vec<crate::simulation::accretion::GiantHostInfo>
+where
+    I: IntoIterator<
+        Item = (
+            Entity,
+            DVec3,
+            DVec3,
+            f64,
+            f64,
+            BodyType,
+            &'a str,
+            Option<&'a SatelliteOf>,
+        ),
+    >,
+{
+    let mut hosts = Vec::new();
+    let mut satellites = Vec::new();
+    for (ent, pos, vel, mass, rad, btype, name, opt_sat) in iter {
+        if crate::simulation::accretion::is_giant_cpd_host(mass, btype) {
+            let hill_r = crate::simulation::accretion::compute_hill_radius_au(
+                pos.length(),
+                mass,
+                star_mass_solar,
+            );
+            hosts.push(crate::simulation::accretion::GiantHostInfo {
+                entity: ent,
+                name: name.to_string(),
+                pos,
+                vel,
+                mass,
+                radius: rad,
+                hill_radius_au: hill_r,
+                existing_moons: 0,
+                existing_moon_radii: Vec::new(),
+            });
+        }
+        if let Some(sat) = opt_sat {
+            satellites.push((sat.parent, sat.semi_major_axis_au));
+        }
+    }
+    for (parent, sma) in satellites {
+        if let Some(host) = hosts.iter_mut().find(|h| h.entity == parent) {
+            host.existing_moons += 1;
+            host.existing_moon_radii.push(sma);
+        }
+    }
+    hosts
+}
+
 pub fn check_clump_promotions(
     data: &mut ParticleSwarmData,
     disk_params: &DiskParameters,

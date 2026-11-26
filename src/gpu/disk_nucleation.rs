@@ -670,6 +670,7 @@ fn announce_gpu_nucleation(
 /// Main-world ECS system draining compact GPU nucleation batches and promoting clumps into full N-body entities.
 #[allow(
     clippy::too_many_arguments,
+    clippy::type_complexity,
     reason = "Coordinates GPU nucleation readbacks with scenario guards, N-body exclusion, and HUD logs"
 )]
 pub fn receive_gpu_nucleation_events(
@@ -681,7 +682,18 @@ pub fn receive_gpu_nucleation_events(
     scenario_state: Option<Res<ActiveScenarioState>>,
     reload_gen: Option<Res<ScenarioReloadGeneration>>,
     mut spawner: Option<ResMut<PlanetesimalSpawner>>,
-    existing_bodies: Query<&SimPosition, (With<CelestialBody>, Without<CentralStar>)>,
+    existing_bodies: Query<
+        (
+            Entity,
+            &SimPosition,
+            Option<&SimVelocity>,
+            &Mass,
+            &Radius,
+            &CelestialBody,
+            Option<&SatelliteOf>,
+        ),
+        (With<CelestialBody>, Without<CentralStar>),
+    >,
     mut toast: Option<ResMut<NotificationToast>>,
     mut event_log: Option<ResMut<CosmicEventLog>>,
     mut toast_state: Local<GpuNucleationToastState>,
@@ -722,7 +734,9 @@ pub fn receive_gpu_nucleation_events(
     let is_massive_disk = disk_params.central_star_mass > 10.0;
     let max_ecs_bodies = if is_massive_disk { 32 } else { 1024 };
     let min_sep_sq = if is_massive_disk { 9.0 } else { 0.08 * 0.08 };
-    let mut occupied: Vec<DVec3> = existing_bodies.iter().map(|p| p.0).collect();
+    let mut occupied: Vec<DVec3> = existing_bodies.iter().map(|(_, p, ..)| p.0).collect();
+    let mut giant_hosts =
+        collect_gpu_nucleation_giant_hosts(&existing_bodies, disk_params.central_star_mass);
 
     while let Ok(batch) = receiver.rx.try_recv() {
         if batch.generation != current_gen {
@@ -746,6 +760,27 @@ pub fn receive_gpu_nucleation_events(
             if !pos.is_finite() || r_au < 0.12 || r_au > max_nucleate_r {
                 continue;
             }
+
+            let comp = sanitize_gpu_nucleation_composition(ev.composition);
+
+            if !is_massive_disk
+                && try_promote_gpu_circumplanetary_moon(
+                    &mut commands,
+                    &mut giant_hosts,
+                    pos,
+                    mass,
+                    comp,
+                    disk_params,
+                    elapsed_years,
+                    &mut occupied,
+                    &mut spawner,
+                    &mut toast,
+                    &mut event_log,
+                )
+            {
+                continue;
+            }
+
             if occupied
                 .iter()
                 .any(|p| (*p - pos).length_squared() < min_sep_sq)
@@ -753,50 +788,194 @@ pub fn receive_gpu_nucleation_events(
                 continue;
             }
 
-            let raw_vel = DVec3::new(
-                f64::from(ev.vel_temp[0]),
-                f64::from(ev.vel_temp[1]),
-                f64::from(ev.vel_temp[2]),
-            );
-            let v_k = (G_ASTRO * disk_params.central_star_mass.max(0.01) / r_au).sqrt();
-            let vel = if raw_vel.is_finite() && raw_vel.length() > (v_k * 0.25).min(0.25) {
-                raw_vel
-            } else {
-                let phi = pos.z.atan2(pos.x);
-                DVec3::new(-v_k * phi.sin(), 0.0, v_k * phi.cos())
-            };
-
-            let comp = sanitize_gpu_nucleation_composition(ev.composition);
-            let avg_density = comp.average_density().max(0.1);
-            let radius = ((3.0 * mass / avg_density) / (4.0 * PI))
-                .cbrt()
-                .max(EARTH_RADIUS_AU * 0.18);
-
-            let (entity, body_type, _name) = spawn_promoted_body(
+            promote_gpu_disk_clump(
                 &mut commands,
+                &ev,
                 pos,
-                vel,
+                r_au,
                 mass,
-                radius,
                 comp,
                 disk_params,
                 is_massive_disk,
-            );
-            occupied.push(pos);
-            if let Some(sp) = spawner.as_deref_mut() {
-                sp.total_spawned += 1;
-                sp.name_counter += 1;
-            }
-            announce_gpu_nucleation(
-                entity,
-                ev.meta[2],
-                body_type,
-                r_au,
                 elapsed_years,
+                &mut occupied,
+                &mut spawner,
                 &mut toast_state,
                 &mut toast,
                 &mut event_log,
             );
         }
     }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Promotes a non-circumplanetary GPU disk overdensity into an ECS body and updates HUD logs"
+)]
+fn promote_gpu_disk_clump(
+    commands: &mut Commands,
+    ev: &GpuNucleationEvent,
+    pos: DVec3,
+    r_au: f64,
+    mass: f64,
+    comp: Composition,
+    disk_params: &DiskParameters,
+    is_massive_disk: bool,
+    elapsed_years: f64,
+    occupied: &mut Vec<DVec3>,
+    spawner: &mut Option<ResMut<PlanetesimalSpawner>>,
+    toast_state: &mut GpuNucleationToastState,
+    toast: &mut Option<ResMut<NotificationToast>>,
+    event_log: &mut Option<ResMut<CosmicEventLog>>,
+) {
+    let raw_vel = DVec3::new(
+        f64::from(ev.vel_temp[0]),
+        f64::from(ev.vel_temp[1]),
+        f64::from(ev.vel_temp[2]),
+    );
+    let v_k = (G_ASTRO * disk_params.central_star_mass.max(0.01) / r_au).sqrt();
+    let vel = if raw_vel.is_finite() && raw_vel.length() > (v_k * 0.25).min(0.25) {
+        raw_vel
+    } else {
+        let phi = pos.z.atan2(pos.x);
+        DVec3::new(-v_k * phi.sin(), 0.0, v_k * phi.cos())
+    };
+
+    let avg_density = comp.average_density().max(0.1);
+    let radius = ((3.0 * mass / avg_density) / (4.0 * PI))
+        .cbrt()
+        .max(EARTH_RADIUS_AU * 0.18);
+
+    let (entity, body_type, _name) = spawn_promoted_body(
+        commands,
+        pos,
+        vel,
+        mass,
+        radius,
+        comp,
+        disk_params,
+        is_massive_disk,
+    );
+    occupied.push(pos);
+    if let Some(sp) = spawner.as_deref_mut() {
+        sp.total_spawned += 1;
+        sp.name_counter += 1;
+    }
+    announce_gpu_nucleation(
+        entity,
+        ev.meta[2],
+        body_type,
+        r_au,
+        elapsed_years,
+        toast_state,
+        toast,
+        event_log,
+    );
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Promotes a GPU circumplanetary overdensity into a SatelliteOf exomoon with HUD log"
+)]
+fn try_promote_gpu_circumplanetary_moon(
+    commands: &mut Commands,
+    giant_hosts: &mut [crate::simulation::accretion::GiantHostInfo],
+    pos: DVec3,
+    mass: f64,
+    comp: Composition,
+    disk_params: &DiskParameters,
+    elapsed_years: f64,
+    occupied: &mut Vec<DVec3>,
+    spawner: &mut Option<ResMut<PlanetesimalSpawner>>,
+    toast: &mut Option<ResMut<NotificationToast>>,
+    event_log: &mut Option<ResMut<CosmicEventLog>>,
+) -> bool {
+    let Some((host_idx, dist_au)) =
+        crate::simulation::accretion::find_circumplanetary_host_for_clump(pos, giant_hosts)
+    else {
+        return false;
+    };
+    let Some(host) = giant_hosts.get_mut(host_idx) else {
+        return false;
+    };
+    let ordinal = host.existing_moons + 1;
+    let (moon_ent, moon_name) = crate::simulation::accretion::spawn_organic_exomoon(
+        commands,
+        host,
+        pos,
+        mass,
+        comp,
+        disk_params,
+        ordinal,
+    );
+    host.existing_moons += 1;
+    host.existing_moon_radii.push(dist_au);
+    occupied.push(pos);
+    if let Some(sp) = spawner.as_deref_mut() {
+        sp.total_spawned += 1;
+        sp.name_counter += 1;
+    }
+    let msg = format!(
+        "🌙 Organic Exomoon Nucleated! {moon_name} coalesced inside {}'s circumplanetary sub-disk",
+        host.name
+    );
+    if let Some(log) = event_log.as_deref_mut() {
+        log.push(elapsed_years, "🌙", msg.clone(), Some(moon_ent));
+    }
+    if let Some(t) = toast.as_deref_mut() {
+        t.message = msg;
+        t.timer = 6.0;
+    }
+    true
+}
+
+#[allow(
+    clippy::type_complexity,
+    reason = "Collects giant planet circumplanetary hosts and existing moons from ECS query"
+)]
+fn collect_gpu_nucleation_giant_hosts(
+    existing_bodies: &Query<
+        (
+            Entity,
+            &SimPosition,
+            Option<&SimVelocity>,
+            &Mass,
+            &Radius,
+            &CelestialBody,
+            Option<&SatelliteOf>,
+        ),
+        (With<CelestialBody>, Without<CentralStar>),
+    >,
+    star_mass_solar: f64,
+) -> Vec<crate::simulation::accretion::GiantHostInfo> {
+    let mut hosts = Vec::new();
+    for (ent, pos, vel_opt, mass, rad, body, _) in existing_bodies.iter() {
+        if crate::simulation::accretion::is_giant_cpd_host(mass.0, body.body_type) {
+            let hill_r = crate::simulation::accretion::compute_hill_radius_au(
+                pos.0.length(),
+                mass.0,
+                star_mass_solar,
+            );
+            hosts.push(crate::simulation::accretion::GiantHostInfo {
+                entity: ent,
+                name: body.name.clone(),
+                pos: pos.0,
+                vel: vel_opt.map_or(DVec3::ZERO, |v| v.0),
+                mass: mass.0,
+                radius: rad.0,
+                hill_radius_au: hill_r,
+                existing_moons: 0,
+                existing_moon_radii: Vec::new(),
+            });
+        }
+    }
+    for (_, _, _, _, _, _, opt_sat) in existing_bodies.iter() {
+        if let Some(sat) = opt_sat
+            && let Some(host) = hosts.iter_mut().find(|h| h.entity == sat.parent)
+        {
+            host.existing_moons += 1;
+            host.existing_moon_radii.push(sat.semi_major_axis_au);
+        }
+    }
+    hosts
 }

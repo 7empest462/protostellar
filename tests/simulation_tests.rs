@@ -22,6 +22,8 @@ mod camera;
 mod camera_monotonicity;
 #[path = "simulation_tests/campaign_tests.rs"]
 mod campaign_tests;
+#[path = "simulation_tests/circumplanetary_moons.rs"]
+mod circumplanetary_moons;
 #[path = "simulation_tests/comets.rs"]
 mod comets;
 #[path = "simulation_tests/cosmic_hazards_tests.rs"]

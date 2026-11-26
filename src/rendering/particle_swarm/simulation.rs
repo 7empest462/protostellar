@@ -69,11 +69,23 @@ pub(crate) fn compute_body_accretion_radius(
     let effective_grav_r = hill_r.max(bondi_r);
     let physical_r = if safe_p_m >= 0.08 {
         (0.00465 * (safe_p_m / 1.0).powf(0.8) as f32).clamp(0.004, 0.20)
+    } else if safe_p_m >= 0.05 * JUPITER_MASS_SOLAR {
+        (0.000_042_6 * (safe_p_m / EARTH_MASS_SOLAR).cbrt() as f32).clamp(0.00018, 0.0012)
     } else {
         (0.005 * (safe_p_m / EARTH_MASS_SOLAR).cbrt() as f32).clamp(0.003, 0.040)
     };
 
     if is_major_body {
+        // Giant planets (`0.05 M_Jup .. 0.08 M_sun`) in normal stellar disks preserve their
+        // `2.6 R_planet .. 0.45 R_Hill` circumplanetary moon-forming annulus instead of swallowing
+        // the entire Hill sphere immediately.
+        if !is_massive_disk
+            && (0.05 * JUPITER_MASS_SOLAR..0.08).contains(&safe_p_m)
+            && hill_r * 0.45 > physical_r * 3.0
+        {
+            let roche_sink = (physical_r * 2.4).min(hill_r * 0.14);
+            return roche_sink.max(physical_r);
+        }
         let (factor, base_cap) = if is_inner_terrestrial && !is_massive_disk {
             (0.50 * hill_r, 0.150)
         } else if is_massive_disk {
@@ -242,6 +254,9 @@ struct CompanionDynamics {
     is_dominated: bool,
     dom_mass: f32,
     dom_d: f32,
+    /// Active circumplanetary sub-disk host `(pos, mass, roche_r, outer_cpd_r)` when inside
+    /// `2.6 R_planet < d < 0.45 R_Hill` of a giant planet (`0.05 M_Jup .. 0.08 M_sun`).
+    cpd_host: Option<(Vec3, f32, f32, f32)>,
 }
 
 fn analyze_companion_dynamics(
@@ -256,10 +271,12 @@ fn analyze_companion_dynamics(
         is_dominated: false,
         dom_mass: 0.0,
         dom_d: 1.0,
+        cpd_host: None,
     };
     let mut best_comp_score = 0.0;
+    let min_cpd_mass = (0.05 * JUPITER_MASS_SOLAR) as f32;
 
-    for &(_ent, mb_pos, mb_mass_f64, _btype) in params.massive_bodies {
+    for &(_ent, mb_pos, mb_mass_f64, btype) in params.massive_bodies {
         let m_body = mb_mass_f64 as f32;
         if !m_body.is_finite() || m_body <= 0.0 {
             continue;
@@ -279,9 +296,72 @@ fn analyze_companion_dynamics(
                 dynamics.dom_mass = m_body;
                 dynamics.dom_d = d_comp;
             }
+        } else if m_body >= min_cpd_mass && matches!(btype, BodyType::GasGiant | BodyType::IceGiant)
+        {
+            let mb_v = mb_pos.as_vec3();
+            let d_p = (mb_v - pos_v).length().max(1e-5);
+            let p_r_star = (mb_v - star_v).length().max(0.01);
+            let hill_r = p_r_star * (m_body / (3.0 * safe_star_m)).cbrt();
+            let phys_r = (0.000_042_6 * (mb_mass_f64 / EARTH_MASS_SOLAR).cbrt() as f32)
+                .clamp(0.00018, 0.0012);
+            let roche_r = phys_r * 2.6;
+            let cpd_outer = hill_r * 0.45;
+            if cpd_outer > roche_r * 1.2 && d_p > roche_r && d_p < cpd_outer {
+                dynamics.is_dominated = true;
+                let score = m_body / (d_p * d_p);
+                if score > best_comp_score {
+                    best_comp_score = score;
+                    dynamics.dom_mass = m_body;
+                    dynamics.dom_d = d_p;
+                    dynamics.cpd_host = Some((mb_v, m_body, roche_r, cpd_outer));
+                }
+            }
         }
     }
     dynamics
+}
+
+/// Applies gentle prograde circumplanetary viscous circularization in the giant planet's
+/// co-moving velocity frame so captured Hill-sphere dust settles into a rotating exomoon sub-disk.
+#[inline]
+fn apply_circumplanetary_circularization(
+    pos_v: &mut Vec3,
+    vel_v: &mut Vec3,
+    star_v: Vec3,
+    safe_star_m: f32,
+    g_const: f32,
+    dt: f32,
+    cpd_host: (Vec3, f32, f32, f32),
+) {
+    let (p_pos, p_mass, roche_r, cpd_outer) = cpd_host;
+    let rel_p = *pos_v - p_pos;
+    let d_xz = (rel_p.x * rel_p.x + rel_p.z * rel_p.z).sqrt();
+    let d_3d = rel_p.length();
+    if d_xz < 1e-5 || d_3d <= roche_r || d_3d >= cpd_outer {
+        return;
+    }
+    // Co-moving Keplerian velocity of the host planet around the central star
+    let star_rel = p_pos - star_v;
+    let r_p = (star_rel.x * star_rel.x + star_rel.z * star_rel.z)
+        .sqrt()
+        .max(0.01);
+    let v_p_mag = (g_const * safe_star_m / r_p).sqrt();
+    let p_vel = Vec3::new(
+        -v_p_mag * (star_rel.z / r_p),
+        0.0,
+        v_p_mag * (star_rel.x / r_p),
+    );
+
+    // Prograde circular velocity around the giant planet
+    let v_cpd = (g_const * p_mass / d_xz).sqrt();
+    let tangent = Vec3::new(-rel_p.z / d_xz, 0.0, rel_p.x / d_xz);
+    let target_vel = p_vel + tangent * v_cpd;
+
+    let relax = (1.0 - (-1.4 * dt).exp()).clamp(0.0, 0.45);
+    *vel_v = vel_v.lerp(target_vel, relax);
+    // Gentle vertical settling toward the planet's equatorial plane
+    let y_damp = (-1.2 * dt).exp();
+    pos_v.y = p_pos.y + (pos_v.y - p_pos.y) * y_damp;
 }
 
 fn step_particle_cpu_newtonian(
@@ -298,6 +378,7 @@ fn step_particle_cpu_newtonian(
     max_speed: f32,
     dom_mass: f32,
     dom_d: f32,
+    cpd_host: Option<(Vec3, f32, f32, f32)>,
     temp_slot: &mut f32,
     col_slot: &mut [f32; 4],
     mass_slot: &mut f32,
@@ -362,6 +443,18 @@ fn step_particle_cpu_newtonian(
                 return;
             }
         }
+    }
+
+    if let Some(cpd) = cpd_host {
+        apply_circumplanetary_circularization(
+            &mut pos_v,
+            &mut vel_v_cur,
+            star_v,
+            params.star_m.max(1.0e-9),
+            params.g_const,
+            dt,
+            cpd,
+        );
     }
 
     let rel_after = pos_v - star_v;
@@ -474,6 +567,7 @@ fn step_particle_cpu_mode(
             max_speed,
             companions.dom_mass,
             companions.dom_d,
+            companions.cpd_host,
             temp_slot,
             col_slot,
             mass_slot,

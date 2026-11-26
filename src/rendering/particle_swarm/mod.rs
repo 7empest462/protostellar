@@ -189,6 +189,7 @@ type SwarmMassiveBodiesQuery<'w, 's> = Query<
         Option<&'static mut Composition>,
         &'static mut CelestialBody,
         Option<&'static mut VolatileInventory>,
+        Option<&'static SatelliteOf>,
     ),
     Without<CentralStar>,
 >;
@@ -322,14 +323,74 @@ fn step_protoplanetary_disk_mechanics(
         return had_accretions;
     }
 
+    let prev_active = config.active_particles;
+    let had_promotions = step_cpu_disk_promotions_and_replenish(
+        commands,
+        data,
+        params,
+        massive_query,
+        massive_bodies.len(),
+        disk_params,
+        config,
+        speed_mult,
+        elapsed_years,
+    );
+
+    if had_accretions || had_promotions {
+        data.is_dirty = true;
+    }
+
+    had_accretions || had_promotions || config.active_particles != prev_active
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Coordinates CPU spatial coagulation, circumplanetary exomoon nucleation, and particle replenishment"
+)]
+fn step_cpu_disk_promotions_and_replenish(
+    commands: &mut Commands,
+    data: &mut ParticleSwarmData,
+    params: &ParticleIntegrationParams,
+    massive_query: &SwarmMassiveBodiesQuery<'_, '_>,
+    current_ecs_count: usize,
+    disk_params: &DiskParameters,
+    config: &mut SimulationConfig,
+    speed_mult: f32,
+    elapsed_years: f64,
+) -> bool {
     if elapsed_years >= 15.0 {
         build_spatial_hash_bins(data, disk_params);
         process_particle_collisions_and_sticking(data, disk_params, speed_mult);
     }
 
-    let prev_active = config.active_particles;
-    let current_ecs_count = massive_bodies.len();
     let is_massive_disk = params.star_m > 10.0;
+    let had_cpd_moons = if !is_massive_disk && elapsed_years >= 15.0 {
+        let mut hosts = promotions::collect_giant_hosts_from_iter(
+            massive_query.iter().map(|(e, p, v, m, r, _, b, _, s)| {
+                (
+                    e,
+                    p.0,
+                    v.map_or(DVec3::ZERO, |vv| vv.0),
+                    m.0,
+                    r.0,
+                    b.body_type,
+                    b.name.as_str(),
+                    s,
+                )
+            }),
+            f64::from(params.star_m),
+        );
+        !crate::simulation::accretion::nucleate_circumplanetary_moons_from_swarm(
+            commands,
+            data,
+            &mut hosts,
+            disk_params,
+            elapsed_years,
+        )
+        .is_empty()
+    } else {
+        false
+    };
     let (promotions, active_count) = check_clump_promotions(
         data,
         disk_params,
@@ -337,12 +398,8 @@ fn step_protoplanetary_disk_mechanics(
         is_massive_disk,
         elapsed_years,
     );
-    let had_promotions = !promotions.is_empty();
+    let had_promotions = !promotions.is_empty() || had_cpd_moons;
     spawn_promoted_bodies(commands, promotions, disk_params, is_massive_disk);
-
-    if had_accretions || had_promotions {
-        data.is_dirty = true;
-    }
 
     replenish_cleared_particles(
         data,
@@ -352,8 +409,7 @@ fn step_protoplanetary_disk_mechanics(
         speed_mult,
         active_count,
     );
-
-    had_accretions || had_promotions || config.active_particles != prev_active
+    had_promotions
 }
 
 fn apply_particle_accretion_to_bodies_with_vel(
@@ -378,7 +434,7 @@ fn apply_particle_accretion_to_bodies_with_vel(
         }
     }
 
-    for (ent, pos, _vel_opt, mut mass, mut radius, opt_comp, mut body, mut opt_vol) in
+    for (ent, pos, _vel_opt, mut mass, mut radius, opt_comp, mut body, mut opt_vol, _) in
         massive_query.iter_mut()
     {
         if let Some(&gain) = mass_gains.get(&ent)
@@ -410,7 +466,7 @@ fn collect_sorted_massive_bodies(
     prev_state.next_positions.clear();
     let mut entries: Vec<(Entity, DVec3, DVec3, f64, BodyType)> = massive_query
         .iter()
-        .map(|(e, p, vel_opt, m, _, _, body, _)| {
+        .map(|(e, p, vel_opt, m, _, _, body, _, _)| {
             let curr_pos = p.0;
             let prev_pos = prev_state
                 .prev_positions

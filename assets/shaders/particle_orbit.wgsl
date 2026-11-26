@@ -131,13 +131,18 @@ fn main(
                 let has_prev_vel = dot(p.vel_temp.xyz, p.vel_temp.xyz) > 1.0e-10;
                 let cur_vel = select(v_circ_prev, p.vel_temp.xyz, has_prev_vel);
 
-                // Scan massive bodies for companion dominance and max system mass
+                // Scan massive bodies for companion dominance, circumplanetary sub-disks, and max system mass
                 let n_bodies = min(uniforms.num_massive_bodies, 32u);
                 var max_mb_mass: f32 = 0.0;
                 var is_companion_dominated = false;
                 var best_comp_score: f32 = 0.0;
                 var dom_mass: f32 = 0.0;
                 var dom_d: f32 = 1.0;
+                var in_cpd = false;
+                var cpd_pos = vec3<f32>(0.0, 0.0, 0.0);
+                var cpd_mass: f32 = 0.0;
+                var cpd_roche: f32 = 0.0;
+                var cpd_outer: f32 = 0.0;
 
                 for (var j: u32 = 0u; j < n_bodies; j = j + 1u) {
                     let mb = shared_massive_bodies[j];
@@ -160,6 +165,27 @@ fn main(
                             best_comp_score = score;
                             dom_mass = m_body;
                             dom_d = d_comp;
+                        }
+                    } else if (m_body >= 0.0000477 && !is_massive_central) {
+                        let d_p = max(length(mb.xyz - pos), 0.00001);
+                        let p_r_star = max(length(mb.xyz - star), 0.01);
+                        let hill_r = p_r_star * pow(m_body / (3.0 * safe_star_mass), 0.3333333);
+                        let phys_r = clamp(0.0000426 * pow(m_body / 0.000003003, 0.3333333), 0.00018, 0.0012);
+                        let roche_r = phys_r * 2.6;
+                        let outer_r = hill_r * 0.45;
+                        if (outer_r > roche_r * 1.2 && d_p > roche_r && d_p < outer_r) {
+                            is_companion_dominated = true;
+                            let score = m_body / (d_p * d_p);
+                            if (score > best_comp_score) {
+                                best_comp_score = score;
+                                dom_mass = m_body;
+                                dom_d = d_p;
+                                in_cpd = true;
+                                cpd_pos = mb.xyz;
+                                cpd_mass = m_body;
+                                cpd_roche = roche_r;
+                                cpd_outer = outer_r;
+                            }
                         }
                     }
                 }
@@ -221,7 +247,9 @@ fn main(
                             let hill_r = p_dist_au * pow(m_body_mass / (3.0 * safe_star_mass), 0.3333333);
                             let physical_r = clamp(0.0000426 * pow(m_body_mass / 0.000003003, 0.3333333), 0.00001, 0.010);
                             let max_acc = select(0.005, 0.85, is_massive_system);
-                            let acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max(physical_r, max_acc));
+                            let is_cpd_giant = !is_massive_central && m_body_mass >= 0.0000477 && m_body_mass < 0.08 && (hill_r * 0.45 > physical_r * 3.0);
+                            let default_acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max(physical_r, max_acc));
+                            let acc_r = select(default_acc_r, max(physical_r, min(physical_r * 2.4, hill_r * 0.14)), is_cpd_giant);
 
                             if (dist < acc_r) {
                                 atomicAdd(&accretion_summary[j], 1u);
@@ -234,6 +262,25 @@ fn main(
                         }
                         if (killed) {
                             break;
+                        }
+                    }
+
+                    // Gentle prograde circumplanetary viscous circularization inside 2.6 R_p .. 0.45 R_Hill
+                    if (!killed && in_cpd) {
+                        let rel_p = pos - cpd_pos;
+                        let d_xz = length(rel_p.xz);
+                        let d_3d = length(rel_p);
+                        if (d_xz > 0.00001 && d_3d > cpd_roche && d_3d < cpd_outer) {
+                            let star_rel = cpd_pos - star;
+                            let r_p = max(length(star_rel.xz), 0.01);
+                            let v_p_mag = sqrt(uniforms.g_const * safe_star_mass / r_p);
+                            let p_vel = vec3<f32>(-v_p_mag * (star_rel.z / r_p), 0.0, v_p_mag * (star_rel.x / r_p));
+                            let v_cpd = sqrt(uniforms.g_const * cpd_mass / d_xz);
+                            let tangent = vec3<f32>(-rel_p.z / d_xz, 0.0, rel_p.x / d_xz);
+                            let target_vel = p_vel + tangent * v_cpd;
+                            let relax = clamp(1.0 - exp(-1.4 * dt), 0.0, 0.45);
+                            vel = mix(vel, target_vel, relax);
+                            pos.y = cpd_pos.y + (pos.y - cpd_pos.y) * exp(-1.2 * dt);
                         }
                     }
                 } else {
@@ -329,7 +376,9 @@ fn main(
                             let hill_r = p_dist_au * pow(m_body_mass / (3.0 * safe_star_mass), 0.3333333);
                             let physical_r = clamp(0.0000426 * pow(m_body_mass / 0.000003003, 0.3333333), 0.00001, 0.010);
                             let max_acc = select(0.005, 0.85, is_massive_system);
-                            let acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max(physical_r, max_acc));
+                            let is_cpd_giant = !is_massive_central && m_body_mass >= 0.0000477 && m_body_mass < 0.08 && (hill_r * 0.45 > physical_r * 3.0);
+                            let default_acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max(physical_r, max_acc));
+                            let acc_r = select(default_acc_r, max(physical_r, min(physical_r * 2.4, hill_r * 0.14)), is_cpd_giant);
 
                             if (dist < acc_r) {
                                 // Accreted! Record into compact atomic summary and mark particle slot dead
