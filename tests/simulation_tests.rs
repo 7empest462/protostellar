@@ -32,6 +32,8 @@ mod cosmic_hazards_tests;
 mod cross_scenario_smoke;
 #[path = "simulation_tests/economy_tests.rs"]
 mod economy_tests;
+#[path = "simulation_tests/elemental_chemistry.rs"]
+mod elemental_chemistry;
 #[path = "simulation_tests/engulfment.rs"]
 mod engulfment;
 #[path = "simulation_tests/flyby_disk_theft.rs"]

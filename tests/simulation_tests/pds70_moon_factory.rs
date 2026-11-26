@@ -188,7 +188,7 @@ fn test_pds70_multi_century_resonant_stability_and_organic_exomoon_nucleation() 
         app.update();
     }
 
-    let (star_pos, star_vel, pds70b_e, pds70c_info, moon_exists) = {
+    let (star_pos, star_vel, pds70b_info, pds70c_info, moon_exists) = {
         let mut q = app.world_mut().query::<(
             Entity,
             &CelestialBody,
@@ -201,7 +201,7 @@ fn test_pds70_multi_century_resonant_stability_and_organic_exomoon_nucleation() 
         )>();
         let mut sp = DVec3::ZERO;
         let mut sv = DVec3::ZERO;
-        let mut b_e = 1.0;
+        let mut b_info = None;
         let mut c_info = None;
         let mut has_moon = false;
         for (ent, body, pos, vel, mass, rad, opt_star, opt_sat) in q.iter(app.world()) {
@@ -209,22 +209,24 @@ fn test_pds70_multi_century_resonant_stability_and_organic_exomoon_nucleation() 
                 sp = pos.0;
                 sv = vel.0;
             } else if body.name.contains("PDS 70b") {
-                if let Some(els) = state_vectors_to_orbital_elements(
-                    pos.0 - sp,
-                    vel.0 - sv,
-                    PDS70_STAR_MASS,
-                    mass.0,
-                ) {
-                    b_e = els.eccentricity;
-                }
+                b_info = Some((pos.0, vel.0, mass.0));
             } else if body.name.contains("PDS 70c (Moon-Forming") {
                 c_info = Some((ent, body.name.clone(), pos.0, vel.0, mass.0, rad.0));
             } else if body.name.contains("PDS 70c I") && opt_sat.is_some() {
                 has_moon = true;
             }
         }
-        (sp, sv, b_e, c_info, has_moon)
+        (sp, sv, b_info, c_info, has_moon)
     };
+    let (b_pos, b_vel, b_mass) = pds70b_info.expect("PDS 70b must survive");
+    let b_els = state_vectors_to_orbital_elements(
+        b_pos - star_pos,
+        b_vel - star_vel,
+        PDS70_STAR_MASS,
+        b_mass,
+    )
+    .expect("PDS 70b orbital elements must be valid");
+    let pds70b_e = b_els.eccentricity;
     let (c_ent, c_name, c_pos, c_vel, c_mass, c_rad) = pds70c_info.expect("PDS 70c must survive");
     let c_els = state_vectors_to_orbital_elements(
         c_pos - star_pos,

@@ -56,6 +56,7 @@ pub type HudBodiesQuery<'w, 's> = Query<
             &'static Temperature,
             &'static Composition,
             &'static CelestialBody,
+            Option<&'static ElementalComposition>,
         ),
         (
             Option<&'static InternalDifferentiation>,

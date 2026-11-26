@@ -21,7 +21,7 @@ use super::giant_impact::{count_parent_satellites, strip_tenuous_moon_gas};
 
 fn detach_orphaned_satellites(ctx: &mut CollisionContext, lost_parent: Entity) {
     let mut orphaned: smallvec::SmallVec<[Entity; 4]> = smallvec::SmallVec::new();
-    for (ent, .., opt_sat, _) in ctx.bodies_query.iter() {
+    for (ent, .., opt_sat, _, _) in ctx.bodies_query.iter() {
         if ent != lost_parent
             && opt_sat
                 .as_ref()
@@ -527,6 +527,34 @@ fn compute_inelastic_merger_physics(
     }
 }
 
+fn blend_merged_elemental_composition(
+    elem: &mut ElementalComposition,
+    pair: &SortedPair,
+    final_temp: f64,
+) {
+    let p_e = pair.p_elem.unwrap_or_else(|| {
+        ElementalComposition::from_bulk_and_zone(
+            &pair.p_comp,
+            final_temp,
+            pair.p_pos.length().max(0.01),
+            2.7,
+            pair.p_type,
+            &pair.p_name,
+        )
+    });
+    let s_e = pair.s_elem.unwrap_or_else(|| {
+        ElementalComposition::from_bulk_and_zone(
+            &pair.s_comp,
+            final_temp,
+            pair.s_pos.length().max(0.01),
+            2.7,
+            pair.s_type,
+            &pair.s_name,
+        )
+    });
+    *elem = ElementalComposition::blend(&p_e, pair.p_m, &s_e, pair.s_m);
+}
+
 pub fn handle_inelastic_merger(
     ctx: &mut CollisionContext,
     pair: &SortedPair,
@@ -565,6 +593,7 @@ pub fn handle_inelastic_merger(
         opt_spin_mut,
         _,
         _,
+        opt_elem_mut,
     )) = ctx.bodies_query.get_mut(pair.primary_entity)
     {
         m.0 = physics.total_mass;
@@ -591,6 +620,9 @@ pub fn handle_inelastic_merger(
         final_temp = t.0;
         *comp = physics.merged_comp;
         body.body_type = physics.updated_type;
+        if let Some(mut elem) = opt_elem_mut {
+            blend_merged_elemental_composition(&mut elem, pair, final_temp);
+        }
 
         update_merged_body_name(
             &mut body.name,
@@ -741,6 +773,7 @@ pub fn handle_aerocapture(
                     opt_diff,
                     _,
                     opt_sat_mut,
+                    _,
                     _,
                 )) = ctx.bodies_query.get_mut(secondary_entity)
                 {

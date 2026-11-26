@@ -727,7 +727,7 @@ fn gpu_substep_count(params: &GpuSimExtractedParams) -> u32 {
             let disp = p1.distance(p0);
             if m_body >= 0.08 {
                 max_companion_disp = max_companion_disp.max(disp);
-            } else if m_body >= 0.000_047_7 {
+            } else if m_body >= 0.000_014_0 {
                 let p_r = (p1 - curr_star).length().max(0.1);
                 let hill_r = p_r * (m_body / (3.0 * safe_star_mass)).cbrt();
                 let target_step = (hill_r * 0.45).max(0.15);

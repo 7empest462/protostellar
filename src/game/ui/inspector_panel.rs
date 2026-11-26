@@ -886,5 +886,6 @@ fn spawn_exotic_experiments_row(actions: &mut ChildSpawnerCommands) {
 
 pub use super::inspector_telemetry::{
     append_circumstellar_disk_telemetry, append_relativistic_jet_telemetry,
-    append_space_weather_telemetry, format_composition_water_ice, format_kozai_lidov_telemetry,
+    append_space_weather_telemetry, format_composition_water_ice,
+    format_elemental_inventory_telemetry, format_kozai_lidov_telemetry,
 };

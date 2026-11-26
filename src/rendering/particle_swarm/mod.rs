@@ -881,12 +881,13 @@ pub(crate) fn step_particle_cpu_keplerian(
         }
         return;
     } else if params.shockwave_r > 0.0 && !in_giant_wind_shadow {
-        if r < params.shockwave_r {
-            let push_rate = 1.80 * dt;
+        let inner_clear_r = params.shockwave_r.min(2.2);
+        if r < inner_clear_r {
+            let push_rate = 1.20 * dt;
             r = (r + push_rate).min(outer_radius);
-        } else if (r - params.shockwave_r).abs() < 3.0 {
-            let shock_boost = (3.0 - (r - params.shockwave_r).abs()) / 3.0;
-            r += shock_boost * 2.2 * dt;
+        } else if (r - params.shockwave_r).abs() < 1.5 {
+            let shock_boost = (1.5 - (r - params.shockwave_r).abs()) / 1.5;
+            r += shock_boost * 0.25 * dt;
         }
     }
 

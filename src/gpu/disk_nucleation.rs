@@ -369,14 +369,18 @@ pub fn build_nucleation_uniforms(
 ) -> GpuDiskNucleationUniforms {
     let is_massive = params.star_mass > 10.0;
     let max_ecs = if is_massive { 32u32 } else { 1024u32 };
-    let interval_yr = if params.total_ecs_bodies < 8 {
+    let has_existing_planets = params.total_ecs_bodies > 0;
+    let warmup_yr = if has_existing_planets { 2.5 } else { 15.0 };
+    let interval_yr = if !has_existing_planets {
         15.0
     } else if params.total_ecs_bodies < 32 {
-        30.0
-    } else if params.total_ecs_bodies < 128 {
-        55.0
+        3.0
+    } else if params.total_ecs_bodies < 80 {
+        6.0
+    } else if params.total_ecs_bodies < 180 {
+        14.0
     } else {
-        90.0
+        30.0
     };
 
     let can_run = !params.quasar_blown_out
@@ -384,13 +388,16 @@ pub fn build_nucleation_uniforms(
         && params.gas_scale > 0.01
         && num_particles > 0
         && base_mass > 0.0;
-    let cooldown_ready = params.elapsed_years >= 15.0
+    let cooldown_ready = params.elapsed_years >= warmup_yr
         && (params.elapsed_years - *last_promotion_sim_yr) >= interval_yr
         && params.total_ecs_bodies < max_ecs;
 
+    let burst_cap = if has_existing_planets { 6 } else { 3 };
     let max_promotions = if can_run && cooldown_ready {
         *last_promotion_sim_yr = params.elapsed_years;
-        max_ecs.saturating_sub(params.total_ecs_bodies).min(3)
+        max_ecs
+            .saturating_sub(params.total_ecs_bodies)
+            .min(burst_cap)
     } else {
         0
     };
@@ -398,9 +405,9 @@ pub fn build_nucleation_uniforms(
     let min_clump_mass_solar = if is_massive {
         (0.25 * JUPITER_MASS_SOLAR) as f32
     } else {
-        (0.0018 * EARTH_MASS_SOLAR) as f32
+        (0.00015 * EARTH_MASS_SOLAR) as f32
     };
-    let min_peak_particles = (num_particles / 8192).max(4);
+    let min_peak_particles = (num_particles / 16384).max(3);
     let v_ref_scale = ((G_ASTRO * f64::from(params.star_mass).max(0.01)
         / f64::from(params.inner_radius).max(0.06))
     .sqrt() as f32)
@@ -898,11 +905,19 @@ fn try_promote_gpu_circumplanetary_moon(
     let Some(host) = giant_hosts.get_mut(host_idx) else {
         return false;
     };
+    let rel_dir = DVec3::new(pos.x - host.pos.x, 0.0, pos.z - host.pos.z);
+    let unit_dir = if rel_dir.length_squared() > 1e-12 {
+        rel_dir.normalize()
+    } else {
+        let angle = (host.existing_moons as f64) * 2.399_963_229_728_653;
+        DVec3::new(angle.cos(), 0.0, angle.sin())
+    };
+    let slotted_pos = host.pos + unit_dir * dist_au;
     let ordinal = host.existing_moons + 1;
     let (moon_ent, moon_name) = crate::simulation::accretion::spawn_organic_exomoon(
         commands,
         host,
-        pos,
+        slotted_pos,
         mass,
         comp,
         disk_params,

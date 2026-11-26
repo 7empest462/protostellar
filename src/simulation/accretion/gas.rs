@@ -194,6 +194,7 @@ fn apply_gas_accretion_to_body(
     opt_vol: Option<&mut VolatileInventory>,
     opt_temp: Option<&mut Temperature>,
     opt_rings: Option<&mut PlanetaryRingSystem>,
+    opt_elem: Option<&mut ElementalComposition>,
 ) {
     let old_mass = mass.0;
     let old_radius = rad.0;
@@ -204,6 +205,14 @@ fn apply_gas_accretion_to_body(
     *comp = comp
         .mass_weighted_merge(old_mass, &Composition::solar_gas(), d_mass_gas)
         .normalized();
+    if let Some(elem) = opt_elem {
+        *elem = ElementalComposition::blend(
+            elem,
+            old_mass,
+            &ElementalComposition::solar_nebula(),
+            d_mass_gas,
+        );
+    }
 
     let updated_type = if body.body_type == BodyType::BlackHole {
         BodyType::BlackHole
@@ -386,6 +395,7 @@ type NebularGasBodyItem<'a> = (
     Option<&'a mut Temperature>,
     Option<&'a IgnitionState>,
     Option<&'a mut PlanetaryRingSystem>,
+    Option<&'a mut ElementalComposition>,
 );
 
 fn maybe_ignite_gas_accreted_star(
@@ -490,6 +500,7 @@ pub fn direct_nebular_gas_accretion(
         mut opt_temp,
         opt_ign,
         mut opt_rings,
+        mut opt_elem,
     ) in bodies_query.iter_mut()
     {
         if body.body_type == BodyType::Moon {
@@ -540,6 +551,7 @@ pub fn direct_nebular_gas_accretion(
                 opt_vol.as_deref_mut(),
                 opt_temp.as_deref_mut(),
                 opt_rings.as_deref_mut(),
+                opt_elem.as_deref_mut(),
             );
             maybe_ignite_gas_accreted_star(&mut commands, entity, mass.0, &body, opt_ign);
         }

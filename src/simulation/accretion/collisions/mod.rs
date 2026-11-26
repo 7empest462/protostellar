@@ -31,7 +31,9 @@ fn collect_collision_snapshots(
     let mut star_mass = 1.0;
     let mut max_nonstar_speed = 0.0_f64;
     snapshots.clear();
-    for (e, m, pos, vel, _, rad, temp, comp, body, _, spin, sat, star) in bodies_query.iter() {
+    for (e, m, pos, vel, _, rad, temp, comp, body, _, spin, sat, star, opt_elem) in
+        bodies_query.iter()
+    {
         if star.is_some() {
             star_mass = m.0;
         } else if body.body_type != BodyType::BlackHole {
@@ -45,6 +47,7 @@ fn collect_collision_snapshots(
             radius: rad.0,
             temp: temp.0,
             comp: *comp,
+            elem: opt_elem.copied(),
             body_type: body.body_type,
             spin: spin.map_or(DVec3::ZERO, |s| s.spin_vector),
             name: String::new(),

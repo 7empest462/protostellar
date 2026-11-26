@@ -169,6 +169,7 @@ impl Plugin for SimulationPlugin {
                     handle_clipboard_seed_export_events,
                     handle_clipboard_seed_import_events,
                     update_active_scenarios,
+                    sync_missing_elemental_compositions,
                 )
                     .chain(),
             )

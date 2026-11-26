@@ -79,6 +79,7 @@ type EscapeBodyQueryItem<'a> = (
     Option<&'a Temperature>,
     Option<&'a SatelliteOf>,
     Option<&'a mut AtmosphericEscapeState>,
+    Option<&'a mut ElementalComposition>,
 );
 
 type EscapeBodyFilter = (
@@ -151,6 +152,7 @@ pub fn update_atmospheric_escape_evolution(
         opt_temp,
         opt_sat,
         mut opt_escape_state,
+        mut opt_elem,
     ) in planets_query.iter_mut()
     {
         if b_body.body_type.is_star_or_remnant() {
@@ -196,6 +198,7 @@ pub fn update_atmospheric_escape_evolution(
             &mut p_rad,
             &mut p_mass,
             &mut comp,
+            &mut opt_elem,
             &mut opt_vol,
             &mut opt_terra,
             &mut opt_diff,
@@ -437,6 +440,7 @@ struct EscapeStepContext {
 fn subtract_volatile_component_mass(
     p_mass: &mut Mass,
     comp: &mut Composition,
+    opt_elem: Option<&mut ElementalComposition>,
     strip_ice: bool,
     delta_m_solar: f64,
     min_bound_ice: f64,
@@ -477,9 +481,66 @@ fn subtract_volatile_component_mass(
         comp.organics_frac = m_organics / new_total;
         comp.gas_frac = m_gas / new_total;
         *comp = comp.normalized();
+        if let Some(elem) = opt_elem {
+            if strip_ice {
+                let _ = elem.strip_water_sublimation(old_mass, lost_solar);
+            } else {
+                let _ = elem.strip_preferential_gas(old_mass, lost_solar);
+            }
+        }
     }
 
     lost_solar / EARTH_MASS_SOLAR
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Handles gas envelope stripping and icy body sublimation with core-reclassification event"
+)]
+fn strip_primary_volatile_envelope(
+    step: &EscapeStepContext,
+    body: &mut CelestialBody,
+    p_rad: &mut Radius,
+    p_mass: &mut Mass,
+    comp: &mut Composition,
+    opt_elem: Option<&mut ElementalComposition>,
+    delta_m_solar: f64,
+    stripped_events: &mut MessageWriter<AtmosphericStrippedEvent>,
+) -> f64 {
+    if comp.gas_frac > 0.0 {
+        let lost =
+            subtract_volatile_component_mass(p_mass, comp, opt_elem, false, delta_m_solar, 0.0);
+        if step.was_gas_rich && comp.gas_frac < 0.001 {
+            if body.body_type != BodyType::Moon {
+                body.body_type = crate::simulation::components::classify_body_by_mass_and_comp(
+                    p_mass.0, comp, false,
+                );
+            }
+            p_rad.0 = crate::simulation::accretion::impact_regimes::radius_from_mass_density(
+                p_mass.0,
+                comp.average_density(),
+            );
+            stripped_events.write(AtmosphericStrippedEvent {
+                planet: step.planet_ent,
+                name: body.name.clone(),
+                remaining_mass_earth: p_mass.0 / EARTH_MASS_SOLAR,
+                time_yr: step.sim_time_yr,
+            });
+        }
+        lost
+    } else if step.body_temp_k >= 175.0
+        && p_mass.0 < 0.05 * EARTH_MASS_SOLAR
+        && comp.ice_frac > 0.05
+    {
+        let min_bound_ice = if body.body_type == BodyType::Comet {
+            0.0
+        } else {
+            0.05
+        };
+        subtract_volatile_component_mass(p_mass, comp, opt_elem, true, delta_m_solar, min_bound_ice)
+    } else {
+        0.0
+    }
 }
 
 #[allow(
@@ -492,6 +553,7 @@ fn apply_escape_mass_loss(
     p_rad: &mut Radius,
     p_mass: &mut Mass,
     comp: &mut Composition,
+    opt_elem: &mut Option<Mut<'_, ElementalComposition>>,
     opt_vol: &mut Option<Mut<'_, VolatileInventory>>,
     opt_terra: &mut Option<Mut<'_, crate::simulation::terraforming::TerraformingAtmosphere>>,
     opt_diff: &mut Option<Mut<'_, InternalDifferentiation>>,
@@ -505,42 +567,16 @@ fn apply_escape_mass_loss(
     let delta_m_solar = delta_m_earth * EARTH_MASS_SOLAR;
     let prev_gas = comp.gas_frac;
     let prev_ice = comp.ice_frac;
-    let mut actual_lost_m_earth = 0.0f64;
-
-    if comp.gas_frac > 0.0 {
-        actual_lost_m_earth +=
-            subtract_volatile_component_mass(p_mass, comp, false, delta_m_solar, 0.0);
-
-        if step.was_gas_rich && comp.gas_frac < 0.001 {
-            if body.body_type != BodyType::Moon {
-                body.body_type = crate::simulation::components::classify_body_by_mass_and_comp(
-                    p_mass.0, comp, false,
-                );
-            }
-            let p_density = comp.average_density();
-            p_rad.0 = crate::simulation::accretion::impact_regimes::radius_from_mass_density(
-                p_mass.0, p_density,
-            );
-
-            stripped_events.write(AtmosphericStrippedEvent {
-                planet: step.planet_ent,
-                name: body.name.clone(),
-                remaining_mass_earth: p_mass.0 / EARTH_MASS_SOLAR,
-                time_yr: step.sim_time_yr,
-            });
-        }
-    } else if step.body_temp_k >= 175.0
-        && p_mass.0 < 0.05 * EARTH_MASS_SOLAR
-        && comp.ice_frac > 0.05
-    {
-        let min_bound_ice = if body.body_type == BodyType::Comet {
-            0.0
-        } else {
-            0.05
-        };
-        actual_lost_m_earth +=
-            subtract_volatile_component_mass(p_mass, comp, true, delta_m_solar, min_bound_ice);
-    }
+    let mut actual_lost_m_earth = strip_primary_volatile_envelope(
+        step,
+        body,
+        p_rad,
+        p_mass,
+        comp,
+        opt_elem.as_deref_mut(),
+        delta_m_solar,
+        stripped_events,
+    );
 
     let comp_shifted =
         (comp.gas_frac - prev_gas).abs() > 1e-5 || (comp.ice_frac - prev_ice).abs() > 1e-5;

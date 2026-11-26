@@ -205,6 +205,7 @@ type Phase5BodyComponentsQuery<'w, 's> = Query<
         (
             Option<&'static crate::simulation::biology::CivilizationState>,
             Option<&'static crate::simulation::events::CrisisImpactor>,
+            Option<&'static ElementalComposition>,
         ),
     ),
 >;
@@ -263,7 +264,9 @@ fn attach_phase5_body_components(
     };
     let (opt_gmc, opt_disk, opt_jet, opt_dyson, opt_roche, opt_lhb, opt_bomb) = group_a;
     let (opt_alfven, opt_tail, opt_hab, opt_aurora_exc, opt_clock, opt_rogue, opt_hazard) = group_b;
-    let (opt_civ, opt_impactor) = group_c;
+    let (opt_civ, opt_impactor, opt_elem) = group_c;
+
+    save.elemental_composition = opt_elem.copied();
 
     save.is_gmc_promoted_system = opt_gmc.is_some();
     save.circumstellar_disk = opt_disk.copied();

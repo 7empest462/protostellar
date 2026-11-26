@@ -89,6 +89,8 @@ pub struct SimulationTelemetryHistory {
     pub tracked_entity: Option<Entity>,
     /// Name of currently tracked world.
     pub tracked_name: String,
+    /// Latest granular 12-species elemental inventory of the tracked world (if available).
+    pub tracked_elemental: Option<ElementalComposition>,
     /// Last export status message for UI display.
     pub last_export_status: Option<String>,
 }
@@ -102,6 +104,7 @@ impl Default for SimulationTelemetryHistory {
             sample_interval_yr: 25.0,
             tracked_entity: None,
             tracked_name: "Proto-Earth".to_string(),
+            tracked_elemental: None,
             last_export_status: None,
         }
     }
@@ -222,8 +225,12 @@ impl SimulationTelemetryHistory {
 
     /// Serializes the entire time-series sample buffer into standard CSV text.
     pub fn serialize_to_csv(&self) -> String {
-        let mut csv = String::with_capacity(self.samples.len() * 128 + 256);
-        csv.push_str("Epoch_yr,BodyName,Mass_Mearth,Radius_km,SemiMajorAxis_AU,Eccentricity,SurfaceTemp_K,AtmPressure_bar,OceanCoverage_pct,Habitability_pct,Biomass_pct\n");
+        let mut csv = String::with_capacity(self.samples.len() * 192 + 320);
+        csv.push_str("Epoch_yr,BodyName,Mass_Mearth,Radius_km,SemiMajorAxis_AU,Eccentricity,SurfaceTemp_K,AtmPressure_bar,OceanCoverage_pct,Habitability_pct,Biomass_pct");
+        if self.tracked_elemental.is_some() {
+            csv.push_str(",H2_pct,He_pct,N2_pct,CH4_pct,NH3_pct,CO2_pct,H2O_pct,Organics_pct,Silicates_pct,Fe_pct,Ni_pct,OtherMetals_pct");
+        }
+        csv.push('\n');
 
         for s in &self.samples {
             let _ = write!(csv, "{:.2},", s.sim_time_yr);
@@ -243,7 +250,7 @@ impl SimulationTelemetryHistory {
             } else {
                 csv.push_str(&s.body_name);
             }
-            let _ = writeln!(
+            let _ = write!(
                 csv,
                 ",{:.6},{:.1},{:.4},{:.4},{:.2},{:.4},{:.2},{:.2},{:.2}",
                 s.mass_earth,
@@ -256,6 +263,26 @@ impl SimulationTelemetryHistory {
                 s.habitability_score * 100.0,
                 s.biomass_coverage_frac * 100.0
             );
+            if let Some(elem) = self.tracked_elemental {
+                let n = elem.normalized();
+                let _ = write!(
+                    csv,
+                    ",{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4}",
+                    n.hydrogen * 100.0,
+                    n.helium * 100.0,
+                    n.nitrogen * 100.0,
+                    n.methane * 100.0,
+                    n.ammonia * 100.0,
+                    n.carbon_dioxide * 100.0,
+                    n.water * 100.0,
+                    n.organics * 100.0,
+                    n.silicates * 100.0,
+                    n.iron * 100.0,
+                    n.nickel * 100.0,
+                    n.other_metals * 100.0
+                );
+            }
+            csv.push('\n');
         }
 
         csv
@@ -347,6 +374,7 @@ pub fn record_planetary_telemetry(
             Option<&Temperature>,
             Option<&VolatileInventory>,
             Option<&BiosphereState>,
+            Option<&ElementalComposition>,
         ),
         Without<crate::simulation::probes::SpaceProbe>,
     >,
@@ -362,48 +390,46 @@ pub fn record_planetary_telemetry(
     let target_entity = player_state
         .selected_entity
         .filter(|&ent| {
-            bodies_query
-                .get(ent)
-                .is_ok_and(|(_, b, _, _, _, _, _, _, _)| {
-                    !b.body_type.is_star_or_remnant() && b.body_type != BodyType::BlackHole
-                })
+            bodies_query.get(ent).is_ok_and(|(_, b, ..)| {
+                !b.body_type.is_star_or_remnant() && b.body_type != BodyType::BlackHole
+            })
         })
         .or_else(|| {
             telemetry.tracked_entity.filter(|&ent| {
-                bodies_query
-                    .get(ent)
-                    .is_ok_and(|(_, b, _, _, _, _, _, _, _)| {
-                        !b.body_type.is_star_or_remnant() && b.body_type != BodyType::BlackHole
-                    })
+                bodies_query.get(ent).is_ok_and(|(_, b, ..)| {
+                    !b.body_type.is_star_or_remnant() && b.body_type != BodyType::BlackHole
+                })
             })
         })
         .or_else(|| {
             bodies_query
                 .iter()
-                .find(|(_, b, _, _, _, _, _, _, _)| {
+                .find(|(_, b, ..)| {
                     b.body_type == BodyType::TerrestrialPlanet
                         || b.name == "Earth"
                         || b.name.contains("Earth")
                 })
-                .map(|(e, _, _, _, _, _, _, _, _)| e)
+                .map(|(e, ..)| e)
         })
         .or_else(|| {
             bodies_query
                 .iter()
-                .find(|(_, b, _, _, _, _, _, _, _)| {
+                .find(|(_, b, ..)| {
                     !b.body_type.is_star_or_remnant() && b.body_type != BodyType::BlackHole
                 })
-                .map(|(e, _, _, _, _, _, _, _, _)| e)
+                .map(|(e, ..)| e)
         });
 
     let Some(entity) = target_entity else {
         return;
     };
 
-    let Ok((_, body, mass, rad, pos, vel, opt_temp, opt_vol, opt_bio)) = bodies_query.get(entity)
+    let Ok((_, body, mass, rad, pos, vel, opt_temp, opt_vol, opt_bio, opt_elem)) =
+        bodies_query.get(entity)
     else {
         return;
     };
+    telemetry.tracked_elemental = opt_elem.copied();
 
     // If tracked entity changed, clear previous history and take an immediate baseline sample (even if paused)
     let is_target_changed = telemetry.tracked_entity != Some(entity);

@@ -271,7 +271,7 @@ fn update_toast_text(
     }
 
     if let Some(selected_entity) = player_state.selected_entity {
-        if let Ok(((pos, vel, mass, rad, temp, _comp, body), (.., opt_sat))) =
+        if let Ok(((pos, vel, mass, rad, temp, _comp, body, _elem), (.., opt_sat))) =
             bodies_query.get(selected_entity)
         {
             let type_name = format_body_inspector_type(body.body_type, mass.0);
@@ -594,7 +594,7 @@ fn update_inspector_body_telemetry(
     show_atmospheres: bool,
 ) {
     let Ok((
-        (pos, vel, mass, rad, temp, comp, body),
+        (pos, vel, mass, rad, temp, comp, body, opt_elem),
         (
             opt_diff,
             opt_spin,
@@ -664,6 +664,22 @@ fn update_inspector_body_telemetry(
         primary_mass,
         &env_str,
         &comp_str,
+    );
+    let resolved_elem = opt_elem.copied().unwrap_or_else(|| {
+        ElementalComposition::from_bulk_and_zone(
+            comp,
+            temp.0,
+            pos.0.length().max(0.01),
+            2.7,
+            body.body_type,
+            &body.name,
+        )
+    });
+    next_telemetry.push_str(
+        &crate::game::ui::inspector_panel::format_elemental_inventory_telemetry(
+            &resolved_elem,
+            mass.0,
+        ),
     );
     append_stripped_core_view_note(
         &mut next_telemetry,

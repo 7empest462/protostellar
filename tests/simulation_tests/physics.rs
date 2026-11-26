@@ -656,6 +656,12 @@ fn test_full_simulation_speed_7_stability() {
     // Initial update to run Startup systems
     app.update();
 
+    // Disable random rogue-interloper hazards so this test deterministically verifies
+    // 1,000,000x symplectic integrator stability rather than random cosmic flyby kicks.
+    app.world_mut()
+        .resource_mut::<protostellar::simulation::events::CosmicEventManager>()
+        .auto_hazards_enabled = false;
+
     // Set time warp to speed 7 (1,000,000x)
     app.world_mut().resource_mut::<TimeWarp>().multiplier = 1_000_000.0;
 
@@ -681,6 +687,15 @@ fn test_full_simulation_speed_7_stability() {
         "Planet Nine",
     ];
 
+    let (star_pos, star_vel, star_mass) = {
+        let mut sq = app
+            .world_mut()
+            .query_filtered::<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>();
+        sq.iter(app.world())
+            .next()
+            .map_or((DVec3::ZERO, DVec3::ZERO, 1.0), |(p, v, m)| (p.0, v.0, m.0))
+    };
+
     let mut found_names = Vec::new();
     let mut q = app.world_mut().query::<(
         Entity,
@@ -692,10 +707,10 @@ fn test_full_simulation_speed_7_stability() {
     for (b_ent, b, p, sat, star) in q.iter(app.world()) {
         if star.is_none() && sat.is_none() {
             total_bodies += 1;
-            let r = p.0.length();
+            let r = (p.0 - star_pos).length().max(1e-6);
             census.record(r);
-            let mu = 39.478_417_6;
-            let vel = app.world().get::<SimVelocity>(b_ent).unwrap().0;
+            let mu = 39.478_417_6 * star_mass.max(0.1);
+            let vel = app.world().get::<SimVelocity>(b_ent).unwrap().0 - star_vel;
             let specific_energy = 0.5 * vel.length_squared() - mu / r;
 
             let is_major = major_planet_names.iter().any(|name| b.name.contains(name));

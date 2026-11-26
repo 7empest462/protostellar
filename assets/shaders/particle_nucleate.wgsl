@@ -302,14 +302,14 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
     let max_promo_r = r_max * 0.98;
     let zone_min_particles = select(
         nu.min_peak_particles,
-        max(nu.min_peak_particles / 2u, 2u),
-        in_trap || r_cell >= 10.0,
+        max(nu.min_peak_particles / 3u, 3u),
+        in_trap || in_belt || r_cell >= 8.0,
     );
-    let req_contrast = select(select(1.22, 1.05, in_trap), 1.0, has_evolved_pebble);
+    let req_contrast = select(select(1.15, 1.04, in_trap || in_belt), 1.0, has_evolved_pebble);
 
     let cell_hash = pcg_hash(cell_idx ^ (nu.frame_seed * 747796405u));
 
-    // Check if this cell overlaps a giant planet's circumplanetary moon-forming annulus
+    // Check if this cell overlaps a giant/ice-giant planet's circumplanetary moon-forming annulus
     var in_cpd_zone = false;
     if (!is_massive) {
         let c_preview = cell_center_local_offset(cell_idx, r_min, r_max);
@@ -317,10 +317,10 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
         let n_b = min(nu.num_massive_bodies, 32u);
         for (var j: u32 = 0u; j < n_b; j = j + 1u) {
             let mb = nu.massive_bodies[j];
-            if (mb.w >= 0.0000477 && mb.w < 0.08) {
+            if (mb.w >= 0.0000140 && mb.w < 0.08) {
                 let mb_r = max(length(mb.xyz - nu.star_pos), 0.01);
                 let hill_r = mb_r * pow(mb.w / (3.0 * max(nu.star_mass, 0.01)), 0.3333333);
-                if (length(approx_pos - mb.xyz) < max(hill_r * 0.85, c_preview.w * 1.2)) {
+                if (length(approx_pos - mb.xyz) < max(hill_r * 1.05, c_preview.w * 1.35)) {
                     in_cpd_zone = true;
                     break;
                 }
@@ -329,20 +329,22 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     let eff_req_contrast = select(req_contrast, 1.0, in_cpd_zone);
-    let eff_min_particles = select(zone_min_particles, max(nu.min_peak_particles / 3u, 2u), in_cpd_zone);
+    let eff_min_particles = select(zone_min_particles, 2u, in_cpd_zone);
+    let eff_min_clump_mass = select(max(nu.min_clump_mass_solar, 2.0 * safe_base), 2.0 * safe_base, in_cpd_zone);
 
-    // Check promotion into full ECS planetesimal / protoplanet if budget & thresholds are satisfied
+    // Check promotion into full ECS planetesimal / asteroid / comet / moonlet if budget & thresholds are satisfied
     if (nu.enable_promotion != 0u
         && nu.max_promotions > 0u
-        && (is_strict_peak || in_cpd_zone)
+        && (is_strict_peak || in_cpd_zone || in_belt)
         && contrast >= eff_req_contrast
         && my_count >= eff_min_particles
-        && cell_mass_solar >= max(nu.min_clump_mass_solar, 2.0 * safe_base)
+        && cell_mass_solar >= eff_min_clump_mass
         && r_cell >= min_promo_r
         && r_cell <= max_promo_r)
     {
-        // Priority bias guarantees snow-line, 0.35 AU traps, and circumplanetary moon sub-disks compete fairly
-        let pass_thresh = select(select(28u, 260u, in_trap), 512u, in_cpd_zone);
+        // Priority bias: circumplanetary moon sub-disks > snow-line/traps/belts > general disk
+        let base_pass = select(select(120u, 240u, in_belt), 360u, in_trap);
+        let pass_thresh = select(base_pass, 960u, in_cpd_zone);
         if ((cell_hash & 1023u) < pass_thresh) {
             let w_sum = max(f32(atomicLoad(&cells[cell_idx].weight_sum)), 1.0);
             let inv_w = 1.0 / w_sum;
@@ -374,9 +376,9 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let mb_r = max(length(mb.xyz - nu.star_pos), 0.01);
                     let hill_r = mb_r * pow(mb.w / (3.0 * max(nu.star_mass, 0.01)), 0.3333333);
                     let is_companion_star = mb.w >= 0.08;
-                    let is_cpd_giant = !is_massive && mb.w >= 0.0000477 && mb.w < 0.08;
+                    let is_cpd_giant = !is_massive && mb.w >= 0.0000140 && mb.w < 0.08;
                     let d = length(ev_pos - mb.xyz);
-                    if (is_cpd_giant && d < hill_r * 0.55) {
+                    if (is_cpd_giant && d < hill_r * 0.65) {
                         let phys_r = clamp(0.0000426 * pow(mb.w / 0.000003003, 0.3333333), 0.00018, 0.0012);
                         let roche_r = phys_r * 2.8;
                         if (d <= roche_r) {

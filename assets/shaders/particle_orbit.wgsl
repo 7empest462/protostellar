@@ -167,15 +167,15 @@ fn main(
                             dom_d = d_comp;
                             in_cpd = false;
                         }
-                    } else if (m_body >= 0.0000477 && !is_massive_central) {
+                    } else if (m_body >= 0.0000030 && !is_massive_central) {
                         let d_p = max(length(mb.xyz - pos), 0.00001);
                         let p_r_star = max(length(mb.xyz - star), 0.01);
                         let hill_r = p_r_star * pow(m_body / (3.0 * safe_star_mass), 0.3333333);
-                        let phys_r = clamp(0.0000426 * pow(m_body / 0.000003003, 0.3333333), 0.00018, 0.0012);
+                        let phys_r = clamp(0.0000426 * pow(m_body / 0.000003003, 0.3333333), 0.00004, 0.0012);
                         let roche_r = phys_r * 2.6;
-                        // Shield captured Hill-sphere dust (up to 0.85 R_Hill) from stellar wind &
-                        // ignition shockwaves so gas giants retain material long enough to form moons.
-                        let outer_r = hill_r * 0.85;
+                        // Shield captured Hill-sphere dust (full 1.0 R_Hill) around all >= 1 M_earth
+                        // planets from stellar wind & ignition shockwaves so moons can coalesce.
+                        let outer_r = hill_r * 1.00;
                         if (outer_r > roche_r * 1.2 && d_p > roche_r && d_p < outer_r) {
                             is_companion_dominated = true;
                             let score = m_body / (d_p * d_p);
@@ -208,7 +208,7 @@ fn main(
                     // warp nor stellar ignition shockwaves can strip the moon-forming sub-disk.
                     let rel_p = pos - cpd_pos;
                     let r_cpd_raw = max(length(rel_p.xz), cpd_roche * 1.10);
-                    let r_cpd = clamp(r_cpd_raw * exp(-0.015 * dt), cpd_roche * 1.12, cpd_outer * 0.90);
+                    let r_cpd = clamp(r_cpd_raw * exp(-0.06 * dt), cpd_roche * 1.12, cpd_outer * 0.82);
                     let phi_cpd_0 = atan2(rel_p.z, rel_p.x);
                     let omega_cpd = sqrt(uniforms.g_const * cpd_mass / (r_cpd * r_cpd * r_cpd));
                     let v_cpd = omega_cpd * r_cpd;
@@ -278,7 +278,7 @@ fn main(
                             let hill_r = p_dist_au * pow(m_body_mass / (3.0 * safe_star_mass), 0.3333333);
                             let physical_r = clamp(0.0000426 * pow(m_body_mass / 0.000003003, 0.3333333), 0.00001, 0.010);
                             let max_acc = select(0.005, 0.85, is_massive_system);
-                            let is_cpd_giant = !is_massive_central && m_body_mass >= 0.0000477 && m_body_mass < 0.08 && (hill_r * 0.45 > physical_r * 3.0);
+                            let is_cpd_giant = !is_massive_central && m_body_mass >= 0.0000030 && m_body_mass < 0.08 && (hill_r * 0.45 > physical_r * 3.0);
                             let default_acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max(physical_r, max_acc));
                             let acc_r = select(default_acc_r, max(physical_r, min(physical_r * 2.4, hill_r * 0.14)), is_cpd_giant);
 
@@ -359,16 +359,16 @@ fn main(
                     }
 
                     // Stellar Blast Shockwave & Photo-evaporative Dust Clearing
-                    // Giant planets cast a gravitational wind shadow (1.35 R_Hill) so passing dust
-                    // can be captured into moon-forming circumplanetary sub-disks during ignition.
+                    // Planets >= 1 M_earth cast a gravitational wind shadow (1.65 R_Hill) so passing
+                    // dust is shielded and captured into moon-forming sub-disks during ignition.
                     var in_giant_wind_shadow = false;
                     if (!is_massive_central && uniforms.shockwave_radius > 0.0) {
                         for (var j: u32 = 0u; j < n_bodies; j = j + 1u) {
                             let mb = shared_massive_bodies[j];
-                            if (mb.w >= 0.0000477 && mb.w < 0.08) {
+                            if (mb.w >= 0.0000030 && mb.w < 0.08) {
                                 let p_r_s = max(length(mb.xyz - star), 0.01);
                                 let hill_r = p_r_s * pow(mb.w / (3.0 * safe_star_mass), 0.3333333);
-                                if (length(pos - mb.xyz) < hill_r * 1.35) {
+                                if (length(pos - mb.xyz) < hill_r * 1.65) {
                                     in_giant_wind_shadow = true;
                                     break;
                                 }
@@ -376,18 +376,27 @@ fn main(
                         }
                     }
                     if (uniforms.shockwave_radius > 0.0 && !in_giant_wind_shadow) {
-                        if (r < uniforms.shockwave_radius) {
-                            if (r < min(uniforms.shockwave_radius * 0.85, 1.6)) {
+                        // T-Tauri ignition wind clears the inner sublimation cavity (< 2.2 AU) and
+                        // tenuous gas-rich dust, while rocky/icy pebbles in the Asteroid Belt,
+                        // giant-planet feeding zones, and Kuiper Belt remain in orbit to form
+                        // asteroids, comets, and moons.
+                        let inner_clear_r = min(uniforms.shockwave_radius, 2.2);
+                        let is_light_gas_dust = p.composition.w > 0.35;
+                        if (r < inner_clear_r) {
+                            if (r < min(uniforms.shockwave_radius * 0.85, 1.45)) {
                                 p.pos_mass = vec4<f32>(0.0, -5000.0, 0.0, 0.0);
                                 particles[idx] = p;
                                 killed = true;
                             } else {
-                                let smooth_push = max(1.8 * dt, (uniforms.shockwave_radius - r) * clamp(1.5 * dt, 0.0, 0.35));
+                                let smooth_push = max(1.2 * dt, (inner_clear_r - r) * clamp(1.2 * dt, 0.0, 0.25));
                                 r = min(r + smooth_push, uniforms.outer_radius);
                             }
-                        } else if (abs(r - uniforms.shockwave_radius) < 1.0) {
-                            let shock_boost = (1.0 - abs(r - uniforms.shockwave_radius)) / 1.0;
-                            r = r + shock_boost * 1.5 * dt;
+                        } else if (is_light_gas_dust && r < uniforms.shockwave_radius) {
+                            let gas_push = max(0.8 * dt, (uniforms.shockwave_radius - r) * clamp(0.6 * dt, 0.0, 0.15));
+                            r = min(r + gas_push, uniforms.outer_radius);
+                        } else if (abs(r - uniforms.shockwave_radius) < 1.2) {
+                            let shock_boost = (1.2 - abs(r - uniforms.shockwave_radius)) / 1.2;
+                            r = r + shock_boost * 0.25 * dt;
                         }
                     }
 
@@ -424,7 +433,7 @@ fn main(
                             let hill_r = p_dist_au * pow(m_body_mass / (3.0 * safe_star_mass), 0.3333333);
                             let physical_r = clamp(0.0000426 * pow(m_body_mass / 0.000003003, 0.3333333), 0.00001, 0.010);
                             let max_acc = select(0.005, 0.85, is_massive_system);
-                            let is_cpd_giant = !is_massive_central && m_body_mass >= 0.0000477 && m_body_mass < 0.08 && (hill_r * 0.45 > physical_r * 3.0);
+                            let is_cpd_giant = !is_massive_central && m_body_mass >= 0.0000030 && m_body_mass < 0.08 && (hill_r * 0.45 > physical_r * 3.0);
                             let default_acc_r = clamp(physical_r + 0.60 * hill_r, physical_r, max(physical_r, max_acc));
                             let acc_r = select(default_acc_r, max(physical_r, min(physical_r * 2.4, hill_r * 0.14)), is_cpd_giant);
 

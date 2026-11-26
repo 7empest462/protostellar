@@ -260,6 +260,8 @@ pub struct CelestialBodySave {
     pub temperature: f64,
     pub luminosity: f64,
     pub composition: Composition,
+    #[serde(default)]
+    pub elemental_composition: Option<ElementalComposition>,
     pub spin: SpinState,
     #[serde(default)]
     pub differentiation: Option<InternalDifferentiation>,
@@ -368,6 +370,7 @@ impl Default for CelestialBodySave {
             temperature: 0.0,
             luminosity: 0.0,
             composition: Composition::default(),
+            elemental_composition: None,
             spin: SpinState::default(),
             differentiation: None,
             volatile_inventory: None,

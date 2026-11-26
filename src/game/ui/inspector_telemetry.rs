@@ -207,3 +207,91 @@ pub fn append_circumstellar_disk_telemetry(out: &mut String, disk: &Circumstella
         disk.inner_radius_au, disk.outer_radius_au
     );
 }
+
+fn format_species_mass(species_mass_solar: f64, use_solar_units: bool) -> String {
+    if use_solar_units {
+        if species_mass_solar >= 0.001 {
+            format!("{species_mass_solar:.3} M☉")
+        } else {
+            format!("{species_mass_solar:.2e} M☉")
+        }
+    } else {
+        let m_earth = species_mass_solar / crate::utils::constants::EARTH_MASS_SOLAR;
+        if m_earth >= 10.0 {
+            format!("{m_earth:.1} M⊕")
+        } else if m_earth >= 0.01 {
+            format!("{m_earth:.3} M⊕")
+        } else {
+            format!("{m_earth:.2e} M⊕")
+        }
+    }
+}
+
+fn format_species_group(
+    entries: &[(&str, f64)],
+    mass_solar: f64,
+    use_solar_units: bool,
+) -> Option<String> {
+    let mut parts = Vec::new();
+    for &(label, frac) in entries {
+        if frac >= 5.0e-5 {
+            let pct = frac * 100.0;
+            let m_str = format_species_mass(mass_solar * frac, use_solar_units);
+            parts.push(format!("{label} {pct:.2}% ({m_str})"));
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" | "))
+    }
+}
+
+/// Formats the granular 12-species elemental & molecular inventory with exact `%` and mass (`M⊕`/`M☉`).
+pub fn format_elemental_inventory_telemetry(
+    elem: &ElementalComposition,
+    mass_solar: f64,
+) -> String {
+    use std::fmt::Write;
+    let n = elem.normalized();
+    let use_solar = mass_solar >= 0.05;
+    let gases = format_species_group(
+        &[
+            ("H2", n.hydrogen),
+            ("He", n.helium),
+            ("N2", n.nitrogen),
+            ("CH4", n.methane),
+            ("NH3", n.ammonia),
+            ("CO2", n.carbon_dioxide),
+        ],
+        mass_solar,
+        use_solar,
+    );
+    let volatiles = format_species_group(
+        &[("H2O", n.water), ("Organics", n.organics)],
+        mass_solar,
+        use_solar,
+    );
+    let refractories = format_species_group(
+        &[
+            ("Silicates", n.silicates),
+            ("Fe", n.iron),
+            ("Ni", n.nickel),
+            ("Other Metals", n.other_metals),
+        ],
+        mass_solar,
+        use_solar,
+    );
+
+    let mut out = String::from("\n━━━ ⟪ ELEMENTAL & MOLECULAR INVENTORY ⟫ ━━━━━━━━━━");
+    if let Some(g) = gases {
+        let _ = write!(out, "\n  • Gases:     {g}");
+    }
+    if let Some(v) = volatiles {
+        let _ = write!(out, "\n  • Volatiles: {v}");
+    }
+    if let Some(r) = refractories {
+        let _ = write!(out, "\n  • Rock/Met:  {r}");
+    }
+    out
+}

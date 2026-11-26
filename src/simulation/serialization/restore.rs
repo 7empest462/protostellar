@@ -191,6 +191,9 @@ pub(super) fn spawn_saved_body(
 }
 
 fn insert_extra_body_components(cmd: &mut EntityCommands, save: &CelestialBodySave) {
+    if let Some(elem) = save.elemental_composition {
+        cmd.insert(elem);
+    }
     if let Some(geo) = save.geological_state {
         cmd.insert(geo);
     }

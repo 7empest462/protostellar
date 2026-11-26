@@ -16,8 +16,8 @@ use crate::simulation::resources::DiskParameters;
 use crate::simulation::tides::TidalState;
 use crate::utils::constants::*;
 
-/// Minimum host mass to sustain a circumplanetary moon-forming sub-disk (`0.05 M_Jup`).
-pub const MIN_CPD_HOST_MASS_SOLAR: f64 = 0.05 * JUPITER_MASS_SOLAR;
+/// Minimum host mass to sustain a circumplanetary moon-forming sub-disk (`0.015 M_Jup`, ~4.8 M_earth).
+pub const MIN_CPD_HOST_MASS_SOLAR: f64 = 0.015 * JUPITER_MASS_SOLAR;
 /// Maximum host mass for planetary circumplanetary disks (below hydrogen-burning stars).
 pub const MAX_CPD_HOST_MASS_SOLAR: f64 = 0.08;
 /// Inner Roche exclusion multiplier (`2.6 R_planet`): dust inside this radius accretes or forms rings.
@@ -83,8 +83,8 @@ pub fn compute_hill_radius_au(
     safe_r * (safe_p / (3.0 * safe_star)).cbrt()
 }
 
-/// Finds the first eligible giant host whose moon-forming annulus (`2.6 R_p < d < 0.40 R_Hill`)
-/// contains `clump_pos` and has remaining moon capacity + orbital clearance.
+/// Finds the first eligible giant host whose moon-forming Hill sphere (`d < 0.55 R_Hill`)
+/// contains `clump_pos` and has remaining moon capacity + a clear orbital slot.
 pub fn find_circumplanetary_host_for_clump(
     clump_pos: DVec3,
     hosts: &[GiantHostInfo],
@@ -95,11 +95,26 @@ pub fn find_circumplanetary_host_for_clump(
             continue;
         }
         let dist = (clump_pos - host.pos).length();
-        if host.is_in_moon_forming_annulus(dist)
-            && host.has_orbital_clearance(dist)
+        let r_inner = host.radius.max(EARTH_RADIUS_AU * 2.0) * CPD_ROCHE_INNER_MULT;
+        let r_outer = host.hill_radius_au * CPD_NUCLEATION_OUTER_HILL_FRAC;
+        if r_outer <= r_inner * 1.25 || dist <= r_inner || dist >= host.hill_radius_au * 0.55 {
+            continue;
+        }
+        let candidate_a =
+            if host.is_in_moon_forming_annulus(dist) && host.has_orbital_clearance(dist) {
+                Some(dist)
+            } else {
+                // Find the nearest clear prograde moon slot inside the planet's moon-forming annulus
+                // so multiple moons (Io/Europa/Ganymede/Callisto style) can nucleate around each giant.
+                [0.08, 0.13, 0.19, 0.26, 0.33, 0.38]
+                    .iter()
+                    .map(|&f| (host.hill_radius_au * f).clamp(r_inner * 1.1, r_outer * 0.96))
+                    .find(|&a| host.is_in_moon_forming_annulus(a) && host.has_orbital_clearance(a))
+            };
+        if let Some(a_slot) = candidate_a
             && best.is_none_or(|(_, best_d)| dist < best_d)
         {
-            best = Some((idx, dist));
+            best = Some((idx, a_slot));
         }
     }
     best
@@ -152,13 +167,13 @@ pub fn spawn_organic_exomoon(
     };
 
     let moon_mass = raw_mass_solar.clamp(
-        0.002 * EARTH_MASS_SOLAR,
+        0.00015 * EARTH_MASS_SOLAR,
         (host.mass * 0.015).max(0.004 * EARTH_MASS_SOLAR),
     );
     let avg_density = comp.average_density().max(0.5);
     let moon_rad = ((3.0 * moon_mass / avg_density) / (4.0 * PI))
         .cbrt()
-        .clamp(EARTH_RADIUS_AU * 0.14, EARTH_RADIUS_AU * 0.65);
+        .clamp(EARTH_RADIUS_AU * 0.09, EARTH_RADIUS_AU * 0.65);
 
     let mu_host = G_ASTRO * host.mass.max(1e-8);
     let period_yr = 2.0 * PI * (a_moon.powi(3) / mu_host).sqrt();
@@ -209,7 +224,12 @@ pub fn spawn_organic_exomoon(
     };
 
     let base = clean_host_base_name(&host.name);
-    let name = format!("{base} {} (Exomoon)", roman_numeral(moon_ordinal));
+    let label = if moon_mass < 0.001 * EARTH_MASS_SOLAR {
+        "Moonlet"
+    } else {
+        "Exomoon"
+    };
+    let name = format!("{base} {} ({label})", roman_numeral(moon_ordinal));
 
     let entity = commands
         .spawn((
@@ -254,10 +274,10 @@ pub fn nucleate_circumplanetary_moons_from_swarm(
     sim_time_years: f64,
 ) -> Vec<(Entity, String)> {
     const RADIAL_BINS: usize = 6;
-    const MIN_CLUMP_PARTICLES: usize = 12;
+    const MIN_CLUMP_PARTICLES: usize = 5;
 
     let mut spawned = Vec::new();
-    if sim_time_years < 15.0 || hosts.is_empty() || swarm.count == 0 {
+    if sim_time_years < 3.0 || hosts.is_empty() || swarm.count == 0 {
         return spawned;
     }
 

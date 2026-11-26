@@ -274,9 +274,9 @@ fn analyze_companion_dynamics(
         cpd_host: None,
     };
     let mut best_comp_score = 0.0;
-    let min_cpd_mass = (0.05 * JUPITER_MASS_SOLAR) as f32;
+    let min_cpd_mass = EARTH_MASS_SOLAR as f32;
 
-    for &(_ent, mb_pos, mb_mass_f64, btype) in params.massive_bodies {
+    for &(_ent, mb_pos, mb_mass_f64, _btype) in params.massive_bodies {
         let m_body = mb_mass_f64 as f32;
         if !m_body.is_finite() || m_body <= 0.0 {
             continue;
@@ -297,18 +297,17 @@ fn analyze_companion_dynamics(
                 dynamics.dom_d = d_comp;
                 dynamics.cpd_host = None;
             }
-        } else if m_body >= min_cpd_mass && matches!(btype, BodyType::GasGiant | BodyType::IceGiant)
-        {
+        } else if m_body >= min_cpd_mass {
             let mb_v = mb_pos.as_vec3();
             let d_p = (mb_v - pos_v).length().max(1e-5);
             let p_r_star = (mb_v - star_v).length().max(0.01);
             let hill_r = p_r_star * (m_body / (3.0 * safe_star_m)).cbrt();
             let phys_r = (0.000_042_6 * (mb_mass_f64 / EARTH_MASS_SOLAR).cbrt() as f32)
-                .clamp(0.00018, 0.0012);
+                .clamp(0.00004, 0.0012);
             let roche_r = phys_r * 2.6;
-            // Shield captured Hill-sphere dust (up to 0.85 R_Hill) from stellar wind & ignition
-            // shockwaves while locking it into the moon-forming circumplanetary sub-disk.
-            let cpd_outer = hill_r * 0.85;
+            // Shield captured Hill-sphere dust (full 1.0 R_Hill) around all >= 1 M_earth planets
+            // from stellar wind & ignition shockwaves so moons can coalesce.
+            let cpd_outer = hill_r * 1.00;
             if cpd_outer > roche_r * 1.2 && d_p > roche_r && d_p < cpd_outer {
                 dynamics.is_dominated = true;
                 let score = m_body / (d_p * d_p);
@@ -338,14 +337,12 @@ pub(crate) fn is_in_giant_wind_shadow(
     params
         .massive_bodies
         .iter()
-        .any(|&(_, p_pos, p_m, p_type)| {
-            matches!(p_type, BodyType::GasGiant | BodyType::IceGiant)
-                && p_m >= 0.05 * JUPITER_MASS_SOLAR
-                && {
-                    let p_r = p_pos.length().max(0.01) as f32;
-                    let hill_r = p_r * ((p_m / (3.0 * f64::from(safe_star_m))).cbrt() as f32);
-                    (p_v - p_pos.as_vec3()).length() < hill_r * 1.35
-                }
+        .any(|&(_, p_pos, p_m, _p_type)| {
+            (EARTH_MASS_SOLAR..0.08).contains(&p_m) && {
+                let p_r = p_pos.length().max(0.01) as f32;
+                let hill_r = p_r * ((p_m / (3.0 * f64::from(safe_star_m))).cbrt() as f32);
+                (p_v - p_pos.as_vec3()).length() < hill_r * 1.65
+            }
         })
 }
 
@@ -365,7 +362,7 @@ fn step_particle_circumplanetary(
     let r_cpd_raw = (rel_p.x * rel_p.x + rel_p.z * rel_p.z)
         .sqrt()
         .max(cpd_roche * 1.10);
-    let r_cpd = (r_cpd_raw * (-0.015 * dt).exp()).clamp(cpd_roche * 1.12, cpd_outer * 0.90);
+    let r_cpd = (r_cpd_raw * (-0.06 * dt).exp()).clamp(cpd_roche * 1.12, cpd_outer * 0.82);
     let phi_cpd_0 = rel_p.z.atan2(rel_p.x);
     let omega_cpd = (params.g_const * cpd_mass / (r_cpd * r_cpd * r_cpd)).sqrt();
     let v_cpd = omega_cpd * r_cpd;

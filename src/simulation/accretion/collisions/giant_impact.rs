@@ -239,7 +239,7 @@ pub(super) fn count_parent_satellites(
     let clean_prefix = format!("{} ", clean_moon_parent_name(parent_name));
     ctx.bodies_query
         .iter()
-        .filter(|(e, _, _, _, _, _, _, _, body, _, _, opt_sat, _)| {
+        .filter(|(e, _, _, _, _, _, _, _, body, _, _, opt_sat, _, _)| {
             *e != secondary_entity
                 && (opt_sat
                     .as_ref()

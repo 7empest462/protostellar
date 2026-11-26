@@ -645,6 +645,7 @@ fn test_kdtree_broadphase_matches_exhaustive_pair_search() {
         radius: EARTH_RADIUS_AU,
         temp: 300.0,
         comp: Composition::rocky(),
+        elem: None,
         body_type,
         spin: DVec3::ZERO,
         name: format!("Body-{bits}"),
