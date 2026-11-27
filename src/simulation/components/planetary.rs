@@ -362,6 +362,12 @@ pub struct BiosphereState {
     /// Cumulative crustal & astrobiological samples collected by surface rovers and orbiters
     #[serde(default)]
     pub surface_samples_collected: u32,
+    /// Tidal subsurface ocean habitability score (0.0 to 1.0) for icy worlds/moons outside the HZ
+    #[serde(default)]
+    pub subsurface_ocean_habitability: f32,
+    /// Chemosynthetic hydrothermal seafloor biomass fraction (0.0 to 1.0)
+    #[serde(default)]
+    pub hydrothermal_biomass: f32,
 }
 
 impl Default for BiosphereState {
@@ -375,6 +381,8 @@ impl Default for BiosphereState {
             flora_pigment: FloraPigmentClass::SolarChlorophyll,
             bioluminescence_intensity: 0.0,
             surface_samples_collected: 0,
+            subsurface_ocean_habitability: 0.0,
+            hydrothermal_biomass: 0.0,
         }
     }
 }

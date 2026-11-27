@@ -301,6 +301,7 @@ pub fn update_cutaway_hud_ui(
         Option<&Temperature>,
         Option<&IgnitionState>,
         Option<&StellarEvolutionState>,
+        Option<&BiosphereState>,
     )>,
 ) {
     let Some(window) = windows.iter().next() else {
@@ -326,6 +327,7 @@ pub fn update_cutaway_hud_ui(
         opt_temp,
         opt_ignition,
         opt_evo,
+        opt_bio,
     )) = target_data
     else {
         // Hide all 4 callout cards
@@ -376,7 +378,7 @@ pub fn update_cutaway_hud_ui(
         &eff_body, eff_rad, visual_r, opt_diff,
     );
     let anchors = compute_cutaway_anchors(body_vec, cam_tf.rotation, &strata);
-    let labels = resolve_cutaway_labels_with_telemetry(
+    let mut labels = resolve_cutaway_labels_with_telemetry(
         &eff_body,
         eff_rad,
         opt_diff,
@@ -384,6 +386,19 @@ pub fn update_cutaway_hud_ui(
         opt_ignition,
         opt_evo,
     );
+    if let Some(bio) = opt_bio
+        && bio.subsurface_ocean_habitability >= 0.20
+        && let Some(slot) = labels.get_mut(1)
+    {
+        *slot = (
+            "SUBSURFACE OCEAN (HYDROTHERMAL VENTS)".to_string(),
+            format!(
+                "Tidal Liquid Mantle • Hab {:.0}% | Vent Biomass {:.0}%",
+                bio.subsurface_ocean_habitability * 100.0,
+                bio.hydrothermal_biomass * 100.0
+            ),
+        );
+    }
 
     for (pill_ent, pill, mut node, mut border_col) in &mut pill_query {
         sync_cutaway_pill_card(

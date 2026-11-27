@@ -138,6 +138,8 @@ mod stage3_gpu_shaders;
 mod star_aging_and_engulfment;
 #[path = "simulation_tests/storms.rs"]
 mod storms;
+#[path = "simulation_tests/subsurface_ocean_biospheres.rs"]
+mod subsurface_ocean_biospheres;
 #[path = "simulation_tests/supernova_enrichment.rs"]
 mod supernova_enrichment;
 #[path = "simulation_tests/supernova_explosion.rs"]

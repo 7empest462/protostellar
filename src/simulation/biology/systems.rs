@@ -10,13 +10,16 @@ use super::types::{
 use crate::game::phases::{GlobalTrophies, MilestoneId, PhaseManager};
 use crate::game::ui::types::NotificationToast;
 use crate::rendering::effects::megastructures::DysonSwarm;
-use crate::simulation::components::celestial::{BodyType, CelestialBody, CentralStar, Temperature};
+use crate::simulation::components::celestial::{
+    BodyType, CelestialBody, CentralStar, Composition, Temperature,
+};
 use crate::simulation::components::planetary::{
     BiosphereState, ClimateRegime, PlanetaryClimate, VolatileInventory,
 };
 use crate::simulation::economy::{ProgressionState, ScienceData, TechnologyId, UnlockedTechs};
 use crate::simulation::resources::{SimTime, TimeWarp};
 use crate::simulation::terraforming::TerraformingAtmosphere;
+use crate::simulation::tides::TidalState;
 
 type CivWorldItem<'a> = (
     Entity,
@@ -521,6 +524,106 @@ pub fn sync_progression_and_trophies_system(
                 t.message = format!("🏆 TROPHY UNLOCKED: {title} (+150 Science Data!)");
                 t.timer = 5.0;
             }
+        }
+    }
+}
+
+/// Evaluates subsurface liquid-ocean habitability (`0.0..=1.0`) for icy moons and outer worlds
+/// warmed from below by tidal viscoelastic dissipation (`0.04 ..= 5.0 W/m²`).
+pub fn evaluate_subsurface_ocean_habitability(
+    ice_frac: f64,
+    surface_temp_k: f64,
+    tidal_flux_w_m2: f64,
+) -> f32 {
+    if !ice_frac.is_finite()
+        || !surface_temp_k.is_finite()
+        || !tidal_flux_w_m2.is_finite()
+        || ice_frac < 0.12
+        || surface_temp_k >= 255.0
+        || !(0.04..=5.0).contains(&tidal_flux_w_m2)
+    {
+        return 0.0;
+    }
+
+    // Ice shell abundance factor (saturates by 30% bulk water ice)
+    let ice_factor = ((ice_frac - 0.10) / 0.20).clamp(0.25, 1.0);
+    // Tidal hydrothermal flux factor: rises from 0.04 -> 0.15 W/m², stays optimal across
+    // 0.15..=1.5 W/m² (Europa/Enceladus regime), and tapers down toward Io-like volcanic runaway (5.0 W/m²).
+    let flux_factor = if tidal_flux_w_m2 < 0.15 {
+        ((tidal_flux_w_m2 - 0.04) / 0.11).clamp(0.0, 1.0)
+    } else if tidal_flux_w_m2 <= 1.5 {
+        1.0
+    } else {
+        (1.0 - (tidal_flux_w_m2 - 1.5) / 3.5).clamp(0.0, 1.0)
+    };
+    (ice_factor * flux_factor).clamp(0.0, 1.0) as f32
+}
+
+/// Evolves Europa/Enceladus-style tidally heated subsurface ocean biospheres and seafloor
+/// hydrothermal biomass on icy moons and outer worlds outside the stellar Habitable Zone.
+#[allow(
+    clippy::type_complexity,
+    reason = "Matches Bevy ECS query for tidally heated icy worlds and moons"
+)]
+pub fn update_subsurface_ocean_biospheres(
+    mut commands: Commands,
+    time_warp: Res<TimeWarp>,
+    sim_time: Res<SimTime>,
+    mut query: Query<(
+        Entity,
+        &CelestialBody,
+        &Composition,
+        &Temperature,
+        Option<&PlanetaryClimate>,
+        &TidalState,
+        Option<&mut BiosphereState>,
+    )>,
+) {
+    if time_warp.is_paused && !time_warp.step_once {
+        return;
+    }
+    let dt_yr = sim_time.current_dt_yr.max(0.0);
+    if dt_yr <= 0.0 || !dt_yr.is_finite() {
+        return;
+    }
+    let dt_myr = (dt_yr / 1.0e6) as f32;
+
+    for (entity, body, comp, temp, opt_climate, tide, opt_bio) in query.iter_mut() {
+        if !matches!(
+            body.body_type,
+            BodyType::Moon
+                | BodyType::TerrestrialPlanet
+                | BodyType::SuperEarth
+                | BodyType::Protoplanet
+        ) {
+            continue;
+        }
+        let surf_t = opt_climate.map_or(temp.0, |c| f64::from(c.surface_temperature_k));
+        let sub_hab = evaluate_subsurface_ocean_habitability(
+            comp.ice_frac,
+            surf_t,
+            tide.tidal_heating_flux_w_m2,
+        );
+
+        if let Some(mut bio) = opt_bio {
+            bio.subsurface_ocean_habitability = sub_hab;
+            if sub_hab >= 0.25 {
+                let growth = (0.18 * sub_hab * dt_myr).min(0.25);
+                bio.hydrothermal_biomass = (bio.hydrothermal_biomass + growth).clamp(0.0, 0.85);
+                if bio.emergence_year.is_none() && bio.hydrothermal_biomass >= 0.05 {
+                    bio.emergence_year = Some(sim_time.elapsed_years);
+                }
+            } else if bio.hydrothermal_biomass > 0.0 {
+                bio.hydrothermal_biomass = (bio.hydrothermal_biomass - 0.15 * dt_myr).max(0.0);
+            }
+        } else if sub_hab >= 0.25
+            && let Ok(mut cmd) = commands.get_entity(entity)
+        {
+            cmd.try_insert(BiosphereState {
+                subsurface_ocean_habitability: sub_hab,
+                hydrothermal_biomass: (0.04 * sub_hab * dt_myr).clamp(0.0, 0.10),
+                ..default()
+            });
         }
     }
 }

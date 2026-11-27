@@ -849,6 +849,21 @@ fn synthesize_probe_assay(
         };
     }
 
+    if let Some(bio) = opt_bio
+        && (bio.hydrothermal_biomass >= 0.05 || bio.subsurface_ocean_habitability >= 0.35)
+    {
+        return match probe_type {
+            ProbeType::Rover => format!(
+                "Core #{sample_index}: Cryovolcanic ice-plume biosignatures! Hydrothermal H2/CH4 & complex organics from subsurface ocean (Vent Biomass: {:.0}%)",
+                bio.hydrothermal_biomass * 100.0
+            ),
+            ProbeType::Orbiter => format!(
+                "Pass #{sample_index}: Subsurface ocean plume spectroscopy! Molecular H2, silica nanoparticles & hydrothermal biosignatures (Habitability: {:.0}%)",
+                bio.subsurface_ocean_habitability * 100.0
+            ),
+        };
+    }
+
     let temp_k = opt_climate.map_or(280.0, |c| c.surface_temperature_k);
     let comp = opt_comp.copied().unwrap_or_else(Composition::rocky);
     match probe_type {

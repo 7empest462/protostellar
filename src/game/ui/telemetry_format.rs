@@ -407,6 +407,10 @@ pub fn format_climate_biosphere_telemetry(
             "Thriving Eden"
         } else if bio.biomass_coverage_frac >= 0.05 {
             "Colonizing Biosphere"
+        } else if bio.hydrothermal_biomass >= 0.05 {
+            "Subsurface Hydrothermal"
+        } else if bio.subsurface_ocean_habitability >= 0.35 {
+            "Subsurface Ocean Prime"
         } else if bio.habitability_score >= 0.40 {
             "Pre-Biotic Prime"
         } else {
@@ -420,6 +424,14 @@ pub fn format_climate_biosphere_telemetry(
             bio.oxygen_fraction * 100.0,
             bio.habitability_score * 100.0
         );
+        if bio.subsurface_ocean_habitability >= 0.10 || bio.hydrothermal_biomass >= 0.01 {
+            let _ = write!(
+                out,
+                "\n▸ Subsurface Ocean: Liquid Hydrothermal Mantle (Habitability: {:.0}% | Vent Biomass: {:.0}%)",
+                bio.subsurface_ocean_habitability * 100.0,
+                bio.hydrothermal_biomass * 100.0
+            );
+        }
         if bio.biomass_coverage_frac >= 0.02 || bio.surface_samples_collected > 0 {
             let biolum_str = if bio.bioluminescence_intensity > 0.02 {
                 format!(

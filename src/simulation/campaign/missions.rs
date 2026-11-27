@@ -510,6 +510,7 @@ fn spawn_exodus_mission(
                 flora_pigment: FloraPigmentClass::SolarChlorophyll,
                 bioluminescence_intensity: 0.8,
                 surface_samples_collected: 0,
+                ..Default::default()
             },
         ))
         .id();

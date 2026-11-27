@@ -254,6 +254,12 @@ impl Plugin for SimulationPlugin {
             )
             .add_systems(
                 Update,
+                crate::simulation::biology::systems::update_subsurface_ocean_biospheres
+                    .after(update_tidal_evolution)
+                    .after(update_thermodynamics),
+            )
+            .add_systems(
+                Update,
                 (
                     promote_stabilized_gmc_protostars.after(update_thermodynamics),
                     update_gmc_circumstellar_disks.after(step_physics_simulation),
