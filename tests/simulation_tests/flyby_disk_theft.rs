@@ -366,7 +366,14 @@ fn test_stellar_flyby_periapsis_excites_sedna_orbits_and_captures_disk_around_b_
         "Extended 65 AU disk must place >= 60% of particles in the 18–65 AU outer disk (got {outer_disk_count}/{count})"
     );
 
-    // Unpause at high warp (500x) and advance across delayed periapsis (~350 yr total)
+    // Unpause at high warp (500x) and advance across delayed periapsis (~350 yr total).
+    // Disable unseeded random hazards and auto-spawned planetesimals for deterministic disk capture.
+    app.world_mut()
+        .resource_mut::<protostellar::simulation::events::CosmicEventManager>()
+        .auto_hazards_enabled = false;
+    app.world_mut()
+        .resource_mut::<protostellar::simulation::disk::planetesimals::PlanetesimalSpawner>()
+        .max_ecs_bodies = 0;
     {
         let mut cfg = app.world_mut().resource_mut::<SimulationConfig>();
         cfg.base_dt_yr = 0.0005;

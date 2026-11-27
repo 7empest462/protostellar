@@ -76,6 +76,11 @@ pub fn infer_scenario_preset(
         ScenarioPreset::StellarFlybyDiskTheft
     } else if bodies.iter().any(|b| b.name.contains("PDS 70")) {
         ScenarioPreset::Pds70MoonFactory
+    } else if bodies
+        .iter()
+        .any(|b| b.name.contains("Alpha Centauri") || b.name.contains("Proxima Centauri"))
+    {
+        ScenarioPreset::AlphaCentauriTriple
     } else if star_count > 3
         || bodies
             .iter()

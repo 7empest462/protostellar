@@ -7,6 +7,7 @@
 //! - Rogue Planet Flyby Perturbation Scenario (Hyperbolic interstellar interloper)
 //! - Hayashi Minimum Mass Solar Nebula (Default Solar System)
 
+pub mod alpha_centauri;
 pub mod exotic;
 pub mod flyby_theft;
 pub mod galaxy;
@@ -18,6 +19,7 @@ pub mod sagittarius;
 pub mod solar;
 pub mod trappist;
 
+pub use alpha_centauri::*;
 pub use exotic::*;
 pub use flyby_theft::*;
 pub use galaxy::*;
@@ -57,6 +59,7 @@ pub enum ScenarioPreset {
     TidalDisruptionEvent,
     StellarFlybyDiskTheft,
     Pds70MoonFactory,
+    AlphaCentauriTriple,
 }
 
 impl ScenarioPreset {
@@ -79,6 +82,7 @@ impl ScenarioPreset {
             ScenarioPreset::TidalDisruptionEvent => "Tidal Disruption Spaghetti",
             ScenarioPreset::StellarFlybyDiskTheft => "Stellar Flyby Disk Theft (Sedna Encounter)",
             ScenarioPreset::Pds70MoonFactory => "PDS 70 (Circumplanetary Moon Factory)",
+            ScenarioPreset::AlphaCentauriTriple => "Alpha Centauri AB + Proxima Triple",
         }
     }
 
@@ -135,6 +139,9 @@ impl ScenarioPreset {
             ScenarioPreset::Pds70MoonFactory => {
                 "ALMA-imaged K7 T-Tauri star (0.76 M☉) with an 18–42 AU resonant cavity carved by PDS 70b (3.2 M_Jup) and PDS 70c (5.5 M_Jup), hosting active circumplanetary moon-forming sub-disks."
             }
+            ScenarioPreset::AlphaCentauriTriple => {
+                "Our nearest interstellar neighbor: eccentric G2V/K1V binary Alpha Centauri AB (23.4 AU, e=0.518, 79.9 yr) with S-type habitable worlds and distant M5.5V flare star Proxima Centauri hosting Proxima b & d."
+            }
         }
     }
 
@@ -158,6 +165,7 @@ impl ScenarioPreset {
             ScenarioPreset::TidalDisruptionEvent => "tidal_disruption",
             ScenarioPreset::StellarFlybyDiskTheft => "stellar_flyby_theft",
             ScenarioPreset::Pds70MoonFactory => "pds70_moon_factory",
+            ScenarioPreset::AlphaCentauriTriple => "alpha_centauri_triple",
         }
     }
 
@@ -181,6 +189,7 @@ impl ScenarioPreset {
             ScenarioPreset::TidalDisruptionEvent => "TDE",
             ScenarioPreset::StellarFlybyDiskTheft => "Flyby Disk Theft",
             ScenarioPreset::Pds70MoonFactory => "PDS 70",
+            ScenarioPreset::AlphaCentauriTriple => "Alpha Centauri",
         }
     }
 }
@@ -211,6 +220,7 @@ pub fn is_empty_swarm_preset(preset: ScenarioPreset, disk_mass: f64) -> bool {
             | ScenarioPreset::SagittariusAStar
             | ScenarioPreset::MolecularCloudCluster
             | ScenarioPreset::TidalDisruptionEvent
+            | ScenarioPreset::AlphaCentauriTriple
     ) || disk_mass <= 0.0
 }
 
@@ -243,6 +253,7 @@ pub fn scenario_preset_camera_pose(preset: ScenarioPreset) -> (f32, f32, f32) {
         ScenarioPreset::TidalDisruptionEvent => (250.0, 0.785, 0.65),
         ScenarioPreset::StellarFlybyDiskTheft => (165.0, 0.72, 0.68),
         ScenarioPreset::Pds70MoonFactory => (95.0, 0.75, 0.65),
+        ScenarioPreset::AlphaCentauriTriple => (48.0, 0.72, 0.62),
     }
 }
 
@@ -305,6 +316,9 @@ fn spawn_scenario_preset(
         }
         ScenarioPreset::Pds70MoonFactory => {
             Some(spawn_pds70_moon_factory_scenario(commands, disk_params))
+        }
+        ScenarioPreset::AlphaCentauriTriple => {
+            Some(spawn_alpha_centauri_triple_scenario(commands, disk_params))
         }
     }
 }
@@ -550,6 +564,11 @@ pub fn update_scenario_system_phase(
             "🌟 Kepler-16: Circumbinary gas giant orbiting close stellar pair.",
             crate::game::phases::default_milestones(),
         ),
+        ScenarioPreset::AlphaCentauriTriple => (
+            crate::game::phases::SystemPhase::MatureSolarSystem,
+            "✨ Alpha Centauri Triple: Eccentric G2V/K1V binary AB (79.9 yr) + Proxima Centauri hosting S-type worlds.",
+            crate::game::phases::default_milestones(),
+        ),
         ScenarioPreset::PulsarSystem => (
             crate::game::phases::SystemPhase::MatureSolarSystem,
             "🌟 Pulsar System: Diamond and rocky worlds surviving extreme pulsar wind.",
@@ -708,7 +727,8 @@ pub fn handle_load_scenario_events(
         | ScenarioPreset::KozaiLidovTriple
         | ScenarioPreset::SagittariusAStar
         | ScenarioPreset::GalacticCollision
-        | ScenarioPreset::TidalDisruptionEvent => {
+        | ScenarioPreset::TidalDisruptionEvent
+        | ScenarioPreset::AlphaCentauriTriple => {
             disk_params.gas_disk_lifetime_yr = 0.0;
             0.0
         }

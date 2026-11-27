@@ -160,6 +160,14 @@ fn handle_scenario_preset_load(
             toast.timer = 5.5;
             true
         }
+        UiButtonAction::LoadScenarioAlphaCentauriTriple => {
+            scenario_events.write(LoadScenarioEvent(ScenarioPreset::AlphaCentauriTriple));
+            toast.message =
+                "✨ Loaded Scenario: Alpha Centauri AB + Proxima Triple (Multi-Star Habitability)"
+                    .to_string();
+            toast.timer = 5.5;
+            true
+        }
         _ => false,
     }
 }

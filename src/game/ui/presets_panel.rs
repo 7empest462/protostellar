@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 17] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 18] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -123,6 +123,13 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 17] = [
         "ALMA protoplanets PDS 70b & 70c carving a resonant gap with active moon-forming sub-disks.",
         Color::srgba(0.18, 0.10, 0.04, 0.90),
         Color::srgb(1.00, 0.72, 0.35),
+    ),
+    (
+        UiButtonAction::LoadScenarioAlphaCentauriTriple,
+        "Alpha Centauri Triple",
+        "Eccentric G2V/K1V binary AB (79.9 yr) + Proxima Centauri hosting Proxima b & d.",
+        Color::srgba(0.20, 0.14, 0.04, 0.90),
+        Color::srgb(1.00, 0.85, 0.42),
     ),
 ];
 

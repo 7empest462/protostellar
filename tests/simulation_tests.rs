@@ -4,6 +4,8 @@
 mod accretion;
 #[path = "simulation_tests/accretion_collisions.rs"]
 mod accretion_collisions;
+#[path = "simulation_tests/alpha_centauri_triple.rs"]
+mod alpha_centauri_triple;
 #[path = "simulation_tests/atmosphere_escape.rs"]
 mod atmosphere_escape;
 #[path = "simulation_tests/atmospheres.rs"]
