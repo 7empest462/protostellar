@@ -91,12 +91,13 @@ impl Plugin for RenderingPlugin {
                     update_render_origin
                         .after(crate::simulation::physics::update_simulation_visual_time)
                         .after(crate::simulation::physics::step_physics_simulation)
+                        .after(crate::simulation::probes::navigation::probe_navigation_system)
                         .after(crate::simulation::thermodynamics::update_thermodynamics)
                         .after(crate::simulation::geology::sync_geological_evolution_system)
                         .before(sync_celestial_transforms),
                     sync_celestial_transforms
                         .after(update_render_origin)
-                        .before(crate::simulation::probes::navigation::probe_navigation_system),
+                        .before(crate::simulation::probes::sync_probe_transforms),
                     sync_selected_body_mesh_lod.after(sync_celestial_transforms),
                     update_pan_orbit_camera
                         .after(sync_celestial_transforms)
@@ -106,6 +107,8 @@ impl Plugin for RenderingPlugin {
                     sync_camera_adaptive_body_scales
                         .after(surface_camera::update_surface_horizon_camera)
                         .after(spawn_missing_visuals),
+                    crate::simulation::probes::snap_landed_probes_to_adaptive_surface
+                        .after(sync_camera_adaptive_body_scales),
                     surface_terrain::sync_surface_terrain_system
                         .after(sync_camera_adaptive_body_scales),
                     (sync_skybox_to_camera, update_skybox_uniforms)

@@ -557,8 +557,7 @@ fn test_exodus_betelgeuse_survives_startup_and_evacuates_with_live_thermodynamic
             .expect("Oort Haven outer sanctuary (> 200 AU) must exist")
             .0
     };
-    app.world_mut()
-        .spawn(LaunchProbeRequest { target: oort_haven });
+    app.world_mut().spawn(LaunchProbeRequest::fast(oort_haven));
 
     // Advance 60 years (well inside the 2,000-year core-collapse countdown):
     // both Ark Alpha and the player-launched evacuation craft cross 200 AU -> Victory!

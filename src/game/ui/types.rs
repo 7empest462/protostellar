@@ -587,6 +587,7 @@ pub enum UiButtonAction {
     CycleFloraAndBiolum,
     ClearCivilization,
     LaunchProbe,
+    LaunchBallisticProbe,
     ProbeEscapeBurn,
     ProbeCycleTarget,
     ProbeBoostSpeed,

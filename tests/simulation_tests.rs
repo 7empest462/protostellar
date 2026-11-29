@@ -12,6 +12,8 @@ mod atmosphere_escape;
 mod atmospheres;
 #[path = "simulation_tests/audio.rs"]
 mod audio;
+#[path = "simulation_tests/ballistic_probe_transfers.rs"]
+mod ballistic_probe_transfers;
 #[path = "simulation_tests/black_hole_kerr.rs"]
 mod black_hole_kerr;
 #[path = "simulation_tests/black_hole_relativity.rs"]

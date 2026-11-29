@@ -370,17 +370,17 @@ pub fn build_nucleation_uniforms(
     let is_massive = params.star_mass > 10.0;
     let max_ecs = if is_massive { 32u32 } else { 1024u32 };
     let has_existing_planets = params.total_ecs_bodies > 0;
-    let warmup_yr = if has_existing_planets { 2.5 } else { 15.0 };
+    let warmup_yr = if has_existing_planets { 4.0 } else { 15.0 };
     let interval_yr = if !has_existing_planets {
         15.0
-    } else if params.total_ecs_bodies < 32 {
-        3.0
-    } else if params.total_ecs_bodies < 80 {
-        6.0
-    } else if params.total_ecs_bodies < 180 {
-        14.0
+    } else if params.total_ecs_bodies < 24 {
+        8.0
+    } else if params.total_ecs_bodies < 48 {
+        16.0
+    } else if params.total_ecs_bodies < 96 {
+        32.0
     } else {
-        30.0
+        60.0
     };
 
     let can_run = !params.quasar_blown_out
@@ -392,7 +392,7 @@ pub fn build_nucleation_uniforms(
         && (params.elapsed_years - *last_promotion_sim_yr) >= interval_yr
         && params.total_ecs_bodies < max_ecs;
 
-    let burst_cap = if has_existing_planets { 6 } else { 3 };
+    let burst_cap = 3;
     let max_promotions = if can_run && cooldown_ready {
         *last_promotion_sim_yr = params.elapsed_years;
         max_ecs

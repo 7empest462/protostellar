@@ -660,6 +660,18 @@ type PredictorBodyQuery<'w, 's> = Query<
     ),
 >;
 
+type PredictorProbeQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CelestialBody,
+        &'static SimPosition,
+        &'static SimVelocity,
+        &'static crate::simulation::probes::SpaceProbe,
+    ),
+>;
+
 fn clear_predictor_output(state: &mut TrajectoryPredictorState, cache: &mut PredictorCache) {
     state.trajectory_points.clear();
     state.trajectory_points_au.clear();
@@ -668,6 +680,10 @@ fn clear_predictor_output(state: &mut TrajectoryPredictorState, cache: &mut Pred
     cache.initialized = false;
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Resolves trajectory predictor source from slingshot, selected planet, or selected transit probe"
+)]
 fn resolve_predictor_source(
     player_state: &PlayerInteractionState,
     slingshot_state: &SlingshotState,
@@ -675,6 +691,7 @@ fn resolve_predictor_source(
     star_vel: DVec3,
     star_mass: f64,
     bodies_query: &PredictorBodyQuery,
+    probes_query: &PredictorProbeQuery,
 ) -> Option<(OrbitalElements, f64, f64, Option<Entity>, String)> {
     if slingshot_state.is_active {
         let (origin_dvec, curr_dvec) =
@@ -715,10 +732,21 @@ fn resolve_predictor_source(
     }
 
     let selected_ent = player_state.selected_entity?;
-    let (_, body, pos, vel, mass, rad) = bodies_query.get(selected_ent).ok()?;
-    let el =
-        state_vectors_to_orbital_elements(pos.0 - star_pos, vel.0 - star_vel, star_mass, mass.0)?;
-    Some((el, rad.0, mass.0, Some(selected_ent), body.name.clone()))
+    if let Ok((_, body, pos, vel, mass, rad)) = bodies_query.get(selected_ent) {
+        let el = state_vectors_to_orbital_elements(
+            pos.0 - star_pos,
+            vel.0 - star_vel,
+            star_mass,
+            mass.0,
+        )?;
+        return Some((el, rad.0, mass.0, Some(selected_ent), body.name.clone()));
+    }
+    let (_, body, pos, vel, probe) = probes_query.get(selected_ent).ok()?;
+    if probe.status != crate::simulation::probes::ProbeStatus::Transit {
+        return None;
+    }
+    let el = state_vectors_to_orbital_elements(pos.0 - star_pos, vel.0 - star_vel, star_mass, 0.0)?;
+    Some((el, 1e-6, 0.0, Some(selected_ent), body.name.clone()))
 }
 
 fn collect_predictor_targets(
@@ -774,6 +802,7 @@ pub fn update_trajectory_predictor(
     time: Option<Res<Time>>,
     star_query: Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
     bodies_query: PredictorBodyQuery,
+    probes_query: PredictorProbeQuery,
     mut target_candidates: Local<Vec<TargetCandidate>>,
     mut cache: Local<PredictorCache>,
 ) {
@@ -831,6 +860,7 @@ pub fn update_trajectory_predictor(
         star_vel.0,
         star_mass.0,
         &bodies_query,
+        &probes_query,
     );
 
     cache.initialized = true;

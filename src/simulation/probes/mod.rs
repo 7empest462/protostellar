@@ -8,8 +8,18 @@ use crate::simulation::resources::{PlayerInteractionState, SimulationConfig};
 
 mod meshes;
 pub mod navigation;
+pub mod transfer;
+
+pub use transfer::snap_landed_probes_to_adaptive_surface;
 
 use meshes::spawn_probe_mesh_hierarchy;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ProbeGuidanceMode {
+    #[default]
+    FastKinematic,
+    BallisticTransfer,
+}
 
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProbeType {
@@ -52,6 +62,33 @@ pub struct SpaceProbe {
     /// Player-commanded additive cruise speed boost (AU/yr) from manual thruster burns
     #[serde(default)]
     pub manual_speed_boost: f64,
+    /// Transit guidance law: fast kinematic ion cruise vs. N-body ballistic Hohmann transfer
+    #[serde(default)]
+    pub guidance_mode: ProbeGuidanceMode,
+    /// Planned total Hohmann transfer delta-v (km/s) at launch
+    #[serde(default)]
+    pub planned_transfer_dv_kms: f64,
+    /// Remaining mid-course correction (MCC) delta-v fuel budget (km/s)
+    #[serde(default)]
+    pub mcc_delta_v_remaining_kms: f64,
+    /// Cumulative heliocentric speed boost gained from planetary gravity assists (km/s)
+    #[serde(default)]
+    pub gravity_assist_dv_kms: f64,
+    /// Number of intermediate planetary gravity-assist flybys executed during transit
+    #[serde(default)]
+    pub gravity_assist_count: u32,
+    /// Most recent body that provided a gravity-assist flyby
+    #[serde(default)]
+    pub last_assist_body: Option<String>,
+    /// Remaining vertical altitude fraction above host surface during powered rover landing (`0.0` = wheels on ground)
+    #[serde(default)]
+    pub landing_altitude_frac: f32,
+}
+
+impl Default for SpaceProbe {
+    fn default() -> Self {
+        Self::new(ProbeType::Orbiter, 0)
+    }
 }
 
 impl SpaceProbe {
@@ -72,6 +109,13 @@ impl SpaceProbe {
             deep_space_escape: false,
             station_hold: false,
             manual_speed_boost: 0.0,
+            guidance_mode: ProbeGuidanceMode::FastKinematic,
+            planned_transfer_dv_kms: 0.0,
+            mcc_delta_v_remaining_kms: 0.0,
+            gravity_assist_dv_kms: 0.0,
+            gravity_assist_count: 0,
+            last_assist_body: None,
+            landing_altitude_frac: 0.0,
         }
     }
 
@@ -99,6 +143,23 @@ pub struct FlightComputer {
 #[derive(Component, Debug, Clone)]
 pub struct LaunchProbeRequest {
     pub target: Entity,
+    pub guidance_mode: ProbeGuidanceMode,
+}
+
+impl LaunchProbeRequest {
+    pub fn fast(target: Entity) -> Self {
+        Self {
+            target,
+            guidance_mode: ProbeGuidanceMode::FastKinematic,
+        }
+    }
+
+    pub fn ballistic(target: Entity) -> Self {
+        Self {
+            target,
+            guidance_mode: ProbeGuidanceMode::BallisticTransfer,
+        }
+    }
 }
 
 #[derive(Resource, Default)]
@@ -289,15 +350,15 @@ fn process_launch_requests(
         });
 
         let dist_to_target = to_target.length();
-        let spawn_offset = (origin_vis_rad * 1.25).min(dist_to_target * 0.20).max(1e-6);
+        let spawn_offset = compute_launch_spawn_offset(
+            req.guidance_mode,
+            origin_entity,
+            origin_pos,
+            origin_vis_rad,
+            dist_to_target,
+            &candidates,
+        );
         let start_pos = origin_pos + dir * spawn_offset;
-        let initial_boost = (dist_to_target * 5.0).clamp(0.8, 4.0);
-        let base_vel = if dist_to_target < 0.05 {
-            target_vel
-        } else {
-            origin_vel
-        };
-        let start_vel = base_vel + dir * initial_boost;
 
         probe_counter.0 += 1;
         let probe_id = probe_counter.0;
@@ -309,49 +370,39 @@ fn process_launch_requests(
             (ProbeType::Rover, "Rover")
         };
 
-        let full_name = format!("🚀 {probe_label} #{probe_id} (to {target_name})");
-        let min_vis_r = config
-            .as_ref()
-            .map_or(0.00035, |c| c.min_body_visual_radius * 0.45);
-
-        let probe_bundle = (
-            SpaceProbe::new(probe_type, probe_id),
-            FlightComputer {
-                target_entity: effective_target,
-                target_name: target_name.clone(),
-                launch_pos: start_pos,
-                distance_to_target: dist_to_target,
-                relative_speed: initial_boost,
-            },
-            SimPosition(start_pos),
-            SimVelocity(start_vel),
-            SimAcceleration::default(),
-            Mass(0.0),
-            Radius(if is_orbiter { 1.5e-11 } else { 1.0e-11 }),
-            Temperature(290.0),
-            Composition::metal_rich(),
-            CelestialBody {
-                body_type: BodyType::Asteroid,
-                name: full_name.clone(),
-            },
-            (
-                Transform::from_translation(
-                    opt_origin
-                        .as_deref()
-                        .copied()
-                        .unwrap_or_default()
-                        .to_render(start_pos),
-                )
-                .with_scale(Vec3::splat(min_vis_r)),
-                GlobalTransform::default(),
-                Visibility::default(),
-                InheritedVisibility::default(),
-                ViewVisibility::default(),
-                crate::rendering::bodies::VisualBody,
-            ),
+        let mut space_probe = SpaceProbe::new(probe_type, probe_id);
+        let (start_vel, initial_rel_speed) = configure_probe_launch_trajectory(
+            req.guidance_mode,
+            &mut space_probe,
+            origin_pos,
+            origin_vel,
+            target_pos,
+            target_vel,
+            dir,
+            dist_to_target,
+            &candidates,
         );
 
-        let probe_entity = commands.spawn(probe_bundle).id();
+        let mode_tag = if req.guidance_mode == ProbeGuidanceMode::BallisticTransfer {
+            " [Hohmann]"
+        } else {
+            ""
+        };
+        let full_name = format!("🚀 {probe_label} #{probe_id}{mode_tag} (to {target_name})");
+        let probe_entity = spawn_launched_probe_entity(
+            &mut commands,
+            space_probe,
+            effective_target,
+            &target_name,
+            &full_name,
+            start_pos,
+            start_vel,
+            dist_to_target,
+            initial_rel_speed,
+            is_orbiter,
+            config.as_deref(),
+            opt_origin.as_deref(),
+        );
 
         if let (Some(meshes), Some(materials)) = (&mut opt_meshes, &mut opt_materials) {
             spawn_probe_mesh_hierarchy(
@@ -374,6 +425,87 @@ fn process_launch_requests(
 
         bevy::log::info!("🚀 {} launched toward {}", full_name, target_name);
     }
+}
+
+fn compute_launch_spawn_offset(
+    guidance_mode: ProbeGuidanceMode,
+    origin_entity: Entity,
+    origin_pos: DVec3,
+    origin_vis_rad: f64,
+    dist_to_target: f64,
+    candidates: &Query<LaunchCandidateData, Without<SpaceProbe>>,
+) -> f64 {
+    // Only use patched-conic SOI departure offset for interplanetary transfers;
+    // cislunar / local-satellite transfers (dist < 0.05 AU) stay inside the host planet's SOI.
+    let origin_soi =
+        if guidance_mode == ProbeGuidanceMode::BallisticTransfer && dist_to_target >= 0.05 {
+            let origin_mass = candidates
+                .get(origin_entity)
+                .ok()
+                .and_then(|(_, _, _, opt_m, ..)| opt_m.map(|m| m.0))
+                .unwrap_or(0.0);
+            let origin_r_orb = origin_pos.length().max(0.05);
+            transfer::compute_sphere_of_influence_au(origin_mass, origin_r_orb, 1.0) * 1.15
+        } else {
+            0.0
+        };
+    (origin_vis_rad * 1.25)
+        .max(origin_soi)
+        .min(dist_to_target * 0.20)
+        .max(1e-6)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Spawning a launched probe bundles flight computer, kinematics, and visual transform components"
+)]
+fn spawn_launched_probe_entity(
+    commands: &mut Commands,
+    space_probe: SpaceProbe,
+    effective_target: Entity,
+    target_name: &str,
+    full_name: &str,
+    start_pos: DVec3,
+    start_vel: DVec3,
+    dist_to_target: f64,
+    initial_rel_speed: f64,
+    is_orbiter: bool,
+    config: Option<&SimulationConfig>,
+    opt_origin: Option<&crate::rendering::origin::RenderOrigin>,
+) -> Entity {
+    let min_vis_r = config.map_or(0.00035, |c| c.min_body_visual_radius * 0.45);
+    let render_pos = opt_origin.copied().unwrap_or_default().to_render(start_pos);
+    commands
+        .spawn((
+            space_probe,
+            FlightComputer {
+                target_entity: effective_target,
+                target_name: target_name.to_string(),
+                launch_pos: start_pos,
+                distance_to_target: dist_to_target,
+                relative_speed: initial_rel_speed,
+            },
+            SimPosition(start_pos),
+            SimVelocity(start_vel),
+            SimAcceleration::default(),
+            Mass(0.0),
+            Radius(if is_orbiter { 1.5e-11 } else { 1.0e-11 }),
+            Temperature(290.0),
+            Composition::metal_rich(),
+            CelestialBody {
+                body_type: BodyType::Asteroid,
+                name: full_name.to_string(),
+            },
+            (
+                Transform::from_translation(render_pos).with_scale(Vec3::splat(min_vis_r)),
+                GlobalTransform::default(),
+                Visibility::default(),
+                InheritedVisibility::default(),
+                ViewVisibility::default(),
+                crate::rendering::bodies::VisualBody,
+            ),
+        ))
+        .id()
 }
 
 type GizmoTargetQueryData<'a> = (
@@ -620,11 +752,84 @@ type LaunchCandidateData<'a> = (
     Entity,
     &'a crate::simulation::components::SimPosition,
     &'a crate::simulation::components::SimVelocity,
+    Option<&'a Mass>,
     Option<&'a Radius>,
     &'a CelestialBody,
     Option<&'a crate::simulation::components::BiosphereState>,
     Option<&'a crate::simulation::components::CentralStar>,
 );
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Computes either fast kinematic or ballistic Hohmann departure kinematics at launch"
+)]
+fn configure_probe_launch_trajectory(
+    guidance_mode: ProbeGuidanceMode,
+    probe: &mut SpaceProbe,
+    origin_pos: DVec3,
+    origin_vel: DVec3,
+    target_pos: DVec3,
+    target_vel: DVec3,
+    dir: DVec3,
+    dist_to_target: f64,
+    candidates: &Query<LaunchCandidateData, Without<SpaceProbe>>,
+) -> (DVec3, f64) {
+    probe.guidance_mode = guidance_mode;
+    if guidance_mode == ProbeGuidanceMode::BallisticTransfer {
+        // Local-system / cislunar transfer (e.g. Earth -> Moon, Jupiter -> Europa):
+        // inject a planetocentric Trans-Lunar Injection (TLI) burn directly toward the satellite
+        // with enough energy to climb out of the host planet's gravity well.
+        if dist_to_target < 0.05 {
+            let origin_mass = candidates
+                .iter()
+                .find(|(_, p, ..)| (p.0 - origin_pos).length() < 1e-6)
+                .and_then(|(_, _, _, opt_m, ..)| opt_m.map(|m| m.0))
+                .unwrap_or(0.0);
+            let r_dep = (dist_to_target * 0.20).max(1e-4);
+            let v_climb = (2.0 * crate::utils::constants::G_ASTRO * origin_mass / r_dep).sqrt();
+            let tli_speed = (v_climb + (dist_to_target * 12.0).clamp(0.18, 0.75)).min(2.5);
+            let tli_dv_kms = tli_speed * crate::utils::constants::AU_PER_YR_TO_KM_PER_S;
+            probe.planned_transfer_dv_kms = tli_dv_kms;
+            probe.mcc_delta_v_remaining_kms = 16.0;
+            probe.latest_assay =
+                format!("Trans-lunar ballistic injection complete (TLI Δv {tli_dv_kms:.2} km/s)");
+            return (target_vel + dir * tli_speed, tli_speed);
+        }
+
+        let mut star_pos = DVec3::ZERO;
+        let mut star_vel = DVec3::ZERO;
+        let mut star_mass = 1.0_f64;
+        let mut best_star_mass = 0.0_f64;
+        for (_, pos, vel, opt_m, _, body, _, opt_star) in candidates.iter() {
+            let m = opt_m.map_or(0.0, |mass| mass.0);
+            if (opt_star.is_some() || body.body_type.is_star_or_remnant()) && m >= best_star_mass {
+                best_star_mass = m;
+                star_pos = pos.0;
+                star_vel = vel.0;
+                star_mass = m.max(0.08);
+            }
+        }
+        let hohmann = transfer::compute_hohmann_transfer(
+            origin_pos, origin_vel, target_pos, target_vel, star_pos, star_vel, star_mass,
+        );
+        probe.planned_transfer_dv_kms = hohmann.total_delta_v_kms;
+        probe.mcc_delta_v_remaining_kms = (hohmann.total_delta_v_kms * 0.85).clamp(8.0, 30.0);
+        probe.latest_assay = format!(
+            "Ballistic Hohmann injection complete (Δv₁ {:.2} km/s, total Δv {:.2} km/s, ToF ≈ {:.2} yr)",
+            hohmann.departure_delta_v_kms, hohmann.total_delta_v_kms, hohmann.transfer_time_yr
+        );
+        let rel_speed = (hohmann.departure_vel_au_yr - target_vel).length();
+        (hohmann.departure_vel_au_yr, rel_speed)
+    } else {
+        let initial_boost = (dist_to_target * 5.0).clamp(0.8, 4.0);
+        let base_vel = if dist_to_target < 0.05 {
+            target_vel
+        } else {
+            origin_vel
+        };
+        (base_vel + dir * initial_boost, initial_boost)
+    }
+}
 
 fn find_launch_origin(
     req_target: Entity,
@@ -638,7 +843,7 @@ fn find_launch_origin(
     let mut origin_body_type = BodyType::TerrestrialPlanet;
     let mut origin_name = "Solar Launch Station".to_string();
 
-    for (ent, pos, vel, opt_r, body, opt_bio, opt_star) in candidates.iter() {
+    for (ent, pos, vel, _opt_m, opt_r, body, opt_bio, opt_star) in candidates.iter() {
         let rad = opt_r.map_or(0.005, |r| r.0);
         if let Some(bio) = opt_bio {
             let score = 100.0 + bio.technosignature * 50.0;
@@ -707,7 +912,7 @@ fn resolve_destination_target(
         let mut best_target_score = -1000.0f32;
         let mut chosen_target = None;
 
-        for (ent, pos, vel, opt_r, body, _opt_bio, opt_star) in candidates.iter() {
+        for (ent, pos, vel, _opt_m, opt_r, body, _opt_bio, opt_star) in candidates.iter() {
             if ent == origin_entity || opt_star.is_some() {
                 continue;
             }

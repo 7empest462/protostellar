@@ -343,7 +343,7 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
         && r_cell <= max_promo_r)
     {
         // Priority bias: circumplanetary moon sub-disks > snow-line/traps/belts > general disk
-        let base_pass = select(select(120u, 240u, in_belt), 360u, in_trap);
+        let base_pass = select(select(28u, 200u, in_belt), 260u, in_trap);
         let pass_thresh = select(base_pass, 960u, in_cpd_zone);
         if ((cell_hash & 1023u) < pass_thresh) {
             let w_sum = max(f32(atomicLoad(&cells[cell_idx].weight_sum)), 1.0);

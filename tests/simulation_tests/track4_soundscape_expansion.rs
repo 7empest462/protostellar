@@ -324,6 +324,7 @@ fn test_track4_event_cues_route_distinct_handles_and_filter_dust_merges() {
         deep_space_escape: false,
         station_hold: false,
         manual_speed_boost: 0.0,
+        ..Default::default()
     };
     app.world_mut().spawn(base_probe.clone());
     app.update();

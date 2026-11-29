@@ -508,3 +508,134 @@ fn test_relativistic_binary_remains_bound_across_orbit() {
         pos.length()
     );
 }
+
+#[test]
+fn test_solar_nebula_prevents_runaway_gas_cloning_and_preserves_earth_and_orbits() {
+    use bevy::math::DVec3;
+    use protostellar::game::phases::LateHeavyBombardmentState;
+    use protostellar::simulation::accretion::gas::direct_nebular_gas_accretion;
+    use protostellar::simulation::components::*;
+    use protostellar::simulation::pebble_accretion::apply_pebble_accretion;
+    use protostellar::simulation::physics::{is_body_bound_to_star, step_physics_simulation};
+    use protostellar::simulation::resources::*;
+    use protostellar::simulation::scenarios::{
+        ActiveScenarioState, ScenarioPreset, spawn_solar_nebula_mmsn,
+    };
+    use protostellar::utils::constants::{
+        EARTH_MASS_SOLAR, EARTH_RADIUS_AU, G_ASTRO, JUPITER_MASS_SOLAR,
+    };
+
+    let mut app = App::new();
+    app.init_resource::<SimulationConfig>()
+        .init_resource::<TimeWarp>()
+        .init_resource::<SimTime>()
+        .init_resource::<DiskParameters>()
+        .init_resource::<EnergyMonitor>()
+        .init_resource::<ActiveScenarioState>()
+        .init_resource::<LateHeavyBombardmentState>()
+        .init_resource::<PlayerInteractionState>()
+        .add_systems(
+            Update,
+            (
+                step_physics_simulation,
+                apply_pebble_accretion.after(step_physics_simulation),
+                direct_nebular_gas_accretion.after(apply_pebble_accretion),
+            ),
+        );
+
+    let mut disk_params = DiskParameters::default();
+    spawn_solar_nebula_mmsn(&mut app.world_mut().commands(), &mut disk_params);
+    *app.world_mut().resource_mut::<DiskParameters>() = disk_params;
+    app.world_mut()
+        .resource_mut::<ActiveScenarioState>()
+        .current_preset = ScenarioPreset::SolarNebulaMmsn;
+    app.world_mut().resource_mut::<TimeWarp>().multiplier = 200.0;
+
+    // Inject 4 simulated GPU-nucleated minor clumps in the 5..8 AU giant zone (the exact
+    // "Pl-5AU" clumps that previously cloned into a 15 M_J Super-Jupiter and scattered Earth).
+    let mut injected_clumps = Vec::new();
+    for (idx, r_au) in [5.0_f64, 5.5, 6.2, 8.0].into_iter().enumerate() {
+        let angle = (idx as f64) * 1.4 + 0.7;
+        let v_k = (G_ASTRO / r_au).sqrt();
+        let ent = app
+            .world_mut()
+            .spawn((
+                CelestialBody {
+                    name: format!("Planet-{r_au:.0}AU"),
+                    body_type: BodyType::Asteroid,
+                },
+                Mass(0.0005 * EARTH_MASS_SOLAR),
+                Radius(EARTH_RADIUS_AU * 0.2),
+                SimPosition(DVec3::new(r_au * angle.cos(), 0.0, r_au * angle.sin())),
+                SimVelocity(DVec3::new(-v_k * angle.sin(), 0.0, v_k * angle.cos())),
+                SimAcceleration::default(),
+                Composition::icy(),
+            ))
+            .id();
+        injected_clumps.push(ent);
+    }
+
+    // Advance ~1,500 simulated years (beyond the 1,217 yr mark from the bug report)
+    for _ in 0..300 {
+        {
+            let mut st = app.world_mut().resource_mut::<SimTime>();
+            st.current_dt_yr = 5.0;
+            st.elapsed_years += 5.0;
+        }
+        app.update();
+    }
+
+    // 1. Injected 5..8 AU minor clumps must stay minor bodies (< 0.05 M_earth), NOT 1.5 M_J gas giants
+    for ent in injected_clumps {
+        if let Some(m) = app.world().get::<Mass>(ent) {
+            assert!(
+                m.0 < 0.05 * EARTH_MASS_SOLAR,
+                "Minor clump in Jupiter/Saturn gap must stay pebble/gas-starved, got {:.3} M_earth",
+                m.0 / EARTH_MASS_SOLAR
+            );
+        }
+    }
+
+    // 2. Earth must remain a rocky terrestrial planet bound near ~1 AU, and NO 3+ M_J Super-Jupiter may form
+    let mut earth_ok = false;
+    let mut max_planet_mass_mj = 0.0_f64;
+    let mut q = app.world_mut().query::<(
+        &CelestialBody,
+        &Mass,
+        &SimPosition,
+        &SimVelocity,
+        &Composition,
+    )>();
+    for (body, mass, pos, vel, comp) in q.iter(app.world()) {
+        if body.body_type.is_star_or_remnant() {
+            continue;
+        }
+        max_planet_mass_mj = max_planet_mass_mj.max(mass.0 / JUPITER_MASS_SOLAR);
+        if body.name == "Earth" {
+            earth_ok = true;
+            assert_eq!(
+                body.body_type,
+                BodyType::TerrestrialPlanet,
+                "Earth must remain TerrestrialPlanet, not {:?}",
+                body.body_type
+            );
+            assert!(
+                mass.0 < 2.0 * EARTH_MASS_SOLAR && comp.gas_frac < 0.05,
+                "Earth must not bloat into a gas giant (mass={:.2} M_earth, gas_frac={:.3})",
+                mass.0 / EARTH_MASS_SOLAR,
+                comp.gas_frac
+            );
+            assert!(
+                is_body_bound_to_star(pos.0, vel.0, DVec3::ZERO, 1.0, mass.0)
+                    && (pos.0.length() - 1.0).abs() < 0.35,
+                "Earth must remain bound near 1 AU, got r={:.2} AU",
+                pos.0.length()
+            );
+        }
+    }
+    assert!(earth_ok, "Earth must still exist in SolarNebulaMmsn");
+    assert!(
+        max_planet_mass_mj < 2.5,
+        "Solar Nebula must not spawn runaway Super-Jupiters (max={max_planet_mass_mj:.2} M_J)"
+    );
+}

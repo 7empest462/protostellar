@@ -1,7 +1,8 @@
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
-use super::{FlightComputer, ProbeStatus, ProbeType, SpaceProbe};
+use super::transfer::synthesize_probe_assay;
+use super::{FlightComputer, ProbeGuidanceMode, ProbeStatus, ProbeType, SpaceProbe};
 use crate::game::ui::NotificationToast;
 use crate::simulation::components::celestial::SpinState;
 use crate::simulation::components::{
@@ -11,7 +12,7 @@ use crate::simulation::components::{
 use crate::simulation::resources::{SimTime, SimulationConfig};
 use crate::utils::constants::{AU_TO_KM, EARTH_MASS_SOLAR, G_ASTRO};
 
-type NavigationTargetData<'a> = (
+pub type NavigationTargetData<'a> = (
     Entity,
     &'a SimPosition,
     &'a SimVelocity,
@@ -37,6 +38,7 @@ pub fn probe_navigation_system(
     camera_query: Query<&crate::rendering::camera::PanOrbitCamera>,
     sim_time: Res<SimTime>,
     time_warp: Res<crate::simulation::resources::TimeWarp>,
+    time: Option<Res<Time>>,
     config: Option<Res<SimulationConfig>>,
     opt_techs: Option<Res<crate::simulation::economy::UnlockedTechs>>,
     mut toast: Option<ResMut<NotificationToast>>,
@@ -47,33 +49,38 @@ pub fn probe_navigation_system(
     } else {
         sim_time.current_dt_yr.max(0.0)
     };
+    let real_dt_secs = if is_paused {
+        0.0
+    } else {
+        time.as_deref().map_or(1.0 / 60.0, Time::delta_secs)
+    };
     let surface_cam_active = camera_query.iter().any(|c| c.surface_horizon_mode);
     let rover_dt = if surface_cam_active { 0.0 } else { dt };
     let primary_star = resolve_primary_star_kinematics(&targets);
+    let has_ballistic_in_transit = dt > 0.0
+        && probes.iter().any(|(_, _, p, _, _)| {
+            p.status == ProbeStatus::Transit
+                && p.guidance_mode == ProbeGuidanceMode::BallisticTransfer
+                && !p.deep_space_escape
+                && !p.station_hold
+        });
+    let gravity_sources = if has_ballistic_in_transit {
+        super::transfer::collect_ballistic_gravity_sources(&targets, primary_star)
+    } else {
+        Vec::new()
+    };
 
     for (mut probe_vel, mut probe_pos, mut probe, mut computer, mut opt_rad) in probes.iter_mut() {
-        if probe.deep_space_escape || probe.station_hold {
-            if probe.deep_space_escape {
-                step_deep_space_escape_probe(
-                    &mut probe_pos.0,
-                    &mut probe_vel.0,
-                    &mut probe,
-                    &mut computer,
-                    dt,
-                    sim_time.elapsed_years,
-                    opt_techs.as_deref(),
-                );
-            } else {
-                step_station_hold_probe(
-                    &mut probe_pos.0,
-                    &mut probe_vel.0,
-                    &mut probe,
-                    &mut computer,
-                    primary_star,
-                    dt,
-                    sim_time.elapsed_years,
-                );
-            }
+        if step_manual_override_probe(
+            &mut probe_pos.0,
+            &mut probe_vel.0,
+            &mut probe,
+            &mut computer,
+            primary_star,
+            dt,
+            sim_time.elapsed_years,
+            opt_techs.as_deref(),
+        ) {
             continue;
         }
 
@@ -107,43 +114,38 @@ pub fn probe_navigation_system(
             computer.relative_speed = (probe_vel.0 - target_vel.0).length();
 
             let threshold = (vis_rad * 2.8).clamp(1e-6, 0.25);
-            let arrived = if distance > threshold && probe.status == ProbeStatus::Transit {
-                dt > 0.0
-                    && steer_probe_transit(
-                        &mut probe_pos.0,
-                        &mut probe_vel.0,
-                        target_pos.0,
-                        target_vel.0,
-                        distance,
-                        threshold,
-                        dt,
-                        probe.manual_speed_boost,
-                        opt_techs.as_deref(),
-                    )
-            } else {
-                true
-            };
+            let arrived = step_probe_transit_phase(
+                &mut probe_pos.0,
+                &mut probe_vel.0,
+                &mut probe,
+                &mut computer,
+                target_pos.0,
+                target_vel.0,
+                target_mass_solar,
+                vis_rad,
+                distance,
+                threshold,
+                primary_star,
+                &gravity_sources,
+                dt,
+                opt_techs.as_deref(),
+            );
 
             if arrived {
-                let is_giant_world = matches!(
-                    target_body.body_type,
-                    crate::simulation::components::BodyType::GasGiant
-                        | crate::simulation::components::BodyType::IceGiant
-                ) || opt_comp.is_some_and(|c| c.normalized().gas_frac > 0.20);
-                if is_giant_world && probe.probe_type == ProbeType::Rover {
-                    probe.probe_type = ProbeType::Orbiter;
-                }
                 handle_probe_arrival(
                     &mut probe,
                     &computer,
                     &mut probe_pos,
                     &mut probe_vel,
+                    opt_rad.as_deref_mut(),
+                    target_body.body_type,
                     target_pos.0,
                     target_vel.0,
                     target_mass_solar,
                     radius,
                     vis_rad,
                     rover_dt,
+                    real_dt_secs,
                     sim_time.elapsed_years,
                     opt_spin,
                     opt_comp,
@@ -151,12 +153,6 @@ pub fn probe_navigation_system(
                     &mut opt_bio,
                     &mut toast,
                 );
-                if probe.status == ProbeStatus::Landed
-                    && let Some(ref mut r) = opt_rad
-                    && r.0 > 1e-10
-                {
-                    r.0 = 1.0e-11;
-                }
             }
             update_probe_orientation(
                 &mut probe,
@@ -170,6 +166,102 @@ pub fn probe_navigation_system(
         } else {
             step_signal_lost_probe(&mut probe_pos.0, probe_vel.0, &mut probe, &mut computer, dt);
         }
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Dispatches manual deep-space escape or heliocentric stationkeeping overrides"
+)]
+fn step_manual_override_probe(
+    probe_pos: &mut DVec3,
+    probe_vel: &mut DVec3,
+    probe: &mut SpaceProbe,
+    computer: &mut FlightComputer,
+    primary_star: (DVec3, DVec3, f64),
+    dt: f64,
+    elapsed_years: f64,
+    opt_techs: Option<&crate::simulation::economy::UnlockedTechs>,
+) -> bool {
+    if !probe.deep_space_escape && !probe.station_hold {
+        return false;
+    }
+    if probe.deep_space_escape {
+        step_deep_space_escape_probe(
+            probe_pos,
+            probe_vel,
+            probe,
+            computer,
+            dt,
+            elapsed_years,
+            opt_techs,
+        );
+    } else {
+        step_station_hold_probe(
+            probe_pos,
+            probe_vel,
+            probe,
+            computer,
+            primary_star,
+            dt,
+            elapsed_years,
+        );
+    }
+    true
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Routes probe transit step between ballistic N-body transfer and fast kinematic guidance"
+)]
+fn step_probe_transit_phase(
+    probe_pos: &mut DVec3,
+    probe_vel: &mut DVec3,
+    probe: &mut SpaceProbe,
+    computer: &mut FlightComputer,
+    target_pos: DVec3,
+    target_vel: DVec3,
+    target_mass_solar: f64,
+    vis_rad: f64,
+    distance: f64,
+    threshold: f64,
+    primary_star: (DVec3, DVec3, f64),
+    gravity_sources: &[super::transfer::BallisticGravitySource],
+    dt: f64,
+    opt_techs: Option<&crate::simulation::economy::UnlockedTechs>,
+) -> bool {
+    if distance <= threshold || probe.status != ProbeStatus::Transit {
+        return true;
+    }
+    if dt <= 0.0 {
+        return false;
+    }
+    if probe.guidance_mode == ProbeGuidanceMode::BallisticTransfer {
+        super::transfer::step_ballistic_probe_nbody(
+            probe_pos,
+            probe_vel,
+            probe,
+            computer,
+            target_pos,
+            target_vel,
+            target_mass_solar,
+            vis_rad,
+            primary_star,
+            gravity_sources,
+            dt,
+        )
+    } else {
+        steer_probe_transit(
+            probe_pos,
+            probe_vel,
+            target_pos,
+            target_vel,
+            distance,
+            threshold,
+            dt,
+            probe.manual_speed_boost,
+            opt_techs,
+        )
     }
 }
 
@@ -499,12 +591,15 @@ fn handle_probe_arrival(
     computer: &FlightComputer,
     probe_pos: &mut SimPosition,
     probe_vel: &mut SimVelocity,
+    opt_rad: Option<&mut Radius>,
+    target_body_type: crate::simulation::components::BodyType,
     target_pos: DVec3,
     target_vel: DVec3,
     target_mass_solar: f64,
     physical_rad_au: f64,
     vis_rad: f64,
     dt: f64,
+    real_dt_secs: f32,
     elapsed_years: f64,
     opt_spin: Option<&SpinState>,
     opt_comp: Option<&Composition>,
@@ -512,6 +607,15 @@ fn handle_probe_arrival(
     opt_bio: &mut Option<Mut<'_, BiosphereState>>,
     toast: &mut Option<ResMut<NotificationToast>>,
 ) {
+    let is_giant_world = matches!(
+        target_body_type,
+        crate::simulation::components::BodyType::GasGiant
+            | crate::simulation::components::BodyType::IceGiant
+    ) || opt_comp.is_some_and(|c| c.normalized().gas_frac > 0.20);
+    if is_giant_world && probe.probe_type == ProbeType::Rover {
+        probe.probe_type = ProbeType::Orbiter;
+    }
+
     let just_arrived = probe.status == ProbeStatus::Transit;
     let to_target = if just_arrived {
         target_pos - probe_pos.0
@@ -550,6 +654,7 @@ fn handle_probe_arrival(
             physical_rad_au,
             vis_rad,
             dt,
+            real_dt_secs,
             elapsed_years,
             just_arrived,
             opt_spin,
@@ -558,6 +663,13 @@ fn handle_probe_arrival(
             opt_bio,
             toast,
         ),
+    }
+
+    if probe.status == ProbeStatus::Landed
+        && let Some(r) = opt_rad
+        && r.0 > 1e-10
+    {
+        r.0 = 1.0e-11;
     }
 }
 
@@ -677,6 +789,7 @@ fn handle_rover_arrival_and_traverse(
     physical_rad_au: f64,
     vis_rad: f64,
     dt: f64,
+    real_dt_secs: f32,
     elapsed_years: f64,
     just_arrived: bool,
     opt_spin: Option<&SpinState>,
@@ -708,6 +821,7 @@ fn handle_rover_arrival_and_traverse(
         probe.landed_unspun_pos = Some(unspun);
         probe.rover_heading_unspun = Some(initial_heading);
         probe.arrival_time = Some(elapsed_years);
+        probe.landing_altitude_frac = 0.25;
         probe.traverse_trail_unspun.clear();
         probe.traverse_trail_unspun.push(unspun);
         probe.samples_collected = 1;
@@ -721,6 +835,10 @@ fn handle_rover_arrival_and_traverse(
             opt_climate,
             opt_bio.as_deref(),
         );
+    } else if probe.landing_altitude_frac > 0.0 {
+        // Smooth retro-thruster powered descent (~4 seconds real-time, or instant at high warp)
+        let descent_step = (real_dt_secs * 0.0625).max((dt * 400.0) as f32);
+        probe.landing_altitude_frac = (probe.landing_altitude_frac - descent_step).max(0.0);
     } else {
         advance_rover_geodesic_step(
             probe,
@@ -736,7 +854,8 @@ fn handle_rover_arrival_and_traverse(
     let unspun_pos = probe.landed_unspun_pos.unwrap_or(DVec3::Y);
     let rotated_dir = DQuat::from_axis_angle(spin_dir, spin_angle) * unspun_pos;
 
-    probe_pos.0 = target_pos + rotated_dir * (vis_rad * 1.008);
+    let alt_factor = 1.0005 + f64::from(probe.landing_altitude_frac.max(0.0));
+    probe_pos.0 = target_pos + rotated_dir * (vis_rad * alt_factor);
     probe_vel.0 = target_vel;
 
     if just_arrived {
@@ -823,75 +942,6 @@ fn advance_rover_geodesic_step(
                 opt_climate,
                 opt_bio.as_deref(),
             );
-        }
-    }
-}
-
-fn synthesize_probe_assay(
-    probe_type: ProbeType,
-    sample_index: u32,
-    opt_comp: Option<&Composition>,
-    opt_climate: Option<&PlanetaryClimate>,
-    opt_bio: Option<&BiosphereState>,
-) -> String {
-    if let Some(bio) = opt_bio
-        && bio.biomass_coverage_frac > 0.05
-    {
-        let pigment_str = bio.flora_pigment.label();
-        return match probe_type {
-            ProbeType::Rover => format!(
-                "Core #{sample_index}: Organic microfossils & {pigment_str} biosignatures confirmed (O2: {:.1}%)",
-                bio.oxygen_fraction * 100.0
-            ),
-            ProbeType::Orbiter => format!(
-                "Pass #{sample_index}: Red-edge reflectance & O2/CH4 disequilibrium ({pigment_str})"
-            ),
-        };
-    }
-
-    if let Some(bio) = opt_bio
-        && (bio.hydrothermal_biomass >= 0.05 || bio.subsurface_ocean_habitability >= 0.35)
-    {
-        return match probe_type {
-            ProbeType::Rover => format!(
-                "Core #{sample_index}: Cryovolcanic ice-plume biosignatures! Hydrothermal H2/CH4 & complex organics from subsurface ocean (Vent Biomass: {:.0}%)",
-                bio.hydrothermal_biomass * 100.0
-            ),
-            ProbeType::Orbiter => format!(
-                "Pass #{sample_index}: Subsurface ocean plume spectroscopy! Molecular H2, silica nanoparticles & hydrothermal biosignatures (Habitability: {:.0}%)",
-                bio.subsurface_ocean_habitability * 100.0
-            ),
-        };
-    }
-
-    let temp_k = opt_climate.map_or(280.0, |c| c.surface_temperature_k);
-    let comp = opt_comp.copied().unwrap_or_else(Composition::rocky);
-    match probe_type {
-        ProbeType::Rover => {
-            if comp.ice_frac > 0.20 || temp_k < 245.0 {
-                format!(
-                    "Core #{sample_index}: Cryogenic H2O/CO2 clathrate ice & hydrated phyllosilicates ({temp_k:.0} K)"
-                )
-            } else if comp.metal_frac > 0.35 {
-                format!(
-                    "Core #{sample_index}: High-density Fe-Ni metallic regolith & olivine basalts ({temp_k:.0} K)"
-                )
-            } else {
-                format!(
-                    "Core #{sample_index}: Basaltic silicate crust & ancient evaporite sulfates ({temp_k:.0} K)"
-                )
-            }
-        }
-        ProbeType::Orbiter => {
-            if comp.gas_frac > 0.30 {
-                format!(
-                    "Pass #{sample_index}: Deep H2/He convective bands & ammonia-ice cloud decks ({temp_k:.0} K)"
-                )
-            } else {
-                format!(
-                    "Pass #{sample_index}: Gravimetric crustal mapping & IR thermal emission survey ({temp_k:.0} K)"
-                )
-            }
         }
     }
 }

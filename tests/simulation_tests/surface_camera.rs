@@ -117,6 +117,7 @@ fn test_surface_horizon_camera_pose_and_rover_drive() {
         deep_space_escape: false,
         station_hold: false,
         manual_speed_boost: 0.0,
+        ..Default::default()
     };
     apply_manual_rover_drive(&mut rover, 0.05, 0.02, EARTH_RADIUS_AU);
     assert!(

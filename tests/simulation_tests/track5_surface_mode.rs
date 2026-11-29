@@ -231,6 +231,7 @@ fn test_surface_mode_rover_pauses_autonomous_wandering_and_upgrades_host_hires_m
                 deep_space_escape: false,
                 station_hold: false,
                 manual_speed_boost: 0.0,
+                ..Default::default()
             },
             FlightComputer {
                 target_entity: earth,

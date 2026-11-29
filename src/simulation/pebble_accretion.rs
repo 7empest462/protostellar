@@ -293,6 +293,19 @@ pub fn apply_pebble_accretion(
     let star_mass = disk_params.central_star_mass;
     let snow = disk_params.snow_line_au;
 
+    // Collect existing giant planets that have already carved pebble-isolation pressure bumps.
+    // Minor bodies (< 1 M_earth) inside a giant planet's feeding annulus are pebble-starved
+    // so naturally formed asteroids, Trojans, and comets stay minor bodies instead of cloning
+    // into dozens of duplicate gas giants.
+    let mut giant_annuli: smallvec::SmallVec<[(Entity, f64); 8]> = smallvec::SmallVec::new();
+    for (ent, m, pos, _, _, body, ..) in bodies_query.iter() {
+        let is_giant = matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant)
+            || m.0 >= 0.05 * JUPITER_MASS_SOLAR;
+        if is_giant {
+            giant_annuli.push((ent, (pos.0 - star_pos).length()));
+        }
+    }
+
     for (
         entity,
         mut mass,
@@ -311,6 +324,16 @@ pub fn apply_pebble_accretion(
 
         let r_au = (pos.0 - star_pos).length();
         if r_au < disk_params.inner_radius_au || r_au > disk_params.outer_radius_au {
+            continue;
+        }
+
+        let is_minor_body = mass.0 < EARTH_MASS_SOLAR
+            && !matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant);
+        if is_minor_body
+            && giant_annuli
+                .iter()
+                .any(|&(g_ent, r_g)| g_ent != entity && r_au >= r_g * 0.65 && r_au <= r_g * 1.45)
+        {
             continue;
         }
 

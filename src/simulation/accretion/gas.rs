@@ -487,6 +487,9 @@ pub fn direct_nebular_gas_accretion(
     let is_massive_disk =
         disk_params.disk_mass > 0.001 && (star_mass > 10.0 || disk_params.outer_radius_au > 100.0);
 
+    let (giant_annuli, total_giant_mass_inner_outer_au) =
+        collect_giant_gas_annuli(is_massive_disk, star_pos, &bodies_query);
+
     for (
         entity,
         mut mass,
@@ -513,8 +516,21 @@ pub fn direct_nebular_gas_accretion(
         let r_au = actual_r;
         let m = mass.0;
 
-        let (max_gas_mass, max_gas_frac, runaway_threshold_m_earth) =
-            calculate_gas_capacity_limits(r_au, is_massive_disk, &disk_params);
+        let Some((max_gas_mass, max_gas_frac, runaway_threshold_m_earth)) =
+            resolve_effective_gas_limits(
+                entity,
+                m,
+                r_au,
+                body.body_type,
+                comp.gas_frac,
+                is_massive_disk,
+                &disk_params,
+                &giant_annuli,
+                total_giant_mass_inner_outer_au,
+            )
+        else {
+            continue;
+        };
 
         if m >= max_gas_mass || (!is_massive_disk && comp.gas_frac >= max_gas_frac) {
             continue;
@@ -556,6 +572,86 @@ pub fn direct_nebular_gas_accretion(
             maybe_ignite_gas_accreted_star(&mut commands, entity, mass.0, &body, opt_ign);
         }
     }
+}
+
+#[allow(
+    clippy::type_complexity,
+    reason = "Queries existing giant planets to compute gap-carving annuli and gas reservoir budget"
+)]
+fn collect_giant_gas_annuli(
+    is_massive_disk: bool,
+    star_pos: DVec3,
+    bodies_query: &Query<
+        NebularGasBodyItem<'_>,
+        (
+            Without<CentralStar>,
+            Without<crate::simulation::terraforming::BombardmentProjectile>,
+        ),
+    >,
+) -> (smallvec::SmallVec<[(Entity, f64); 8]>, f64) {
+    let mut giant_annuli: smallvec::SmallVec<[(Entity, f64); 8]> = smallvec::SmallVec::new();
+    let mut total_giant_mass_4_15_au = 0.0_f64;
+    if !is_massive_disk {
+        for (ent, m, pos, _, _, body, ..) in bodies_query.iter() {
+            let is_giant = matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant)
+                || m.0 >= 0.08 * JUPITER_MASS_SOLAR;
+            if is_giant {
+                let r_g = (pos.0 - star_pos).length();
+                giant_annuli.push((ent, r_g));
+                if (4.5..=15.0).contains(&r_g) {
+                    total_giant_mass_4_15_au += m.0;
+                }
+            }
+        }
+    }
+    (giant_annuli, total_giant_mass_4_15_au)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Enforces giant gap starvation, MMSN gas reservoir conservation, and Pollack 5 M_earth core threshold"
+)]
+fn resolve_effective_gas_limits(
+    entity: Entity,
+    m: f64,
+    r_au: f64,
+    body_type: BodyType,
+    gas_frac: f64,
+    is_massive_disk: bool,
+    disk_params: &DiskParameters,
+    giant_annuli: &[(Entity, f64)],
+    total_giant_mass_4_15_au: f64,
+) -> Option<(f64, f64, f64)> {
+    const MMSN_GIANT_ZONE_RESERVOIR_SOLAR: f64 = 2.2 * JUPITER_MASS_SOLAR;
+    let is_existing_giant = matches!(body_type, BodyType::GasGiant | BodyType::IceGiant);
+
+    if !is_massive_disk {
+        if !is_existing_giant
+            && giant_annuli
+                .iter()
+                .any(|&(g_ent, r_g)| g_ent != entity && r_au >= r_g * 0.68 && r_au <= r_g * 1.42)
+        {
+            return None;
+        }
+        if (4.5..=15.0).contains(&r_au)
+            && total_giant_mass_4_15_au >= MMSN_GIANT_ZONE_RESERVOIR_SOLAR
+        {
+            return None;
+        }
+    }
+
+    let (mut max_gas_mass, mut max_gas_frac, runaway_threshold_m_earth) =
+        calculate_gas_capacity_limits(r_au, is_massive_disk, disk_params);
+
+    if !is_massive_disk && !is_existing_giant {
+        let core_mass_solar = m * (1.0 - gas_frac).clamp(0.0, 1.0);
+        if core_mass_solar < 5.0 * EARTH_MASS_SOLAR {
+            max_gas_frac = max_gas_frac.min(0.035);
+            max_gas_mass = max_gas_mass.min((m * 1.05).max(1.05 * EARTH_MASS_SOLAR));
+        }
+    }
+
+    Some((max_gas_mass, max_gas_frac, runaway_threshold_m_earth))
 }
 
 #[allow(

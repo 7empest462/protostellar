@@ -438,8 +438,21 @@ pub fn handle_shatter_and_life(
         ),
         UiButtonAction::LaunchProbe => {
             if let Some(target) = player_state.selected_entity {
-                commands.spawn(crate::simulation::probes::LaunchProbeRequest { target });
+                commands.spawn(crate::simulation::probes::LaunchProbeRequest::fast(target));
                 toast.message = "🚀 Probe launched towards target!".to_string();
+                toast.timer = 4.0;
+            } else {
+                toast.message = "⚠️ Please select a target planet first!".to_string();
+                toast.timer = 3.0;
+            }
+            true
+        }
+        UiButtonAction::LaunchBallisticProbe => {
+            if let Some(target) = player_state.selected_entity {
+                commands.spawn(crate::simulation::probes::LaunchProbeRequest::ballistic(
+                    target,
+                ));
+                toast.message = "🛰️ Ballistic Hohmann transfer probe injected!".to_string();
                 toast.timer = 4.0;
             } else {
                 toast.message = "⚠️ Please select a target planet first!".to_string();

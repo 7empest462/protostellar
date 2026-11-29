@@ -505,6 +505,9 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
         UiButtonAction::LaunchProbe => {
             "Launch a Space Probe: sends an Orbiter or Rover from a technologically advanced world (or star) to explore the selected target."
         }
+        UiButtonAction::LaunchBallisticProbe => {
+            "Launch a Ballistic Hohmann Probe: injects an N-body transfer ellipse with real gravity-assist flybys and R_SOI capture burn."
+        }
         UiButtonAction::ProbeEscapeBurn => {
             "Interstellar Escape Burn: breaks orbit and fires continuous outward thrusters away from the star to escape beyond 200+ AU."
         }

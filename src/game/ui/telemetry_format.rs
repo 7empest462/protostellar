@@ -795,21 +795,37 @@ pub fn append_probe_telemetry(
         crate::simulation::probes::ProbeType::Orbiter => "ORBITAL SURVEY PROBE",
         crate::simulation::probes::ProbeType::Rover => "SURFACE EXPLORATION ROVER",
     };
-    let status_label = match probe.status {
-        crate::simulation::probes::ProbeStatus::Transit => {
-            "EN ROUTE // AUTONOMOUS ION PROPULSION ACTIVE"
+    let guidance_label = match probe.guidance_mode {
+        crate::simulation::probes::ProbeGuidanceMode::FastKinematic => "FAST KINEMATIC ION",
+        crate::simulation::probes::ProbeGuidanceMode::BallisticTransfer => {
+            "BALLISTIC HOHMANN N-BODY"
         }
+    };
+    let status_label = match probe.status {
+        crate::simulation::probes::ProbeStatus::Transit => match probe.guidance_mode {
+            crate::simulation::probes::ProbeGuidanceMode::FastKinematic => {
+                "EN ROUTE // AUTONOMOUS ION PROPULSION ACTIVE"
+            }
+            crate::simulation::probes::ProbeGuidanceMode::BallisticTransfer => {
+                "EN ROUTE // BALLISTIC TRANSFER COAST & GRAVITY-ASSIST"
+            }
+        },
         crate::simulation::probes::ProbeStatus::InOrbit => {
             "STABLE ORBIT INSERTION // REMOTE SPECTROMETRY ACTIVE"
         }
         crate::simulation::probes::ProbeStatus::Landed => {
-            "SURFACE TOUCHDOWN // AUTONOMOUS GEODESIC TRAVERSE & CORE DRILLING"
+            if probe.landing_altitude_frac > 0.001 {
+                "POWERED DESCENT // RETRO-THRUSTER LANDING SEQUENCE"
+            } else {
+                "SURFACE TOUCHDOWN // AUTONOMOUS GEODESIC TRAVERSE & CORE DRILLING"
+            }
         }
     };
     let _ = write!(
         text,
         "\n\n>> AUTONOMOUS MISSION TELEMETRY <<\n\
          Mission Type: {type_label}\n\
+         Guidance Mode: {guidance_label}\n\
          Destination World: {}\n\
          Flight Status: {status_label}\n\
          Range to Target: {:.3} AU ({:.0} km)\n\
@@ -819,6 +835,17 @@ pub fn append_probe_telemetry(
         comp.distance_to_target * AU_TO_KM,
         comp.relative_speed * AU_PER_YR_TO_KM_PER_S
     );
+
+    if probe.guidance_mode == crate::simulation::probes::ProbeGuidanceMode::BallisticTransfer {
+        let _ = write!(
+            text,
+            "\nTransfer Budget: Planned Δv {:.2} km/s | MCC Left {:.2} km/s | Assists: {} ({:+.2} km/s)",
+            probe.planned_transfer_dv_kms,
+            probe.mcc_delta_v_remaining_kms,
+            probe.gravity_assist_count,
+            probe.gravity_assist_dv_kms,
+        );
+    }
 
     if probe.status == crate::simulation::probes::ProbeStatus::Landed {
         if let Some((lat, lon)) = probe.surface_lat_lon_deg() {

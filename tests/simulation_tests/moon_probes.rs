@@ -220,7 +220,7 @@ fn test_probe_launch_request_selects_civilized_origin_and_launches() {
 
     let req_ent = app
         .world_mut()
-        .spawn(LaunchProbeRequest { target: mars_ent })
+        .spawn(LaunchProbeRequest::fast(mars_ent))
         .id();
 
     app.update();

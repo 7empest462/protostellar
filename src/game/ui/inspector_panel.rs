@@ -775,7 +775,7 @@ fn spawn_exotic_experiments_row(actions: &mut ChildSpawnerCommands) {
                     ..default()
                 })
                 .with_children(|row| {
-                    const BUTTONS: [(UiButtonAction, &str, Color, Color); 8] = [
+                    const BUTTONS: [(UiButtonAction, &str, Color, Color); 9] = [
                         (
                             UiButtonAction::ToggleSuperEddington,
                             "Hyper-Accretion [X]",
@@ -823,6 +823,12 @@ fn spawn_exotic_experiments_row(actions: &mut ChildSpawnerCommands) {
                             "Launch Probe",
                             Color::srgba(0.1, 0.2, 0.4, 0.9),
                             Color::srgb(0.5, 0.7, 1.0),
+                        ),
+                        (
+                            UiButtonAction::LaunchBallisticProbe,
+                            "Hohmann Probe",
+                            Color::srgba(0.08, 0.24, 0.28, 0.9),
+                            Color::srgb(0.35, 0.95, 0.85),
                         ),
                     ];
                     for (act, label, bg, border) in BUTTONS {
