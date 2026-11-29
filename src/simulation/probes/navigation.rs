@@ -7,7 +7,7 @@ use crate::game::ui::NotificationToast;
 use crate::simulation::components::celestial::SpinState;
 use crate::simulation::components::{
     BiosphereState, CelestialBody, Composition, Mass, PlanetaryClimate, Radius, SimPosition,
-    SimVelocity,
+    SimVelocity, VolatileInventory,
 };
 use crate::simulation::resources::{SimTime, SimulationConfig};
 use crate::utils::constants::{AU_TO_KM, EARTH_MASS_SOLAR, G_ASTRO};
@@ -24,9 +24,16 @@ pub type NavigationTargetData<'a> = (
     Option<&'a PlanetaryClimate>,
     Option<&'a mut BiosphereState>,
     Option<&'a Transform>,
+    Option<&'a VolatileInventory>,
+    Option<&'a crate::simulation::biology::PlanetaryExpansionDirective>,
 );
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Probe navigation coordinates kinematics, ballistic gravity, colony ark founding, and HUD toasts"
+)]
 pub fn probe_navigation_system(
+    mut commands: Commands,
     mut probes: Query<(
         &mut SimVelocity,
         &mut SimPosition,
@@ -41,6 +48,7 @@ pub fn probe_navigation_system(
     time: Option<Res<Time>>,
     config: Option<Res<SimulationConfig>>,
     opt_techs: Option<Res<crate::simulation::economy::UnlockedTechs>>,
+    opt_expansion_policy: Option<Res<crate::simulation::biology::CivilizationExpansionPolicy>>,
     mut toast: Option<ResMut<NotificationToast>>,
 ) {
     let is_paused = time_warp.is_paused && !time_warp.step_once;
@@ -87,7 +95,7 @@ pub fn probe_navigation_system(
         retarget_probe_by_name_if_needed(&mut computer, &targets);
 
         if let Ok((
-            _target_ent,
+            target_ent,
             target_pos,
             target_vel,
             opt_mass,
@@ -98,6 +106,8 @@ pub fn probe_navigation_system(
             opt_climate,
             mut opt_bio,
             opt_transform,
+            opt_vol,
+            opt_directive,
         )) = targets.get_mut(computer.target_entity)
         {
             let distance = (target_pos.0 - probe_pos.0).length();
@@ -133,6 +143,8 @@ pub fn probe_navigation_system(
 
             if arrived {
                 handle_probe_arrival(
+                    &mut commands,
+                    target_ent,
                     &mut probe,
                     &computer,
                     &mut probe_pos,
@@ -150,6 +162,9 @@ pub fn probe_navigation_system(
                     opt_spin,
                     opt_comp,
                     opt_climate,
+                    opt_vol,
+                    opt_directive,
+                    opt_expansion_policy.as_deref(),
                     &mut opt_bio,
                     &mut toast,
                 );
@@ -587,6 +602,8 @@ fn update_probe_orientation(
     reason = "Arrival dispatcher routes to orbiter or rover surface navigation helpers"
 )]
 fn handle_probe_arrival(
+    commands: &mut Commands,
+    target_entity: Entity,
     probe: &mut SpaceProbe,
     computer: &FlightComputer,
     probe_pos: &mut SimPosition,
@@ -604,6 +621,9 @@ fn handle_probe_arrival(
     opt_spin: Option<&SpinState>,
     opt_comp: Option<&Composition>,
     opt_climate: Option<&PlanetaryClimate>,
+    opt_vol: Option<&VolatileInventory>,
+    opt_directive: Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
+    opt_policy: Option<&crate::simulation::biology::CivilizationExpansionPolicy>,
     opt_bio: &mut Option<Mut<'_, BiosphereState>>,
     toast: &mut Option<ResMut<NotificationToast>>,
 ) {
@@ -625,24 +645,80 @@ fn handle_probe_arrival(
     };
 
     match probe.probe_type {
-        ProbeType::Orbiter => handle_orbiter_arrival(
-            probe,
-            computer,
-            probe_pos,
-            probe_vel,
-            target_pos,
-            target_vel,
-            to_target,
-            target_mass_solar,
-            physical_rad_au,
-            vis_rad,
-            elapsed_years,
-            just_arrived,
-            opt_comp,
-            opt_climate,
-            opt_bio,
-            toast,
-        ),
+        ProbeType::Orbiter | ProbeType::TerraformerShip => {
+            handle_orbiter_arrival(
+                probe,
+                computer,
+                probe_pos,
+                probe_vel,
+                target_pos,
+                target_vel,
+                to_target,
+                target_mass_solar,
+                physical_rad_au,
+                vis_rad,
+                elapsed_years,
+                just_arrived,
+                opt_comp,
+                opt_climate,
+                opt_bio,
+                toast,
+            );
+            if just_arrived && probe.probe_type == ProbeType::TerraformerShip {
+                probe.latest_assay = format!(
+                    "Terraformer Vanguard on station around {}: atmospheric processors & orbital mirrors active!",
+                    computer.target_name
+                );
+                if let Some(t) = toast {
+                    t.message = format!(
+                        "🌱 Terraformer #{} entered orbit around {} — accelerating planetary terraforming (3×)!",
+                        probe.id, computer.target_name
+                    );
+                    t.timer = 6.0;
+                }
+            }
+        }
+        ProbeType::ColonyArk => {
+            handle_orbiter_arrival(
+                probe,
+                computer,
+                probe_pos,
+                probe_vel,
+                target_pos,
+                target_vel,
+                to_target,
+                target_mass_solar,
+                physical_rad_au,
+                vis_rad,
+                elapsed_years,
+                just_arrived,
+                opt_comp,
+                opt_climate,
+                opt_bio,
+                toast,
+            );
+            if just_arrived && !is_giant_world {
+                let surface_temp =
+                    opt_climate.map_or(280.0_f64, |c| f64::from(c.surface_temperature_k));
+                let has_water = opt_vol.is_some_and(|v| v.ocean_coverage_frac > 0.05);
+                crate::simulation::biology::establish_colony_from_ark(
+                    commands,
+                    target_entity,
+                    &computer.target_name,
+                    elapsed_years,
+                    surface_temp,
+                    has_water,
+                    opt_bio.as_deref(),
+                    opt_directive,
+                    opt_policy,
+                    toast,
+                );
+                probe.latest_assay = format!(
+                    "Colony Ark #{} settled {} — orbital station & surface colony hub online",
+                    probe.id, computer.target_name
+                );
+            }
+        }
         ProbeType::Rover => handle_rover_arrival_and_traverse(
             probe,
             computer,

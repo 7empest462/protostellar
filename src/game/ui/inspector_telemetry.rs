@@ -295,3 +295,63 @@ pub fn format_elemental_inventory_telemetry(
     }
     out
 }
+
+/// Appends active planetary terraforming / colonization directive telemetry to the Inspector HUD.
+pub fn append_expansion_directive_telemetry(
+    text: &mut String,
+    dir: &crate::simulation::biology::PlanetaryExpansionDirective,
+) {
+    use std::fmt::Write;
+    let _ = write!(
+        text,
+        "\n━━━ ⟪ EXPANSION DIRECTIVE ⟫ ━━━\n\
+         • Directive: {} | Archetype: {}\n\
+         • Strategy: {}",
+        dir.directive.label(),
+        dir.archetype.label(),
+        dir.strategy.label()
+    );
+    if dir.directive == crate::simulation::biology::WorldExpansionDirective::TerraformThenColonize {
+        let _ = write!(
+            text,
+            " | Terraforming: {:.0}%{}",
+            dir.terraforming_progress * 100.0,
+            if dir.ark_dispatched {
+                " (Colony Ark Dispatched)"
+            } else if dir.terraformer_dispatched {
+                " (Terraformer On-Station)"
+            } else {
+                ""
+            }
+        );
+    }
+}
+
+/// Formats the trajectory predictor encounter forecast banner string.
+pub fn format_encounter_forecast_text(
+    opt_predictor: Option<&crate::simulation::predictor::TrajectoryPredictorState>,
+    has_selection: bool,
+) -> String {
+    let Some(predictor) = opt_predictor else {
+        return "🎯 FORECAST: Initializing...".to_string();
+    };
+    if !predictor.is_enabled {
+        return "🎯 FORECAST: Disabled [N] to enable trajectory & encounter prediction."
+            .to_string();
+    }
+    if let Some(enc) = &predictor.active_encounter {
+        format!(
+            "🎯 FORECAST: {} with {}\nETA: {:.1} yr | Closest: {:.4} AU ({:.0} km)\nRel Speed: {:.2} km/s (v_inf)",
+            enc.encounter_type.display_label(),
+            enc.target_name,
+            enc.time_to_encounter_yr,
+            enc.min_distance_au,
+            enc.min_distance_km,
+            enc.relative_velocity_kms,
+        )
+    } else if has_selection {
+        "🎯 FORECAST: Safe trajectory. No close encounters detected (Horizon: 30 yr).".to_string()
+    } else {
+        "🎯 FORECAST [N]: Select a body or drag Slingshot to preview encounters.".to_string()
+    }
+}

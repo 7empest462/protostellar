@@ -483,6 +483,14 @@ fn populate_probes(
                 Color::srgba(0.35, 0.20, 0.05, 0.92),
                 Color::srgb(1.0, 0.75, 0.25),
             ),
+            ProbeType::ColonyArk => (
+                Color::srgba(0.06, 0.30, 0.16, 0.92),
+                Color::srgb(0.30, 1.0, 0.58),
+            ),
+            ProbeType::TerraformerShip => (
+                Color::srgba(0.06, 0.26, 0.28, 0.92),
+                Color::srgb(0.35, 0.95, 0.85),
+            ),
         };
         let label = if *probe_status == ProbeStatus::Landed {
             probe_name.replacen("🚀", "🛬", 1)

@@ -25,6 +25,10 @@ pub enum ProbeGuidanceMode {
 pub enum ProbeType {
     Orbiter,
     Rover,
+    /// Interplanetary O'Neill rotating-habitat Colony Ark that establishes off-world civilizations.
+    ColonyArk,
+    /// Orbital Terraformer Vanguard carrying atmospheric processors and solar mirror arrays.
+    TerraformerShip,
 }
 
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +148,8 @@ pub struct FlightComputer {
 pub struct LaunchProbeRequest {
     pub target: Entity,
     pub guidance_mode: ProbeGuidanceMode,
+    /// Optional explicit spacecraft class (`ColonyArk`, `TerraformerShip`, etc.); `None` auto-selects Orbiter/Rover.
+    pub requested_type: Option<ProbeType>,
 }
 
 impl LaunchProbeRequest {
@@ -151,6 +157,7 @@ impl LaunchProbeRequest {
         Self {
             target,
             guidance_mode: ProbeGuidanceMode::FastKinematic,
+            requested_type: None,
         }
     }
 
@@ -158,6 +165,23 @@ impl LaunchProbeRequest {
         Self {
             target,
             guidance_mode: ProbeGuidanceMode::BallisticTransfer,
+            requested_type: None,
+        }
+    }
+
+    pub fn colony_ark(target: Entity) -> Self {
+        Self {
+            target,
+            guidance_mode: ProbeGuidanceMode::FastKinematic,
+            requested_type: Some(ProbeType::ColonyArk),
+        }
+    }
+
+    pub fn terraformer(target: Entity) -> Self {
+        Self {
+            target,
+            guidance_mode: ProbeGuidanceMode::FastKinematic,
+            requested_type: Some(ProbeType::TerraformerShip),
         }
     }
 }
@@ -208,7 +232,6 @@ fn attach_missing_probe_meshes(
         .as_ref()
         .map_or(0.00035, |c| c.min_body_visual_radius * 0.45);
     for (ent, probe, pos, has_tf) in probes.iter() {
-        let is_orbiter = probe.probe_type == ProbeType::Orbiter;
         if let Ok(mut cmd) = commands.get_entity(ent) {
             if !has_tf {
                 cmd.try_insert((
@@ -226,7 +249,7 @@ fn attach_missing_probe_meshes(
         spawn_probe_mesh_hierarchy(
             &mut commands,
             ent,
-            is_orbiter,
+            probe.probe_type,
             meshes,
             materials,
             opt_tech_mats.as_deref_mut(),
@@ -363,12 +386,17 @@ fn process_launch_requests(
         probe_counter.0 += 1;
         let probe_id = probe_counter.0;
 
-        let is_orbiter = is_gas_giant_or_star || probe_id.is_multiple_of(2);
-        let (probe_type, probe_label) = if is_orbiter {
-            (ProbeType::Orbiter, "Orbiter")
-        } else {
-            (ProbeType::Rover, "Rover")
+        let (probe_type, probe_label) = match req.requested_type {
+            Some(ProbeType::ColonyArk) => (ProbeType::ColonyArk, "Colony Ark"),
+            Some(ProbeType::TerraformerShip) => (ProbeType::TerraformerShip, "Terraformer"),
+            Some(ProbeType::Orbiter) => (ProbeType::Orbiter, "Orbiter"),
+            Some(ProbeType::Rover) if !is_gas_giant_or_star => (ProbeType::Rover, "Rover"),
+            _ if is_gas_giant_or_star || probe_id.is_multiple_of(2) => {
+                (ProbeType::Orbiter, "Orbiter")
+            }
+            _ => (ProbeType::Rover, "Rover"),
         };
+        let is_orbiter = probe_type != ProbeType::Rover;
 
         let mut space_probe = SpaceProbe::new(probe_type, probe_id);
         let (start_vel, initial_rel_speed) = configure_probe_launch_trajectory(
@@ -408,7 +436,7 @@ fn process_launch_requests(
             spawn_probe_mesh_hierarchy(
                 &mut commands,
                 probe_entity,
-                is_orbiter,
+                probe_type,
                 meshes,
                 materials,
                 opt_tech_mats.as_deref_mut(),
@@ -555,7 +583,7 @@ pub fn draw_probe_navigation_gizmos(
             .is_some_and(|ps| ps.selected_entity == Some(probe_ent));
         let hide_orbital_beacon = is_surface_cam && probe.status == ProbeStatus::Landed;
 
-        // Vibrant neon palette: Cyan for Orbiters, Amber-Gold for Rovers
+        // Vibrant neon palette: Cyan for Orbiters, Amber-Gold for Rovers, Emerald-Gold for Arks, Teal for Terraformers
         let (main_color, glow_color) = match probe.probe_type {
             ProbeType::Orbiter => (
                 Color::srgb(0.2, 0.9, 1.0),
@@ -564,6 +592,14 @@ pub fn draw_probe_navigation_gizmos(
             ProbeType::Rover => (
                 Color::srgb(1.0, 0.75, 0.2),
                 Color::srgba(1.0, 0.75, 0.2, 0.45),
+            ),
+            ProbeType::ColonyArk => (
+                Color::srgb(0.25, 1.0, 0.55),
+                Color::srgba(0.25, 1.0, 0.55, 0.55),
+            ),
+            ProbeType::TerraformerShip => (
+                Color::srgb(0.35, 0.95, 0.85),
+                Color::srgba(0.35, 0.95, 0.85, 0.50),
             ),
         };
 

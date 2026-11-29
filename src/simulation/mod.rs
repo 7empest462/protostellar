@@ -118,6 +118,7 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<ActiveScenarioState>()
         .init_resource::<SimulationTelemetryHistory>()
         .init_resource::<TheiaImpactState>()
+        .init_resource::<crate::simulation::biology::CivilizationExpansionPolicy>()
         .init_resource::<TrajectoryPredictorState>()
         .init_resource::<TidalConfig>()
         .init_resource::<RelativityConfig>()
@@ -254,9 +255,13 @@ impl Plugin for SimulationPlugin {
             )
             .add_systems(
                 Update,
-                crate::simulation::biology::systems::update_subsurface_ocean_biospheres
-                    .after(update_tidal_evolution)
-                    .after(update_thermodynamics),
+                (
+                    crate::simulation::biology::systems::update_subsurface_ocean_biospheres
+                        .after(update_tidal_evolution)
+                        .after(update_thermodynamics),
+                    crate::simulation::biology::progress_world_terraforming_directives_system
+                        .after(evolve_civilizations_system),
+                ),
             )
             .add_systems(
                 Update,

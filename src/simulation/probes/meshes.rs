@@ -173,6 +173,121 @@ fn spawn_rover_meshes(
     }
 }
 
+fn spawn_colony_ark_meshes(
+    parent: &mut ChildSpawnerCommands,
+    meshes: &mut Assets<Mesh>,
+    mats: &ProbeMats<'_>,
+) {
+    // Central cryogenic spine + twin counter-rotating O'Neill habitat rings + fusion drive bell
+    let spine_mesh = meshes.add(Cylinder::new(0.28, 4.6));
+    let ring_mesh = meshes.add(Torus::new(0.22, 1.35));
+    let bow_shield = meshes.add(Cone {
+        radius: 0.95,
+        height: 0.75,
+    });
+    let sail_arm = meshes.add(Cuboid::new(5.2, 0.04, 1.1));
+    let engine_bell = meshes.add(Cone {
+        radius: 0.55,
+        height: 1.15,
+    });
+
+    spawn_probe_part(
+        parent,
+        spine_mesh,
+        Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        mats.hull,
+        mats.std_metal,
+    );
+    for &z_off in &[-0.95_f32, 0.75_f32] {
+        spawn_probe_part(
+            parent,
+            ring_mesh.clone(),
+            Transform::from_translation(Vec3::new(0.0, 0.0, z_off))
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            mats.hull,
+            mats.std_metal,
+        );
+    }
+    spawn_probe_part(
+        parent,
+        bow_shield,
+        Transform::from_translation(Vec3::new(0.0, 0.0, -2.65))
+            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+        mats.hull,
+        mats.std_metal,
+    );
+    spawn_probe_part(
+        parent,
+        sail_arm,
+        Transform::from_translation(Vec3::new(0.0, 0.0, -0.1)),
+        mats.panel,
+        mats.std_panel,
+    );
+    parent.spawn((
+        Mesh3d(engine_bell),
+        MeshMaterial3d(mats.std_glow.clone()),
+        Transform::from_translation(Vec3::new(0.0, 0.0, 2.75))
+            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        Visibility::default(),
+    ));
+}
+
+fn spawn_terraformer_ship_meshes(
+    parent: &mut ChildSpawnerCommands,
+    meshes: &mut Assets<Mesh>,
+    mats: &ProbeMats<'_>,
+) {
+    // Orbital solar-mirror concentrator dish + twin atmospheric seeder pods + ion thruster
+    let core_mesh = meshes.add(Cylinder::new(0.38, 2.8));
+    let mirror_ring = meshes.add(Torus::new(0.14, 1.85));
+    let mirror_wing = meshes.add(Cuboid::new(4.6, 0.04, 1.8));
+    let pod_mesh = meshes.add(Cylinder::new(0.24, 1.2));
+    let engine_mesh = meshes.add(Cone {
+        radius: 0.36,
+        height: 0.85,
+    });
+
+    spawn_probe_part(
+        parent,
+        core_mesh,
+        Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        mats.hull,
+        mats.std_metal,
+    );
+    spawn_probe_part(
+        parent,
+        mirror_ring,
+        Transform::from_translation(Vec3::new(0.0, 0.0, -0.65))
+            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        mats.panel,
+        mats.std_panel,
+    );
+    spawn_probe_part(
+        parent,
+        mirror_wing,
+        Transform::from_translation(Vec3::new(0.0, 0.0, -0.65)),
+        mats.panel,
+        mats.std_panel,
+    );
+    for &x_off in &[-0.95_f32, 0.95_f32] {
+        spawn_probe_part(
+            parent,
+            pod_mesh.clone(),
+            Transform::from_translation(Vec3::new(x_off, 0.0, 0.45))
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            mats.hull,
+            mats.std_metal,
+        );
+    }
+    parent.spawn((
+        Mesh3d(engine_mesh),
+        MeshMaterial3d(mats.std_glow.clone()),
+        Transform::from_translation(Vec3::new(0.0, 0.0, 1.75))
+            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        Visibility::default(),
+    ));
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Mesh generation requires asset mutators and command queues"
@@ -180,21 +295,28 @@ fn spawn_rover_meshes(
 pub(super) fn spawn_probe_mesh_hierarchy(
     commands: &mut Commands,
     probe_entity: Entity,
-    is_orbiter: bool,
+    probe_type: super::ProbeType,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     opt_tech_mats: Option<&mut Assets<crate::rendering::effects::MegastructureMaterial>>,
 ) {
-    let (base_color, emissive) = if is_orbiter {
-        (
+    let (base_color, emissive) = match probe_type {
+        super::ProbeType::Orbiter => (
             Color::srgb(0.2, 0.9, 1.0),
             LinearRgba::new(0.5, 4.0, 12.0, 1.0),
-        )
-    } else {
-        (
+        ),
+        super::ProbeType::Rover => (
             Color::srgb(1.0, 0.75, 0.2),
             LinearRgba::new(10.0, 5.0, 0.5, 1.0),
-        )
+        ),
+        super::ProbeType::ColonyArk => (
+            Color::srgb(0.25, 1.0, 0.55),
+            LinearRgba::new(1.2, 10.0, 4.5, 1.0),
+        ),
+        super::ProbeType::TerraformerShip => (
+            Color::srgb(0.35, 0.95, 0.85),
+            LinearRgba::new(1.5, 9.5, 8.5, 1.0),
+        ),
     };
     let mat_metal = materials.add(StandardMaterial {
         base_color: Color::srgb(0.84, 0.66, 0.24),
@@ -231,11 +353,10 @@ pub(super) fn spawn_probe_mesh_hierarchy(
     let Ok(mut entity_cmds) = commands.get_entity(probe_entity) else {
         return;
     };
-    entity_cmds.with_children(|parent| {
-        if is_orbiter {
-            spawn_orbiter_meshes(parent, meshes, &mats);
-        } else {
-            spawn_rover_meshes(parent, meshes, &mats);
-        }
+    entity_cmds.with_children(|parent| match probe_type {
+        super::ProbeType::Orbiter => spawn_orbiter_meshes(parent, meshes, &mats),
+        super::ProbeType::Rover => spawn_rover_meshes(parent, meshes, &mats),
+        super::ProbeType::ColonyArk => spawn_colony_ark_meshes(parent, meshes, &mats),
+        super::ProbeType::TerraformerShip => spawn_terraformer_ship_meshes(parent, meshes, &mats),
     });
 }

@@ -39,6 +39,7 @@ type ColonyCandidateItem<'a> = (
     Option<&'a VolatileInventory>,
     Option<&'a BiosphereState>,
     Option<&'a CivilizationState>,
+    Option<&'a super::expansion::PlanetaryExpansionDirective>,
 );
 
 struct TechBuffs {
@@ -225,7 +226,7 @@ fn collect_colony_candidates(
 ) -> (FxHashSet<Entity>, Vec<(Entity, String, i32)>) {
     let mut colonized: FxHashSet<Entity> = FxHashSet::default();
     let mut colony_candidates: Vec<(Entity, String, i32)> = Vec::new();
-    for (ent, body, opt_clim, opt_vol, opt_bio, opt_civ) in query.iter() {
+    for (ent, body, opt_clim, opt_vol, opt_bio, opt_civ, opt_dir) in query.iter() {
         let is_solid = matches!(
             body.body_type,
             BodyType::TerrestrialPlanet
@@ -240,6 +241,13 @@ fn collect_colony_candidates(
             colonized.insert(ent);
             continue;
         }
+        if let Some(dir) = opt_dir
+            && (dir.directive == super::expansion::WorldExpansionDirective::ProtectedReserve
+                || dir.ark_dispatched
+                || dir.terraformer_dispatched)
+        {
+            continue;
+        }
         let temp_score = opt_clim.map_or(0, |c| {
             if (250.0..=335.0).contains(&c.surface_temperature_k) {
                 30
@@ -248,14 +256,23 @@ fn collect_colony_candidates(
             }
         });
         let water_score = opt_vol.map_or(0, |v| i32::from(v.ocean_coverage_frac > 0.05) * 20);
-        colony_candidates.push((ent, body.name.clone(), temp_score + water_score));
+        let directive_bonus = opt_dir.map_or(0, |d| match d.directive {
+            super::expansion::WorldExpansionDirective::PriorityColony => 1000,
+            super::expansion::WorldExpansionDirective::TerraformThenColonize => 800,
+            _ => 0,
+        });
+        colony_candidates.push((
+            ent,
+            body.name.clone(),
+            temp_score + water_score + directive_bonus,
+        ));
     }
     (colonized, colony_candidates)
 }
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "Spawns autonomous off-world colony entities"
+    reason = "Dispatches physical Colony Arks / Terraformer ships or fallback colony seeds"
 )]
 fn spawn_colony_seeds(
     commands: &mut Commands,
@@ -265,8 +282,13 @@ fn spawn_colony_seeds(
     colonized: &mut FxHashSet<Entity>,
     elapsed_years: f64,
     has_antimatter: bool,
+    opt_policy: Option<&super::expansion::CivilizationExpansionPolicy>,
     colony_events: &mut MessageWriter<ColonyFoundedEvent>,
 ) {
+    if opt_policy.is_some_and(|p| p.mode == super::expansion::ExpansionControlMode::ManualOnly) {
+        return;
+    }
+
     for (origin_ent, origin_name) in colony_founders {
         let Some((target_ent, target_name)) =
             find_best_colony_target(origin_ent, colony_candidates, colonized)
@@ -274,7 +296,30 @@ fn spawn_colony_seeds(
             break;
         };
         colonized.insert(target_ent);
-        if let Ok(mut cmd) = commands.get_entity(target_ent) {
+
+        if let Some(policy) = opt_policy {
+            let needs_terraform =
+                policy.strategy == super::expansion::ColonizationStrategy::TerraformFirst;
+            if needs_terraform {
+                if let Ok(mut cmd) = commands.get_entity(target_ent) {
+                    cmd.try_insert(super::expansion::PlanetaryExpansionDirective {
+                        directive: super::expansion::WorldExpansionDirective::TerraformThenColonize,
+                        archetype: policy.archetype,
+                        strategy: policy.strategy,
+                        terraforming_progress: 0.0,
+                        ark_dispatched: false,
+                        terraformer_dispatched: true,
+                    });
+                }
+                commands.spawn(crate::simulation::probes::LaunchProbeRequest::terraformer(
+                    target_ent,
+                ));
+            } else {
+                commands.spawn(crate::simulation::probes::LaunchProbeRequest::colony_ark(
+                    target_ent,
+                ));
+            }
+        } else if let Ok(mut cmd) = commands.get_entity(target_ent) {
             let mut colony_civ = CivilizationState::from_technosignature(0.60);
             colony_civ.is_colony = true;
             colony_civ.kardashev_level = 0.85;
@@ -292,6 +337,7 @@ fn spawn_colony_seeds(
                 },
             ));
         }
+
         if let Ok((.., mut opt_civ)) = worlds_q.get_mut(origin_ent)
             && let Some(ref mut origin_civ) = opt_civ
         {
@@ -319,6 +365,7 @@ pub fn evolve_civilizations_system(
     sim_time: Option<Res<SimTime>>,
     time_warp: Option<Res<TimeWarp>>,
     opt_techs: Option<Res<UnlockedTechs>>,
+    opt_policy: Option<Res<super::expansion::CivilizationExpansionPolicy>>,
     dyson_query: Query<&DysonSwarm, With<CentralStar>>,
     mut param_set: ParamSet<(Query<CivWorldItem>, Query<ColonyCandidateItem>)>,
     mut milestone_events: MessageWriter<CivilizationMilestoneEvent>,
@@ -411,6 +458,7 @@ pub fn evolve_civilizations_system(
         &mut colonized,
         elapsed_years,
         buffs.has_antimatter,
+        opt_policy.as_deref(),
         &mut colony_events,
     );
 }

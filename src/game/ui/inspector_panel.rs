@@ -887,6 +887,68 @@ fn spawn_exotic_experiments_row(actions: &mut ChildSpawnerCommands) {
                         create_compact_button(row, act, label, bg, border);
                     }
                 });
+            spawn_colony_expansion_directives_row(section);
+        });
+}
+
+fn spawn_colony_expansion_directives_row(section: &mut ChildSpawnerCommands) {
+    section.spawn((
+        Text::new("COLONY SHIPS & EXPANSION DIRECTIVES:"),
+        TextFont {
+            font_size: FontSize::Px(9.0),
+            ..default()
+        },
+        TextColor(Color::srgb(0.35, 1.0, 0.65)),
+    ));
+    section
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            margin: UiRect::bottom(Val::Px(2.0)),
+            flex_wrap: FlexWrap::Wrap,
+            ..default()
+        })
+        .with_children(|row| {
+            const EXPANSION_BUTTONS: [(UiButtonAction, &str, Color, Color); 6] = [
+                (
+                    UiButtonAction::DirectiveTerraformThenColonize,
+                    "🌱 Terraform->Colony",
+                    Color::srgba(0.05, 0.24, 0.14, 0.92),
+                    Color::srgb(0.35, 1.0, 0.65),
+                ),
+                (
+                    UiButtonAction::LaunchColonyArk,
+                    "🚀 Colony Ark",
+                    Color::srgba(0.08, 0.24, 0.18, 0.92),
+                    Color::srgb(0.40, 1.0, 0.72),
+                ),
+                (
+                    UiButtonAction::DirectiveProtectWorld,
+                    "🛡️ Protect",
+                    Color::srgba(0.18, 0.16, 0.06, 0.92),
+                    Color::srgb(0.95, 0.85, 0.35),
+                ),
+                (
+                    UiButtonAction::CycleExpansionPolicy,
+                    "⚙️ Policy",
+                    Color::srgba(0.10, 0.16, 0.26, 0.92),
+                    Color::srgb(0.55, 0.80, 1.0),
+                ),
+                (
+                    UiButtonAction::CycleColonyArchetype,
+                    "🏛️ Archetype",
+                    Color::srgba(0.16, 0.12, 0.28, 0.92),
+                    Color::srgb(0.78, 0.62, 1.0),
+                ),
+                (
+                    UiButtonAction::CycleColonizationStrategy,
+                    "🏗️ Strategy",
+                    Color::srgba(0.08, 0.20, 0.24, 0.92),
+                    Color::srgb(0.45, 0.92, 0.95),
+                ),
+            ];
+            for (act, label, bg, border) in EXPANSION_BUTTONS {
+                create_compact_button(row, act, label, bg, border);
+            }
         });
 }
 

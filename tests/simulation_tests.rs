@@ -28,6 +28,8 @@ mod camera_monotonicity;
 mod campaign_tests;
 #[path = "simulation_tests/circumplanetary_moons.rs"]
 mod circumplanetary_moons;
+#[path = "simulation_tests/colony_expansion.rs"]
+mod colony_expansion;
 #[path = "simulation_tests/comets.rs"]
 mod comets;
 #[path = "simulation_tests/cosmic_hazards_tests.rs"]

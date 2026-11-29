@@ -508,6 +508,24 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
         UiButtonAction::LaunchBallisticProbe => {
             "Launch a Ballistic Hohmann Probe: injects an N-body transfer ellipse with real gravity-assist flybys and R_SOI capture burn."
         }
+        UiButtonAction::LaunchColonyArk => {
+            "Launch Colony Ark: dispatches an O'Neill rotating-habitat Colony Ark from your homeworld to settle the selected world."
+        }
+        UiButtonAction::DirectiveTerraformThenColonize => {
+            "Terraform -> Colonize Directive: dispatches a Terraformer Vanguard to engineer atmosphere, climate & oceans, then automatically launches a Colony Ark at 100%."
+        }
+        UiButtonAction::DirectiveProtectWorld => {
+            "Protect Reserve: designates the selected world as a hands-off sanctuary so autonomous civilizations will never terraform or colonize it."
+        }
+        UiButtonAction::CycleExpansionPolicy => {
+            "Cycle Expansion Policy: switches civilization autonomy between Assisted (player targets first), Manual Only, and Autonomous."
+        }
+        UiButtonAction::CycleColonyArchetype => {
+            "Cycle Colony Archetype: chooses specialization for new colonies (Garden Sanctuary, Research Station, Mining Forge, or Orbital Metropolis)."
+        }
+        UiButtonAction::CycleColonizationStrategy => {
+            "Cycle Colonization Strategy: switches between Terraform First (open-air), Domed Outpost (pressurized domes), and Adaptive Auto."
+        }
         UiButtonAction::ProbeEscapeBurn => {
             "Interstellar Escape Burn: breaks orbit and fires continuous outward thrusters away from the star to escape beyond 200+ AU."
         }

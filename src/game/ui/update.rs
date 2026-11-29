@@ -586,7 +586,10 @@ fn update_inspector_body_telemetry(
         Option<&MagnetarCrustStress>,
         Option<&OortComet>,
     )>,
-    civ_hud_query: &Query<&crate::simulation::biology::CivilizationState>,
+    civ_hud_query: &Query<(
+        Option<&crate::simulation::biology::CivilizationState>,
+        Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
+    )>,
     phase_mgr: &PhaseManager,
     config: &SimulationConfig,
     visual_time: f32,
@@ -735,7 +738,10 @@ fn append_inspector_domain_telemetry(
         Option<&MagnetarCrustStress>,
         Option<&OortComet>,
     )>,
-    civ_hud_query: &Query<&crate::simulation::biology::CivilizationState>,
+    civ_hud_query: &Query<(
+        Option<&crate::simulation::biology::CivilizationState>,
+        Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
+    )>,
     visual_time: f32,
     audio_enabled: bool,
 ) {
@@ -788,8 +794,13 @@ fn append_inspector_domain_telemetry(
         .get(selected_entity)
         .ok()
         .and_then(|(opt_aurora, _)| opt_aurora);
-    if let Ok(civ) = civ_hud_query.get(selected_entity) {
-        next_telemetry.push_str(&civ.format_telemetry());
+    if let Ok((opt_civ, opt_dir)) = civ_hud_query.get(selected_entity) {
+        if let Some(civ) = opt_civ {
+            next_telemetry.push_str(&civ.format_telemetry());
+        }
+        if let Some(dir) = opt_dir {
+            super::inspector_telemetry::append_expansion_directive_telemetry(next_telemetry, dir);
+        }
     }
     let sonification = crate::game::audio::compute_body_sonification_snapshot(
         body,
@@ -851,7 +862,10 @@ pub fn update_hud(
         Option<&MagnetarCrustStress>,
         Option<&OortComet>,
     )>,
-    civ_hud_query: Query<&crate::simulation::biology::CivilizationState>,
+    civ_hud_query: Query<(
+        Option<&crate::simulation::biology::CivilizationState>,
+        Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
+    )>,
     mut text_queries: HudTextQueries,
     opt_predictor: Option<Res<crate::simulation::predictor::TrajectoryPredictorState>>,
     mut throttle: Local<(f32, Option<Entity>, bool, bool)>,
@@ -943,55 +957,13 @@ pub fn update_hud(
         }
 
         if let Ok(mut text) = text_queries.forecast.single_mut() {
-            update_encounter_forecast_text(
+            set_text_if_changed(
                 &mut text,
-                opt_predictor.as_deref(),
-                player_state.selected_entity.is_some(),
+                super::inspector_telemetry::format_encounter_forecast_text(
+                    opt_predictor.as_deref(),
+                    player_state.selected_entity.is_some(),
+                ),
             );
         }
-    }
-}
-
-fn update_encounter_forecast_text(
-    text: &mut Mut<'_, Text>,
-    opt_predictor: Option<&crate::simulation::predictor::TrajectoryPredictorState>,
-    has_selection: bool,
-) {
-    let Some(predictor) = opt_predictor else {
-        set_text_str_if_changed(text, "🎯 FORECAST: Initializing...");
-        return;
-    };
-
-    if !predictor.is_enabled {
-        set_text_str_if_changed(
-            text,
-            "🎯 FORECAST: Disabled [N] to enable trajectory & encounter prediction.",
-        );
-        return;
-    }
-
-    if let Some(enc) = &predictor.active_encounter {
-        set_text_if_changed(
-            text,
-            format!(
-                "🎯 FORECAST: {} with {}\nETA: {:.1} yr | Closest: {:.4} AU ({:.0} km)\nRel Speed: {:.2} km/s (v_inf)",
-                enc.encounter_type.display_label(),
-                enc.target_name,
-                enc.time_to_encounter_yr,
-                enc.min_distance_au,
-                enc.min_distance_km,
-                enc.relative_velocity_kms,
-            ),
-        );
-    } else if has_selection {
-        set_text_str_if_changed(
-            text,
-            "🎯 FORECAST: Safe trajectory. No close encounters detected (Horizon: 30 yr).",
-        );
-    } else {
-        set_text_str_if_changed(
-            text,
-            "🎯 FORECAST [N]: Select a body or drag Slingshot to preview encounters.",
-        );
     }
 }

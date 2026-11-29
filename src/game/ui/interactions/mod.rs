@@ -86,6 +86,8 @@ pub struct UiSimulationContext<'w, 's> {
     pub event_log: Option<ResMut<'w, CosmicEventLog>>,
     pub crisis_countermeasure_events:
         Option<MessageWriter<'w, crate::simulation::events::CrisisCountermeasureEvent>>,
+    pub expansion_policy:
+        Option<ResMut<'w, crate::simulation::biology::CivilizationExpansionPolicy>>,
     pub civ_query: Query<
         'w,
         's,
@@ -316,6 +318,47 @@ fn dispatch_pressed_button_action(
         core.hud_visibility.scenarios_minimized = true;
         return;
     }
+    dispatch_world_editor_fallback(
+        action,
+        core,
+        optional,
+        camera_query,
+        selected_query,
+        sim,
+        commands,
+        sat_diff_query,
+        star_mass,
+    );
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Delegates expansion directives and body-editor actions"
+)]
+fn dispatch_world_editor_fallback(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
+    camera_query: &mut Query<&mut PanOrbitCamera>,
+    selected_query: &mut SelectedWorldQuery,
+    sim: &mut UiSimulationContext,
+    commands: &mut Commands,
+    sat_diff_query: &mut Query<
+        (Option<&SatelliteOf>, Option<&mut InternalDifferentiation>),
+        Without<PanOrbitCamera>,
+    >,
+    star_mass: f64,
+) {
+    if handle_expansion_directive_action(
+        action,
+        &core.player_state,
+        selected_query,
+        sim.expansion_policy.as_deref_mut(),
+        commands,
+        &mut core.toast,
+    ) {
+        return;
+    }
     handle_body_editor_action(
         action,
         &mut core.player_state,
@@ -336,6 +379,147 @@ fn dispatch_pressed_button_action(
         ),
         sim.sim_time.elapsed_years,
     );
+}
+
+fn handle_expansion_directive_action(
+    action: &UiButtonAction,
+    player_state: &PlayerInteractionState,
+    selected_query: &SelectedWorldQuery,
+    opt_policy: Option<&mut crate::simulation::biology::CivilizationExpansionPolicy>,
+    commands: &mut Commands,
+    toast: &mut NotificationToast,
+) -> bool {
+    use crate::simulation::biology::{
+        CivilizationExpansionPolicy, PlanetaryExpansionDirective, WorldExpansionDirective,
+    };
+    match action {
+        UiButtonAction::CycleExpansionPolicy => {
+            if let Some(p) = opt_policy {
+                p.mode = p.mode.next();
+                toast.message = format!(
+                    "⚙️ Expansion Policy: {} (Strategy: {} | Archetype: {})",
+                    p.mode.label(),
+                    p.strategy.label(),
+                    p.archetype.label()
+                );
+                toast.timer = 4.5;
+            }
+            true
+        }
+        UiButtonAction::CycleColonyArchetype => {
+            if let Some(p) = opt_policy {
+                p.archetype = p.archetype.next();
+                toast.message = format!(
+                    "🏛️ Colony Archetype: {} (Policy: {})",
+                    p.archetype.label(),
+                    p.mode.label()
+                );
+                toast.timer = 4.5;
+            }
+            true
+        }
+        UiButtonAction::CycleColonizationStrategy => {
+            if let Some(p) = opt_policy {
+                p.strategy = p.strategy.next();
+                toast.message = format!(
+                    "🏗️ Colonization Strategy: {} (Archetype: {})",
+                    p.strategy.label(),
+                    p.archetype.label()
+                );
+                toast.timer = 4.5;
+            }
+            true
+        }
+        UiButtonAction::DirectiveTerraformThenColonize => {
+            let Some(target) = player_state.selected_entity else {
+                toast.message = "⚠️ Select a solid planet or moon first!".to_string();
+                toast.timer = 3.0;
+                return true;
+            };
+            let p = opt_policy
+                .as_deref()
+                .copied()
+                .unwrap_or_else(CivilizationExpansionPolicy::default);
+            let target_name = selected_query
+                .get(target)
+                .map_or_else(|_| "Target".to_string(), |q| q.6.name.clone());
+            if let Ok(mut cmd) = commands.get_entity(target) {
+                cmd.try_insert(PlanetaryExpansionDirective {
+                    directive: WorldExpansionDirective::TerraformThenColonize,
+                    archetype: p.archetype,
+                    strategy: p.strategy,
+                    terraforming_progress: 0.0,
+                    ark_dispatched: false,
+                    terraformer_dispatched: true,
+                });
+            }
+            commands.spawn(crate::simulation::probes::LaunchProbeRequest::terraformer(
+                target,
+            ));
+            toast.message = format!(
+                "🌱 Directive set on {target_name}: Terraform -> Colonize ({})! Terraformer Vanguard launched!",
+                p.archetype.label()
+            );
+            toast.timer = 6.0;
+            true
+        }
+        UiButtonAction::LaunchColonyArk => {
+            let Some(target) = player_state.selected_entity else {
+                toast.message = "⚠️ Select a destination planet or moon first!".to_string();
+                toast.timer = 3.0;
+                return true;
+            };
+            let p = opt_policy
+                .as_deref()
+                .copied()
+                .unwrap_or_else(CivilizationExpansionPolicy::default);
+            let target_name = selected_query
+                .get(target)
+                .map_or_else(|_| "Target".to_string(), |q| q.6.name.clone());
+            if let Ok(mut cmd) = commands.get_entity(target) {
+                cmd.try_insert(PlanetaryExpansionDirective {
+                    directive: WorldExpansionDirective::PriorityColony,
+                    archetype: p.archetype,
+                    strategy: p.strategy,
+                    terraforming_progress: 0.0,
+                    ark_dispatched: true,
+                    terraformer_dispatched: false,
+                });
+            }
+            commands.spawn(crate::simulation::probes::LaunchProbeRequest::colony_ark(
+                target,
+            ));
+            toast.message = format!(
+                "🚀 Colony Ark launched to {target_name} ({} | {})!",
+                p.archetype.label(),
+                p.strategy.label()
+            );
+            toast.timer = 6.0;
+            true
+        }
+        UiButtonAction::DirectiveProtectWorld => {
+            let Some(target) = player_state.selected_entity else {
+                toast.message = "⚠️ Select a world to protect first!".to_string();
+                toast.timer = 3.0;
+                return true;
+            };
+            let target_name = selected_query
+                .get(target)
+                .map_or_else(|_| "Target".to_string(), |q| q.6.name.clone());
+            if let Ok(mut cmd) = commands.get_entity(target) {
+                cmd.try_insert(PlanetaryExpansionDirective {
+                    directive: WorldExpansionDirective::ProtectedReserve,
+                    ..Default::default()
+                });
+            }
+            toast.message = format!(
+                "🛡️ {target_name} designated as Protected Reserve (no autonomous terraforming/colonization)."
+            );
+            toast.timer = 5.0;
+            true
+        }
+        _ => false,
+    }
 }
 
 fn handle_spawn_oort_swarm_action(
