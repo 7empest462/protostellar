@@ -14,6 +14,8 @@ mod atmospheres;
 mod audio;
 #[path = "simulation_tests/ballistic_probe_transfers.rs"]
 mod ballistic_probe_transfers;
+#[path = "simulation_tests/belt_and_captured_moons.rs"]
+mod belt_and_captured_moons;
 #[path = "simulation_tests/black_hole_kerr.rs"]
 mod black_hole_kerr;
 #[path = "simulation_tests/black_hole_relativity.rs"]

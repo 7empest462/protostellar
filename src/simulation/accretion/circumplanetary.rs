@@ -22,12 +22,12 @@ pub const MIN_CPD_HOST_MASS_SOLAR: f64 = 0.015 * JUPITER_MASS_SOLAR;
 pub const MAX_CPD_HOST_MASS_SOLAR: f64 = 0.08;
 /// Inner Roche exclusion multiplier (`2.6 R_planet`): dust inside this radius accretes or forms rings.
 pub const CPD_ROCHE_INNER_MULT: f64 = 2.6;
-/// Outer stable prograde satellite limit as a fraction of the planet's Hill radius (`0.40 R_Hill`).
-pub const CPD_NUCLEATION_OUTER_HILL_FRAC: f64 = 0.40;
-/// Outer circumplanetary sub-disk capture & circularization radius (`0.45 R_Hill`).
-pub const CPD_CAPTURE_OUTER_HILL_FRAC: f64 = 0.45;
+/// Outer stable prograde satellite limit as a fraction of the planet's Hill radius (`0.52 R_Hill`).
+pub const CPD_NUCLEATION_OUTER_HILL_FRAC: f64 = 0.52;
+/// Outer circumplanetary sub-disk capture & circularization radius (`0.65 R_Hill`).
+pub const CPD_CAPTURE_OUTER_HILL_FRAC: f64 = 0.65;
 /// Maximum number of organic satellites nucleated around a single giant host.
-pub const MAX_MOONS_PER_GIANT_HOST: usize = 6;
+pub const MAX_MOONS_PER_GIANT_HOST: usize = 10;
 
 /// Snapshot of a giant planet capable of hosting a circumplanetary sub-disk and nucleating exomoons.
 #[derive(Debug, Clone)]
@@ -45,10 +45,10 @@ pub struct GiantHostInfo {
 
 impl GiantHostInfo {
     /// Returns `true` if a candidate circumplanetary radius `dist_au` lies safely outside the
-    /// fluid Roche limit (`2.6 R_planet`) and inside the stable prograde zone (`0.40 R_Hill`).
+    /// fluid Roche limit (`2.6 R_planet`) and inside the stable prograde zone (`0.52 R_Hill`).
     #[inline]
     pub fn is_in_moon_forming_annulus(&self, dist_au: f64) -> bool {
-        let r_inner = self.radius.max(EARTH_RADIUS_AU * 2.0) * CPD_ROCHE_INNER_MULT;
+        let r_inner = self.radius.max(EARTH_RADIUS_AU * 0.5) * CPD_ROCHE_INNER_MULT;
         let r_outer = self.hill_radius_au * CPD_NUCLEATION_OUTER_HILL_FRAC;
         r_outer > r_inner * 1.25 && dist_au > r_inner && dist_au < r_outer
     }
@@ -57,7 +57,7 @@ impl GiantHostInfo {
     pub fn has_orbital_clearance(&self, a_au: f64) -> bool {
         self.existing_moon_radii.iter().all(|&existing_a| {
             let ratio = a_au.max(existing_a) / a_au.min(existing_a).max(1e-9);
-            ratio >= 1.28 && (a_au - existing_a).abs() >= self.radius * 1.5
+            ratio >= 1.24 && (a_au - existing_a).abs() >= self.radius * 1.4
         })
     }
 }
@@ -68,6 +68,39 @@ pub fn is_giant_cpd_host(mass_solar: f64, body_type: BodyType) -> bool {
     mass_solar.is_finite()
         && (MIN_CPD_HOST_MASS_SOLAR..MAX_CPD_HOST_MASS_SOLAR).contains(&mass_solar)
         && matches!(body_type, BodyType::GasGiant | BodyType::IceGiant)
+}
+
+/// Returns `true` if a non-satellite planet (`>= 0.5 M_earth`) can capture particles inside
+/// its Hill sphere and coalesce captured asteroid-moons, baby moonlets, or regular moons.
+#[inline]
+pub fn is_moon_capturing_planet_host(
+    mass_solar: f64,
+    body_type: BodyType,
+    is_satellite: bool,
+) -> bool {
+    !is_satellite
+        && mass_solar.is_finite()
+        && (0.5 * EARTH_MASS_SOLAR..MAX_CPD_HOST_MASS_SOLAR).contains(&mass_solar)
+        && matches!(
+            body_type,
+            BodyType::GasGiant
+                | BodyType::IceGiant
+                | BodyType::SuperEarth
+                | BodyType::TerrestrialPlanet
+                | BodyType::Protoplanet
+        )
+}
+
+/// Maximum number of organically nucleated moons supported by a planet of `mass_solar`.
+#[inline]
+pub fn max_moons_for_host(mass_solar: f64) -> usize {
+    if mass_solar >= 10.0 * EARTH_MASS_SOLAR {
+        MAX_MOONS_PER_GIANT_HOST
+    } else if mass_solar >= 2.0 * EARTH_MASS_SOLAR {
+        4
+    } else {
+        2
+    }
 }
 
 /// Computes the planetary Hill radius `R_Hill = r_p * (M_p / (3 M_star))^(1/3)` in AU.
@@ -83,7 +116,7 @@ pub fn compute_hill_radius_au(
     safe_r * (safe_p / (3.0 * safe_star)).cbrt()
 }
 
-/// Finds the first eligible giant host whose moon-forming Hill sphere (`d < 0.55 R_Hill`)
+/// Finds the first eligible planet host whose Hill capture sphere (`d < 0.88 R_Hill`)
 /// contains `clump_pos` and has remaining moon capacity + a clear orbital slot.
 pub fn find_circumplanetary_host_for_clump(
     clump_pos: DVec3,
@@ -91,22 +124,22 @@ pub fn find_circumplanetary_host_for_clump(
 ) -> Option<(usize, f64)> {
     let mut best: Option<(usize, f64)> = None;
     for (idx, host) in hosts.iter().enumerate() {
-        if host.existing_moons >= MAX_MOONS_PER_GIANT_HOST {
+        if host.existing_moons >= max_moons_for_host(host.mass) {
             continue;
         }
         let dist = (clump_pos - host.pos).length();
-        let r_inner = host.radius.max(EARTH_RADIUS_AU * 2.0) * CPD_ROCHE_INNER_MULT;
+        let r_inner = host.radius.max(EARTH_RADIUS_AU * 0.5) * CPD_ROCHE_INNER_MULT;
         let r_outer = host.hill_radius_au * CPD_NUCLEATION_OUTER_HILL_FRAC;
-        if r_outer <= r_inner * 1.25 || dist <= r_inner || dist >= host.hill_radius_au * 0.55 {
+        if r_outer <= r_inner * 1.25 || dist <= r_inner || dist >= host.hill_radius_au * 0.88 {
             continue;
         }
         let candidate_a =
             if host.is_in_moon_forming_annulus(dist) && host.has_orbital_clearance(dist) {
                 Some(dist)
             } else {
-                // Find the nearest clear prograde moon slot inside the planet's moon-forming annulus
-                // so multiple moons (Io/Europa/Ganymede/Callisto style) can nucleate around each giant.
-                [0.08, 0.13, 0.19, 0.26, 0.33, 0.38]
+                // Find the nearest clear prograde moon slot inside the planet's moon-forming annulus,
+                // including outer slots beyond the Galilean moons (0.15..0.50 R_Hill).
+                [0.06, 0.10, 0.15, 0.21, 0.28, 0.35, 0.42, 0.49]
                     .iter()
                     .map(|&f| (host.hill_radius_au * f).clamp(r_inner * 1.1, r_outer * 0.96))
                     .find(|&a| host.is_in_moon_forming_annulus(a) && host.has_orbital_clearance(a))
@@ -154,7 +187,7 @@ pub fn spawn_organic_exomoon(
     disk_params: &DiskParameters,
     moon_ordinal: usize,
 ) -> (Entity, String) {
-    let r_inner = host.radius.max(EARTH_RADIUS_AU * 2.0) * (CPD_ROCHE_INNER_MULT + 0.2);
+    let r_inner = host.radius.max(EARTH_RADIUS_AU * 0.5) * (CPD_ROCHE_INNER_MULT + 0.2);
     let r_outer =
         (host.hill_radius_au * (CPD_NUCLEATION_OUTER_HILL_FRAC - 0.02)).max(r_inner * 1.1);
     let rel = clump_pos - host.pos;
@@ -166,14 +199,16 @@ pub fn spawn_organic_exomoon(
         DVec3::X
     };
 
+    // Support the full natural spectrum from captured asteroid-moons (~1e-6 M_earth) through
+    // baby moonlets up to full Galilean-class moons that continue accreting captured particles.
     let moon_mass = raw_mass_solar.clamp(
-        0.00015 * EARTH_MASS_SOLAR,
+        1.0e-6 * EARTH_MASS_SOLAR,
         (host.mass * 0.015).max(0.004 * EARTH_MASS_SOLAR),
     );
     let avg_density = comp.average_density().max(0.5);
     let moon_rad = ((3.0 * moon_mass / avg_density) / (4.0 * PI))
         .cbrt()
-        .clamp(EARTH_RADIUS_AU * 0.09, EARTH_RADIUS_AU * 0.65);
+        .clamp(EARTH_RADIUS_AU * 0.015, EARTH_RADIUS_AU * 0.65);
 
     let mu_host = G_ASTRO * host.mass.max(1e-8);
     let period_yr = 2.0 * PI * (a_moon.powi(3) / mu_host).sqrt();
@@ -224,12 +259,18 @@ pub fn spawn_organic_exomoon(
     };
 
     let base = clean_host_base_name(&host.name);
-    let label = if moon_mass < 0.001 * EARTH_MASS_SOLAR {
-        "Moonlet"
+    let label = if moon_mass < 3.0e-5 * EARTH_MASS_SOLAR {
+        "Asteroid Moon"
+    } else if moon_mass < 1.0e-3 * EARTH_MASS_SOLAR {
+        "Baby Moon"
     } else {
         "Exomoon"
     };
-    let name = format!("{base} {} ({label})", roman_numeral(moon_ordinal));
+    let roman = match moon_ordinal {
+        1..=9 => roman_numeral(moon_ordinal).to_string(),
+        n => format!("{n}"),
+    };
+    let name = format!("{base} {roman} ({label})");
 
     let entity = commands
         .spawn((
@@ -273,8 +314,8 @@ pub fn nucleate_circumplanetary_moons_from_swarm(
     disk_params: &DiskParameters,
     sim_time_years: f64,
 ) -> Vec<(Entity, String)> {
-    const RADIAL_BINS: usize = 6;
-    const MIN_CLUMP_PARTICLES: usize = 5;
+    const RADIAL_BINS: usize = 8;
+    const MIN_CLUMP_PARTICLES: usize = 3;
 
     let mut spawned = Vec::new();
     if sim_time_years < 3.0 || hosts.is_empty() || swarm.count == 0 {
@@ -282,11 +323,11 @@ pub fn nucleate_circumplanetary_moons_from_swarm(
     }
 
     for host in hosts.iter_mut() {
-        if host.existing_moons >= MAX_MOONS_PER_GIANT_HOST || spawned.len() >= 2 {
+        if host.existing_moons >= max_moons_for_host(host.mass) || spawned.len() >= 2 {
             continue;
         }
-        let r_inner = host.radius.max(EARTH_RADIUS_AU * 2.0) * CPD_ROCHE_INNER_MULT;
-        let r_outer = host.hill_radius_au * CPD_NUCLEATION_OUTER_HILL_FRAC;
+        let r_inner = host.radius.max(EARTH_RADIUS_AU * 0.5) * CPD_ROCHE_INNER_MULT;
+        let r_outer = host.hill_radius_au * 0.75;
         if r_outer <= r_inner * 1.25 {
             continue;
         }

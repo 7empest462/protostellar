@@ -170,6 +170,10 @@ fn spawn_single_planetesimal(
         sample_inclined_keplerian_state(r, disk_params.central_star_mass, 0.03, (0.98, 1.02), rng);
 
     let is_protoplanet: bool = (spawner.total_spawned as usize) < 8 && is_feeding_zone;
+    let is_belt_dwarf: bool = !is_protoplanet
+        && !is_massive_disk
+        && ((2.0..=3.6).contains(&r) || r >= 16.0)
+        && rng.chance(0.16);
     let log_mass_earth: f64 = if is_protoplanet {
         if is_massive_disk {
             rng.f64_range(0.0, 1.7)
@@ -178,6 +182,9 @@ fn spawn_single_planetesimal(
         } else {
             rng.f64_range(-1.7, -1.0)
         }
+    } else if is_belt_dwarf {
+        // Ceres / Vesta / Hygiea / Pluto-class hydrostatic dwarf planets (~3e-4 .. 3e-3 M_earth)
+        rng.f64_range(-3.45, -2.55)
     } else {
         // True minor bodies in belts have asteroid/comet masses
         rng.f64_range(-5.5, -3.8)
@@ -194,6 +201,8 @@ fn spawn_single_planetesimal(
 
     let body_type = if is_protoplanet {
         BodyType::Protoplanet
+    } else if is_belt_dwarf {
+        BodyType::Planetesimal
     } else if (2.0..=3.8).contains(&r) {
         BodyType::Asteroid
     } else if r >= 15.0 || comp.ice_frac > 0.35 {
@@ -207,6 +216,13 @@ fn spawn_single_planetesimal(
         BodyType::Protoplanet => format!("Embryo #{}", spawner.name_counter),
         BodyType::Asteroid => format!("Asteroid #{}", spawner.name_counter),
         BodyType::Comet => format!("Comet #{}", spawner.name_counter),
+        BodyType::Planetesimal if is_belt_dwarf => {
+            if r < 5.0 {
+                format!("Dwarf Planet #{}", spawner.name_counter)
+            } else {
+                format!("Ice Dwarf #{}", spawner.name_counter)
+            }
+        }
         _ => format!("Planetesimal #{}", spawner.name_counter),
     };
 

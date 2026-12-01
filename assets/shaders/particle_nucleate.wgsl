@@ -230,13 +230,15 @@ fn deposit_cells(@builtin(global_invocation_id) gid: vec3<u32>) {
 @compute @workgroup_size(64)
 fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
     let cell_idx = gid.x;
-    if (cell_idx >= NUM_CELLS || nu.gas_scale <= 0.01) {
+    if (cell_idx >= NUM_CELLS) {
         return;
     }
 
     let my_count = atomicLoad(&cells[cell_idx].particle_count);
     let my_mass = atomicLoad(&cells[cell_idx].mass_fp);
-    if (my_count < 2u || my_mass == 0u) {
+    let max_grain_fp = atomicLoad(&cells[cell_idx].max_mass_fp);
+    let has_evolved_pebble = max_grain_fp >= (4u * 256u);
+    if (my_mass == 0u || (my_count < 2u && !has_evolved_pebble)) {
         return;
     }
 
@@ -248,12 +250,15 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
     let r_cell = r_min * exp(((f32(r_bin) + 0.5) / f32(GRID_DIM)) * log_span);
 
     let is_massive = nu.star_mass > 10.0;
+    let has_nebular_gas = nu.gas_scale > 0.05;
     let snow_line = select(2.7, nu.snow_line_au, nu.snow_line_au > 0.1);
+    let belt_scale = clamp(snow_line / 2.7, 0.25, 4.0);
     let inner_trap_r = max(nu.inner_radius * 2.0, 0.35);
 
-    let in_inner_trap = !is_massive && abs(r_cell - inner_trap_r) <= 0.25;
-    let in_snow_trap = !is_massive && abs(r_cell - snow_line) <= 0.55;
-    let in_belt = !is_massive && ((r_cell >= 2.0 && r_cell <= 4.5) || r_cell >= 15.0);
+    let in_inner_trap = !is_massive && has_nebular_gas && abs(r_cell - inner_trap_r) <= 0.25;
+    let in_snow_trap = !is_massive && has_nebular_gas && abs(r_cell - snow_line) <= 0.55;
+    let in_belt = !is_massive
+        && ((r_cell >= 1.90 * belt_scale && r_cell <= 3.85 * belt_scale) || r_cell >= 15.0 * belt_scale);
     let in_trap = in_inner_trap || in_snow_trap;
 
     var zone_kind: u32 = 0u;
@@ -292,24 +297,23 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let bg_mean = f32(nb_sum) / max(f32(nb_count), 1.0);
     let contrast = f32(my_mass) / max(bg_mean, 1.0);
-    let max_grain_fp = atomicLoad(&cells[cell_idx].max_mass_fp);
-    let has_evolved_pebble = max_grain_fp >= (8u * 256u);
 
     let safe_base = max(nu.base_mass, 1e-12);
     let cell_mass_solar = (f32(my_mass) / 256.0) * safe_base;
 
     let min_promo_r = select(0.15, 65.0, is_massive);
     let max_promo_r = r_max * 0.98;
-    let zone_min_particles = select(
+    let base_zone_min = select(
         nu.min_peak_particles,
         max(nu.min_peak_particles / 3u, 3u),
         in_trap || in_belt || r_cell >= 8.0,
     );
-    let req_contrast = select(select(1.15, 1.04, in_trap || in_belt), 1.0, has_evolved_pebble);
+    let zone_min_particles = select(base_zone_min, 1u, has_evolved_pebble);
+    let req_contrast = select(select(1.15, 1.03, in_trap || in_belt), 1.0, has_evolved_pebble);
 
     let cell_hash = pcg_hash(cell_idx ^ (nu.frame_seed * 747796405u));
 
-    // Check if this cell overlaps a giant/ice-giant planet's circumplanetary moon-forming annulus
+    // Check if this cell overlaps ANY moon-capturing planet's Hill sphere (>= 0.5 M_earth)
     var in_cpd_zone = false;
     if (!is_massive) {
         let c_preview = cell_center_local_offset(cell_idx, r_min, r_max);
@@ -317,7 +321,7 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
         let n_b = min(nu.num_massive_bodies, 32u);
         for (var j: u32 = 0u; j < n_b; j = j + 1u) {
             let mb = nu.massive_bodies[j];
-            if (mb.w >= 0.0000140 && mb.w < 0.08) {
+            if (mb.w >= 0.0000015 && mb.w < 0.08) {
                 let mb_r = max(length(mb.xyz - nu.star_pos), 0.01);
                 let hill_r = mb_r * pow(mb.w / (3.0 * max(nu.star_mass, 0.01)), 0.3333333);
                 if (length(approx_pos - mb.xyz) < max(hill_r * 1.05, c_preview.w * 1.35)) {
@@ -329,13 +333,21 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     let eff_req_contrast = select(req_contrast, 1.0, in_cpd_zone);
-    let eff_min_particles = select(zone_min_particles, 2u, in_cpd_zone);
-    let eff_min_clump_mass = select(max(nu.min_clump_mass_solar, 2.0 * safe_base), 2.0 * safe_base, in_cpd_zone);
+    let eff_min_particles = select(zone_min_particles, select(2u, 1u, has_evolved_pebble), in_cpd_zone);
+    let belt_or_cpd_floor = 1.5 * safe_base;
+    let eff_min_clump_mass = select(
+        max(nu.min_clump_mass_solar, 2.0 * safe_base),
+        belt_or_cpd_floor,
+        in_cpd_zone || (in_belt && !has_nebular_gas),
+    );
 
-    // Check promotion into full ECS planetesimal / asteroid / comet / moonlet if budget & thresholds are satisfied
+    // Check promotion into full ECS planetesimal / asteroid / dwarf planet / moonlet
+    // Post-ignition (`!has_nebular_gas`), allow promotions specifically in circumplanetary sub-disks and belts
+    let zone_allowed = has_nebular_gas || is_massive || in_cpd_zone || in_belt;
     if (nu.enable_promotion != 0u
         && nu.max_promotions > 0u
-        && (is_strict_peak || in_cpd_zone || in_belt)
+        && zone_allowed
+        && (is_strict_peak || in_cpd_zone || in_belt || has_evolved_pebble)
         && contrast >= eff_req_contrast
         && my_count >= eff_min_particles
         && cell_mass_solar >= eff_min_clump_mass
@@ -343,7 +355,7 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
         && r_cell <= max_promo_r)
     {
         // Priority bias: circumplanetary moon sub-disks > snow-line/traps/belts > general disk
-        let base_pass = select(select(28u, 200u, in_belt), 260u, in_trap);
+        let base_pass = select(select(28u, 220u, in_belt), 260u, in_trap);
         let pass_thresh = select(base_pass, 960u, in_cpd_zone);
         if ((cell_hash & 1023u) < pass_thresh) {
             let w_sum = max(f32(atomicLoad(&cells[cell_idx].weight_sum)), 1.0);
@@ -361,10 +373,8 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
             let xz = ev_pos.xz - nu.star_pos.xz;
             let ev_r = length(xz);
             if (ev_r >= min_promo_r && ev_r <= max_promo_r) {
-                // Skip cells already inside an existing planet's Hill clearing zone, EXCEPT inside
-                // a giant planet's moon-forming Hill sphere (`d < 0.55 R_Hill`) so circumplanetary
-                // sub-disks can organically nucleate SatelliteOf exomoons even when the symmetric
-                // sub-disk centroid averages near the host planet center.
+                // Allow clumps captured anywhere inside a planet's Hill sphere (`d < 0.88 R_Hill`)
+                // to promote into captured asteroid-moons / baby moons / regular moons.
                 var inside_hill = false;
                 var near_companion_star = false;
                 let n_bodies = min(nu.num_massive_bodies, 32u);
@@ -376,25 +386,26 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let mb_r = max(length(mb.xyz - nu.star_pos), 0.01);
                     let hill_r = mb_r * pow(mb.w / (3.0 * max(nu.star_mass, 0.01)), 0.3333333);
                     let is_companion_star = mb.w >= 0.08;
-                    let is_cpd_giant = !is_massive && mb.w >= 0.0000140 && mb.w < 0.08;
+                    let is_cpd_host = !is_massive && mb.w >= 0.0000015 && mb.w < 0.08;
                     let d = length(ev_pos - mb.xyz);
-                    if (is_cpd_giant && d < hill_r * 0.65) {
-                        let phys_r = clamp(0.0000426 * pow(mb.w / 0.000003003, 0.3333333), 0.00018, 0.0012);
+                    if (is_cpd_host && d < hill_r * 0.88) {
+                        let phys_r = clamp(0.0000426 * pow(mb.w / 0.000003003, 0.3333333), 0.00004, 0.0012);
                         let roche_r = phys_r * 2.8;
-                        if (d <= roche_r) {
-                            // Symmetric circumplanetary disk centroid landed near planet center:
-                            // place the nucleating moonlet cleanly in the planet's moon-forming annulus.
+                        if (d <= roche_r || d > hill_r * 0.50) {
+                            // Symmetric centroid or outer Hill capture stream: place nucleating moonlet
+                            // cleanly inside the stable prograde moon-forming annulus (`2.8 R_p .. 0.48 R_Hill`).
                             let h_ang = f32(pcg_hash(cell_idx ^ nu.frame_seed ^ (j * 2654435761u)) & 65535u) / 65536.0;
-                            let phi_m = h_ang * TWO_PI;
-                            let r_frac = 0.14 + 0.22 * (f32((cell_hash >> 10u) & 255u) / 255.0);
-                            let r_moon = clamp(hill_r * r_frac, roche_r * 1.35, max(hill_r * 0.38, roche_r * 1.45));
+                            let phi_m = select(atan2(ev_pos.z - mb.z, ev_pos.x - mb.x), h_ang * TWO_PI, d <= roche_r);
+                            let r_frac = 0.14 + 0.32 * (f32((cell_hash >> 10u) & 255u) / 255.0);
+                            let r_moon = clamp(hill_r * r_frac, roche_r * 1.35, max(hill_r * 0.48, roche_r * 1.45));
                             ev_pos = mb.xyz + vec3<f32>(r_moon * cos(phi_m), 0.0, r_moon * sin(phi_m));
                         }
                         near_companion_star = true;
                         continue;
                     }
+                    let std_excl = select(max(hill_r * 2.2, 0.14), max(hill_r * 1.25, 0.045), in_belt);
                     let excl_r = select(
-                        select(max(hill_r * 2.2, 0.14), max(hill_r * 1.5, 4.0), is_massive),
+                        select(std_excl, max(hill_r * 1.5, 4.0), is_massive),
                         1.5,
                         is_companion_star,
                     );
@@ -448,14 +459,14 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    // Otherwise run lightweight local pebble coagulation in trap/overdense filaments
+    // Otherwise run lightweight local pebble coagulation in trap, belt, and circumplanetary filaments
     if (nu.coagulate_enabled != 0u
         && !is_massive
-        && my_count >= 4u
-        && max_grain_fp < (14u * 256u)
-        && (in_trap || contrast >= 1.08))
+        && my_count >= 3u
+        && max_grain_fp < (16u * 256u)
+        && (in_trap || in_belt || in_cpd_zone || contrast >= 1.08))
     {
-        let coag_thresh = select(24u, 110u, in_trap);
+        let coag_thresh = select(select(24u, 75u, in_belt), 140u, in_trap || in_cpd_zone);
         if (((cell_hash >> 10u) & 1023u) < coag_thresh) {
             atomicStore(&cells[cell_idx].promote_flag, 2u);
         }

@@ -31,6 +31,9 @@ use crate::simulation::resources::{DiskParameters, SimTime, SimulationConfig};
 use crate::simulation::scenarios::{ActiveScenarioState, ScenarioPreset, ScenarioReloadGeneration};
 use crate::utils::constants::*;
 
+mod helpers;
+use helpers::{effective_nucleation_separation_sq, sanitize_gpu_nucleation_composition};
+
 /// Cross-world nucleation batch containing generation identity and collapsed overdensity events.
 #[derive(Clone, Debug)]
 pub struct GpuNucleationBatch {
@@ -371,7 +374,8 @@ pub fn build_nucleation_uniforms(
     let max_ecs = if is_massive { 32u32 } else { 1024u32 };
     let has_existing_planets = params.total_ecs_bodies > 0;
     let warmup_yr = if has_existing_planets { 4.0 } else { 15.0 };
-    let interval_yr = if !has_existing_planets {
+    let is_post_ignition_belt = params.gas_scale <= 0.05;
+    let base_interval_yr: f64 = if !has_existing_planets {
         15.0
     } else if params.total_ecs_bodies < 24 {
         8.0
@@ -382,17 +386,21 @@ pub fn build_nucleation_uniforms(
     } else {
         60.0
     };
+    let interval_yr = if is_post_ignition_belt {
+        base_interval_yr.max(18.0)
+    } else {
+        base_interval_yr
+    };
 
-    let can_run = !params.quasar_blown_out
-        && params.disk_mass > 0.0
-        && params.gas_scale > 0.01
-        && num_particles > 0
-        && base_mass > 0.0;
+    // Allow solid pebble & circumplanetary moon nucleation to continue after stellar ignition
+    // disperses the nebular gas (`gas_scale -> 0`), as long as active disk particles remain.
+    let can_run =
+        !params.quasar_blown_out && params.disk_mass > 0.0 && num_particles > 0 && base_mass > 0.0;
     let cooldown_ready = params.elapsed_years >= warmup_yr
         && (params.elapsed_years - *last_promotion_sim_yr) >= interval_yr
         && params.total_ecs_bodies < max_ecs;
 
-    let burst_cap = 3;
+    let burst_cap = if is_post_ignition_belt { 2 } else { 3 };
     let max_promotions = if can_run && cooldown_ready {
         *last_promotion_sim_yr = params.elapsed_years;
         max_ecs
@@ -600,33 +608,6 @@ pub fn step_gpu_disk_nucleation_render_world(
     let _ = render_device.poll(wgpu::PollType::Poll);
 }
 
-fn sanitize_gpu_nucleation_composition(raw: [f32; 4]) -> Composition {
-    let sil = f64::from(raw[0].clamp(0.0, 1.0));
-    let ice = f64::from(raw[1].clamp(0.0, 1.0));
-    let met = f64::from(raw[2].clamp(0.0, 1.0));
-    let gas = f64::from(raw[3].clamp(0.0, 1.0));
-    let sum = sil + ice + met + gas;
-    if sum > 1.0 && sum.is_finite() {
-        Composition {
-            silicate_frac: sil / sum,
-            ice_frac: ice / sum,
-            metal_frac: met / sum,
-            organics_frac: 0.0,
-            gas_frac: gas / sum,
-        }
-    } else if sum > 1e-4 && sum.is_finite() {
-        Composition {
-            silicate_frac: sil,
-            ice_frac: ice,
-            metal_frac: met,
-            organics_frac: (1.0 - sum).max(0.0),
-            gas_frac: gas,
-        }
-    } else {
-        Composition::carbonaceous()
-    }
-}
-
 fn announce_gpu_nucleation(
     entity: Entity,
     zone_kind: u32,
@@ -794,14 +775,23 @@ pub fn receive_gpu_nucleation_events(
                 continue;
             }
 
+            let eff_sep_sq = effective_nucleation_separation_sq(
+                is_massive_disk,
+                mass,
+                ev.meta[2],
+                r_au,
+                disk_params.snow_line_au,
+                min_sep_sq,
+            );
+
             if occupied
                 .iter()
-                .any(|p| (*p - pos).length_squared() < min_sep_sq)
+                .any(|p| (*p - pos).length_squared() < eff_sep_sq)
             {
                 // Conserve already-cleared GPU clump mass by accreting onto the overlapping body
                 if let Some((ent, _)) = occupied_ents
                     .iter()
-                    .find(|(_, p)| (*p - pos).length_squared() < min_sep_sq)
+                    .find(|(_, p)| (*p - pos).length_squared() < eff_sep_sq)
                     && let Ok(mut ecmd) = commands.get_entity(*ent)
                 {
                     ecmd.entry::<Mass>().and_modify(move |mut m| m.0 += mass);
@@ -962,34 +952,19 @@ fn collect_gpu_nucleation_giant_hosts(
     existing_bodies: &NucleationBodyQuery,
     star_mass_solar: f64,
 ) -> Vec<crate::simulation::accretion::GiantHostInfo> {
-    let mut hosts = Vec::new();
-    for (ent, pos, vel_opt, mass, rad, body, _) in existing_bodies.iter() {
-        if crate::simulation::accretion::is_giant_cpd_host(mass.0, body.body_type) {
-            let hill_r = crate::simulation::accretion::compute_hill_radius_au(
-                pos.0.length(),
-                mass.0,
-                star_mass_solar,
-            );
-            hosts.push(crate::simulation::accretion::GiantHostInfo {
-                entity: ent,
-                name: body.name.clone(),
-                pos: pos.0,
-                vel: vel_opt.map_or(DVec3::ZERO, |v| v.0),
-                mass: mass.0,
-                radius: rad.0,
-                hill_radius_au: hill_r,
-                existing_moons: 0,
-                existing_moon_radii: Vec::new(),
-            });
-        }
-    }
-    for (_, _, _, _, _, _, opt_sat) in existing_bodies.iter() {
-        if let Some(sat) = opt_sat
-            && let Some(host) = hosts.iter_mut().find(|h| h.entity == sat.parent)
-        {
-            host.existing_moons += 1;
-            host.existing_moon_radii.push(sat.semi_major_axis_au);
-        }
-    }
-    hosts
+    crate::rendering::particle_swarm::promotions::collect_giant_hosts_from_iter(
+        existing_bodies.iter().map(|(e, p, v, m, r, b, s)| {
+            (
+                e,
+                p.0,
+                v.map_or(DVec3::ZERO, |vv| vv.0),
+                m.0,
+                r.0,
+                b.body_type,
+                b.name.as_str(),
+                s,
+            )
+        }),
+        star_mass_solar,
+    )
 }

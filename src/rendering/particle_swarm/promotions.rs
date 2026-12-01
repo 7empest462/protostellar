@@ -12,8 +12,8 @@ use super::ParticleSwarmData;
 
 pub type PromotedBodyBatch = smallvec::SmallVec<[(DVec3, DVec3, f64, f64, Composition); 4]>;
 
-/// Collects eligible giant planet circumplanetary sub-disk hosts and their existing satellite counts.
-pub(crate) fn collect_giant_hosts_from_iter<'a, I>(
+/// Collects eligible planet circumplanetary/Hill-capture hosts and their existing satellite counts.
+pub fn collect_giant_hosts_from_iter<'a, I>(
     iter: I,
     star_mass_solar: f64,
 ) -> Vec<crate::simulation::accretion::GiantHostInfo>
@@ -34,7 +34,11 @@ where
     let mut hosts = Vec::new();
     let mut satellites = Vec::new();
     for (ent, pos, vel, mass, rad, btype, name, opt_sat) in iter {
-        if crate::simulation::accretion::is_giant_cpd_host(mass, btype) {
+        if crate::simulation::accretion::is_moon_capturing_planet_host(
+            mass,
+            btype,
+            opt_sat.is_some(),
+        ) {
             let hill_r = crate::simulation::accretion::compute_hill_radius_au(
                 pos.length(),
                 mass,
@@ -115,9 +119,9 @@ pub fn check_clump_promotions(
         } else if (snow_min..=snow_max).contains(&r) {
             // Snow line condensation trap: high local density facilitates planetesimal formation
             (12.0 * b_mass).max(0.002 * EARTH_MASS_SOLAR as f32)
-        } else if (2.0..=4.5).contains(&r) || r >= 15.0 {
-            // Belts: particles coalesce into minor bodies (asteroids and comets)
-            (16.0 * b_mass).max(0.003 * EARTH_MASS_SOLAR as f32)
+        } else if (1.85..=3.85).contains(&r) || r >= 15.0 {
+            // Post-ignition & outer belts: particles slowly coalesce into asteroids, comets, and dwarf planets
+            (6.0 * b_mass).max(4.0e-5 * EARTH_MASS_SOLAR as f32)
         } else if r < 2.0 {
             // Inner disk: electrostatic coagulation into terrestrial planetesimals and embryos
             (12.0 * b_mass).max(0.002 * EARTH_MASS_SOLAR as f32)
@@ -185,15 +189,20 @@ pub fn determine_promoted_body_type_and_name(
     is_massive_disk: bool,
 ) -> (BodyType, String) {
     let mass_earth = mass / EARTH_MASS_SOLAR;
+    let belt_scale = (snow_line_au / 2.7).clamp(0.25, 4.0);
+    let in_asteroid_belt = (1.85 * belt_scale..=3.60 * belt_scale).contains(&radius_au);
+    let in_kuiper_belt = radius_au >= 15.0 * belt_scale;
+    let is_snowline_trap = (radius_au - snow_line_au).abs() <= 0.35 && mass_earth >= 0.005;
+
     let body_type = if is_massive_disk || mass_earth >= 0.40 {
         crate::simulation::components::classify_body_by_mass_and_comp(mass, comp, false)
     } else if mass_earth >= 0.02 {
         BodyType::Protoplanet
-    } else if mass_earth >= 0.0005 {
-        BodyType::Planetesimal
-    } else if (2.0..=3.8).contains(&radius_au) {
+    } else if in_asteroid_belt && mass_earth < 0.00035 && !is_snowline_trap {
         BodyType::Asteroid
-    } else if radius_au >= 15.0 || comp.ice_frac > 0.35 {
+    } else if mass_earth >= 0.00035 {
+        BodyType::Planetesimal
+    } else if in_kuiper_belt || comp.ice_frac > 0.35 {
         BodyType::Comet
     } else {
         BodyType::Planetesimal
@@ -209,7 +218,11 @@ pub fn determine_promoted_body_type_and_name(
         BodyType::TerrestrialPlanet => format!("Planet-{radius_au:.1}AU (Terrestrial)"),
         BodyType::Protoplanet => format!("Embryo-{radius_au:.1}AU"),
         BodyType::Planetesimal => {
-            if near_snowline {
+            if in_asteroid_belt && !is_snowline_trap && mass_earth < 0.005 {
+                format!("Dwarf Planet-{radius_au:.1}AU")
+            } else if in_kuiper_belt && mass_earth < 0.015 {
+                format!("Ice Dwarf-{radius_au:.1}AU")
+            } else if near_snowline {
                 format!("Snowline Planetesimal-{radius_au:.1}AU")
             } else if radius_au < 2.0 {
                 format!("Rocky Planetesimal-{radius_au:.1}AU")

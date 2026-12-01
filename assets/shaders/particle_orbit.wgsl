@@ -218,7 +218,7 @@ fn main(
                     // warp nor stellar ignition shockwaves can strip the moon-forming sub-disk.
                     let rel_p = pos - cpd_pos;
                     let r_cpd_raw = max(length(rel_p.xz), cpd_roche * 1.10);
-                    let r_cpd = clamp(r_cpd_raw * exp(-0.06 * dt), cpd_roche * 1.12, cpd_outer * 0.82);
+                    let r_cpd = clamp(r_cpd_raw * exp(-0.08 * dt), cpd_roche * 1.12, cpd_outer * 0.65);
                     let phi_cpd_0 = atan2(rel_p.z, rel_p.x);
                     let omega_cpd = sqrt(uniforms.g_const * cpd_mass / (r_cpd * r_cpd * r_cpd));
                     let v_cpd = omega_cpd * r_cpd;
