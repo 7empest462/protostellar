@@ -63,6 +63,31 @@ pub enum ScenarioPreset {
 }
 
 impl ScenarioPreset {
+    /// Baseline stellar age offset in years for mature astrophysical presets so 4.5+ Gyr stars
+    /// do not start in 100 Myr T-Tauri XUV coronal saturation at `sim_time.elapsed_years = 0`.
+    pub fn initial_stellar_age_yr(&self) -> f64 {
+        match self {
+            ScenarioPreset::AccretionDiskGenesis
+            | ScenarioPreset::Pds70MoonFactory
+            | ScenarioPreset::MolecularCloudCluster
+            | ScenarioPreset::LittleRedDot
+            | ScenarioPreset::HotJupiterMigration => 0.0,
+            ScenarioPreset::Trappist1System => 7.6e9,
+            ScenarioPreset::AlphaCentauriTriple => 5.0e9,
+            ScenarioPreset::Kepler16Circumbinary => 2.0e9,
+            ScenarioPreset::SolarNebulaMmsn
+            | ScenarioPreset::RoguePlanetFlyby
+            | ScenarioPreset::KozaiLidovTriple
+            | ScenarioPreset::PulsarSystem
+            | ScenarioPreset::MagnetarOutburst
+            | ScenarioPreset::RelativisticBinary
+            | ScenarioPreset::SagittariusAStar
+            | ScenarioPreset::GalacticCollision
+            | ScenarioPreset::TidalDisruptionEvent
+            | ScenarioPreset::StellarFlybyDiskTheft => 4.5e9,
+        }
+    }
+
     pub fn display_name(&self) -> &'static str {
         match self {
             ScenarioPreset::GalacticCollision => "N-Body Galaxy Merger",

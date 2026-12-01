@@ -1,5 +1,6 @@
 //! Visual mesh generation, PBR materials, and real-time transform synchronization.
 
+pub mod atmosphere_profiles;
 pub mod atmospheres;
 pub mod circumstellar;
 pub mod comets;

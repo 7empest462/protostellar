@@ -313,9 +313,14 @@ fn collect_collision_merger_ejecta(
             opt_materials,
         );
 
-        let n_spawn = ((ev.merged_mass * 50_000.0).clamp(24.0, 64.0)) as usize;
-        let base_temp = (2400.0 + (ev.energy_released.log10().max(20.0) - 20.0) as f32 * 120.0)
-            .clamp(2500.0, 3800.0);
+        let is_cataclysmic = ev.energy_released >= 1.0e29;
+        let n_spawn = if is_cataclysmic {
+            96
+        } else {
+            ((ev.merged_mass * 50_000.0).clamp(24.0, 64.0)) as usize
+        };
+        let base_temp = (2400.0 + (ev.energy_released.log10().max(20.0) - 20.0) as f32 * 140.0)
+            .clamp(2500.0, 4400.0);
 
         spawn_ballistic_ejecta_fountain(
             ejecta_pool,

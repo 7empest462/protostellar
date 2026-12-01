@@ -88,6 +88,14 @@ pub struct UiSimulationContext<'w, 's> {
         Option<MessageWriter<'w, crate::simulation::events::CrisisCountermeasureEvent>>,
     pub expansion_policy:
         Option<ResMut<'w, crate::simulation::biology::CivilizationExpansionPolicy>>,
+    pub shkadov_query: Query<
+        'w,
+        's,
+        (
+            Option<&'static mut crate::rendering::effects::megastructures::DysonSwarm>,
+            Option<&'static mut crate::simulation::economy::ShkadovThruster>,
+        ),
+    >,
     pub civ_query: Query<
         'w,
         's,
@@ -349,6 +357,16 @@ fn dispatch_world_editor_fallback(
     >,
     star_mass: f64,
 ) {
+    if handle_shkadov_steering_action(
+        action,
+        &core.player_state,
+        selected_query,
+        &mut sim.shkadov_query,
+        commands,
+        &mut core.toast,
+    ) {
+        return;
+    }
     if handle_expansion_directive_action(
         action,
         &core.player_state,
@@ -379,6 +397,105 @@ fn dispatch_world_editor_fallback(
         ),
         sim.sim_time.elapsed_years,
     );
+}
+
+#[allow(
+    clippy::type_complexity,
+    reason = "Handles interactive Shkadov Stellar Engine mode, throttle, and heading steering on stars"
+)]
+fn handle_shkadov_steering_action(
+    action: &UiButtonAction,
+    player_state: &PlayerInteractionState,
+    selected_query: &SelectedWorldQuery,
+    shkadov_query: &mut Query<(
+        Option<&mut crate::rendering::effects::megastructures::DysonSwarm>,
+        Option<&mut crate::simulation::economy::ShkadovThruster>,
+    )>,
+    commands: &mut Commands,
+    toast: &mut NotificationToast,
+) -> bool {
+    use crate::rendering::effects::megastructures::DysonSwarm;
+    use crate::simulation::economy::{ShkadovThrustMode, ShkadovThruster};
+    if !matches!(
+        action,
+        UiButtonAction::ShkadovCycleMode
+            | UiButtonAction::ShkadovThrottleStep
+            | UiButtonAction::ShkadovSteerHeading
+    ) {
+        return false;
+    }
+    let Some(target) = player_state.selected_entity else {
+        toast.message = "⚠️ Select a star first to control its Shkadov Stellar Engine!".to_string();
+        toast.timer = 3.5;
+        return true;
+    };
+    let is_star = selected_query
+        .get(target)
+        .is_ok_and(|q| q.7.is_some() || q.6.body_type.is_star_or_remnant());
+    if !is_star {
+        toast.message = "⚠️ Shkadov Stellar Engines can only be mounted on stars!".to_string();
+        toast.timer = 3.5;
+        return true;
+    }
+
+    let mut next_thruster = shkadov_query
+        .get(target)
+        .ok()
+        .and_then(|(_, opt_t)| opt_t.copied())
+        .unwrap_or(ShkadovThruster {
+            mode: ShkadovThrustMode::Hold,
+            throttle: 0.5,
+            ..Default::default()
+        });
+    let has_swarm = shkadov_query
+        .get(target)
+        .is_ok_and(|(opt_s, _)| opt_s.is_some_and(|s| s.completion_fraction >= 0.35));
+
+    match action {
+        UiButtonAction::ShkadovCycleMode => {
+            next_thruster.mode = next_thruster.mode.next();
+            if next_thruster.mode != ShkadovThrustMode::Hold && next_thruster.throttle <= 0.01 {
+                next_thruster.throttle = 0.5;
+            }
+        }
+        UiButtonAction::ShkadovThrottleStep => {
+            let next_t = if next_thruster.throttle >= 0.95 {
+                0.0
+            } else {
+                (next_thruster.throttle + 0.25).min(1.0)
+            };
+            next_thruster.throttle = next_t;
+            if next_t > 0.0 && next_thruster.mode == ShkadovThrustMode::Hold {
+                next_thruster.mode = ShkadovThrustMode::Prograde;
+            }
+        }
+        UiButtonAction::ShkadovSteerHeading => {
+            next_thruster.yaw_deg = (next_thruster.yaw_deg + 45.0).rem_euclid(360.0);
+            next_thruster.mode = ShkadovThrustMode::CustomHeading;
+            if next_thruster.throttle <= 0.01 {
+                next_thruster.throttle = 0.5;
+            }
+        }
+        _ => {}
+    }
+
+    if let Ok(mut cmd) = commands.get_entity(target) {
+        if !has_swarm {
+            cmd.try_insert(DysonSwarm {
+                completion_fraction: 0.65,
+                mirror_count: 65_000,
+            });
+        }
+        cmd.try_insert(next_thruster);
+    }
+    toast.message = format!(
+        "🌟 Shkadov Thruster: {} | Throttle {:.0}% | Heading {:.0}°",
+        next_thruster.mode.label(),
+        next_thruster.throttle * 100.0,
+        next_thruster.yaw_deg,
+    );
+    toast.timer = 5.0;
+    true
 }
 
 fn handle_expansion_directive_action(

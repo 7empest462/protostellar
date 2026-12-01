@@ -66,8 +66,18 @@ fn spawn_sub_roche_moon(
     if let Some((target_ent, p_m, p_rad, p_pos, p_vel, p_comp, p_name)) = target_candidate {
         player_state.selected_entity = Some(target_ent);
 
-        let p_density = p_comp.average_density();
-        let moon_density = 0.95e-3;
+        let moon_mass = (p_m * 0.003).clamp(EARTH_MASS_SOLAR * 0.0001, EARTH_MASS_SOLAR * 0.05);
+        let moon_comp = Composition {
+            silicate_frac: 0.15,
+            ice_frac: 0.80,
+            metal_frac: 0.05,
+            organics_frac: 0.0,
+            gas_frac: 0.0,
+        };
+        let moon_density = moon_comp.average_density().max(1e-4);
+        let p_density = (p_m / ((4.0 / 3.0) * PI * p_rad.max(1e-6).powi(3)))
+            .max(p_comp.average_density())
+            .max(1e-4);
         let d_roche = 2.44 * p_rad * (p_density / moon_density).cbrt();
         let r_moon = (d_roche * 0.85).max(p_rad * 1.35);
 
@@ -80,15 +90,7 @@ fn spawn_sub_roche_moon(
         }
         let moon_vel = p_vel + tangent * v_circ;
 
-        let moon_mass = (p_m * 0.003).clamp(EARTH_MASS_SOLAR * 0.0001, EARTH_MASS_SOLAR * 0.05);
-        let moon_comp = Composition {
-            silicate_frac: 0.15,
-            ice_frac: 0.80,
-            metal_frac: 0.05,
-            organics_frac: 0.0,
-            gas_frac: 0.0,
-        };
-        let moon_rad = ((3.0 * moon_mass / moon_comp.average_density()) / (4.0 * PI)).cbrt();
+        let moon_rad = ((3.0 * moon_mass / moon_density) / (4.0 * PI)).cbrt();
 
         let mut moon_diff = InternalDifferentiation::default();
         moon_diff.recalculate(moon_mass, moon_rad, &moon_comp);

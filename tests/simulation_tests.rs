@@ -100,6 +100,18 @@ mod pebble_accretion;
 mod physics;
 #[path = "simulation_tests/physics_dynamics.rs"]
 mod physics_dynamics;
+#[path = "simulation_tests/physics_hardening_c1.rs"]
+mod physics_hardening_c1;
+#[path = "simulation_tests/physics_hardening_c2.rs"]
+mod physics_hardening_c2;
+#[path = "simulation_tests/physics_hardening_c3.rs"]
+mod physics_hardening_c3;
+#[path = "simulation_tests/physics_hardening_l1.rs"]
+mod physics_hardening_l1;
+#[path = "simulation_tests/physics_hardening_m1.rs"]
+mod physics_hardening_m1;
+#[path = "simulation_tests/physics_hardening_m2.rs"]
+mod physics_hardening_m2;
 #[path = "simulation_tests/precision_events.rs"]
 mod precision_events;
 #[path = "simulation_tests/predictor.rs"]
@@ -126,6 +138,8 @@ mod scenarios_stability;
 mod shader_guardrails;
 #[path = "simulation_tests/shadows_and_eclipses.rs"]
 mod shadows_and_eclipses;
+#[path = "simulation_tests/shkadov_thruster.rs"]
+mod shkadov_thruster;
 #[path = "simulation_tests/slingshot.rs"]
 mod slingshot;
 #[path = "simulation_tests/space_weather.rs"]

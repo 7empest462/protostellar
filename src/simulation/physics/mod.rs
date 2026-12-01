@@ -31,8 +31,7 @@ fn write_back_physics_results(
     commands: &mut Commands,
     body_data: &[PhysicsBodyEntry],
     entity_to_idx: &mut FxHashMap<Entity, usize>,
-    allow_wide_debris: bool,
-    is_galaxy_collision: bool,
+    ctx: &PhysicsSystemContext,
     bodies_query: &mut Query<
         (
             Entity,
@@ -45,6 +44,7 @@ fn write_back_physics_results(
             Option<&mut SatelliteOf>,
             Option<&CentralStar>,
             Has<crate::simulation::oort::OortComet>,
+            Option<&crate::simulation::economy::ShkadovThruster>,
         ),
         (
             Without<crate::simulation::probes::SpaceProbe>,
@@ -52,16 +52,20 @@ fn write_back_physics_results(
         ),
     >,
 ) {
+    let allow_wide_debris = ctx.is_little_red_dot || ctx.star_mass > 100_000.0;
+    let is_galaxy_collision = ctx.is_galaxy_collision;
+    let is_unpinned_inertial = ctx.is_unpinned_inertial;
+    let is_gmc_cluster = ctx.is_gmc_cluster;
     let mut escaped_minor_debris: SmallVec<[Entity; 16]> = SmallVec::new();
     entity_to_idx.clear();
     entity_to_idx.extend(body_data.iter().enumerate().map(|(i, b)| (b.entity, i)));
 
-    for (e, mut m, mut pos, mut vel, mut acc, _, body, opt_sat, opt_central, is_oort_comet) in
+    for (e, mut m, mut pos, mut vel, mut acc, _, body, opt_sat, opt_central, is_oort_comet, _) in
         bodies_query.iter_mut()
     {
         let body_entry = entity_to_idx.get(&e).and_then(|&idx| body_data.get(idx));
         let is_central = body_entry.map_or(opt_central.is_some(), |b| b.is_central_star);
-        if is_central && !is_galaxy_collision {
+        if is_central && !is_unpinned_inertial && !is_gmc_cluster {
             pos.0 = DVec3::ZERO;
             vel.0 = DVec3::ZERO;
             acc.0 = DVec3::ZERO;
@@ -266,6 +270,7 @@ fn compute_substep_accelerations(
             substep_elapsed_years,
             near_field_ref,
             ctx.inner_companion_radius,
+            ctx.is_galaxy_collision,
         );
     };
 
@@ -284,7 +289,7 @@ fn compute_substep_accelerations(
     }
 
     for (body, &new_acc) in body_data.iter_mut().zip(new_accelerations.iter()) {
-        body.acc = if body.is_central_star && !ctx.is_galaxy_collision {
+        body.acc = if body.is_central_star && !ctx.is_unpinned_inertial && !ctx.is_gmc_cluster {
             DVec3::ZERO
         } else {
             new_acc
@@ -347,7 +352,7 @@ fn run_physics_substeps(
             ctx.star_pos,
             ctx.star_mass,
             ctx.is_gmc_cluster,
-            ctx.is_galaxy_collision,
+            ctx.is_unpinned_inertial,
             ctx.inner_companion_radius,
         );
 
@@ -361,7 +366,7 @@ fn run_physics_substeps(
             ctx.star_pos,
             ctx.star_mass,
             snapshot_buffer,
-            ctx.is_galaxy_collision,
+            ctx.is_unpinned_inertial,
             ctx.is_gmc_cluster,
             ctx.inner_companion_radius,
         );
@@ -424,7 +429,7 @@ fn run_physics_substeps(
             ctx.star_pos,
             ctx.is_little_red_dot,
             ctx.is_gmc_cluster,
-            ctx.is_galaxy_collision,
+            ctx.is_unpinned_inertial,
             ctx.inner_companion_radius,
         );
         sync_satellite_velocities_to_parents(body_data, snapshot_buffer);
@@ -447,6 +452,7 @@ fn apply_initial_substep_half_kicks(
             body.acc = DVec3::ZERO;
         } else {
             let use_kepler = !is_gmc_cluster
+                && !is_galaxy_collision
                 && should_use_kepler_splitting(
                     body.pos,
                     body.vel,
@@ -522,14 +528,15 @@ fn compute_dynamical_dt_limit(
     let mut min_dt_limit: Option<f64> = None;
 
     // 1. Multi-star / Compact Binary:
-    // Only applies if there is a third massive body (massive_indices.len() > 2)
-    // and a companion star/remnant with mass >= 1e-3 * star_mass.
-    if massive_indices.len() > 2 && star_mass > 1e-6 {
+    // Applies whenever a companion star/remnant (mass >= 1e-3 * star_mass) orbits with at least
+    // one third body (including minor circumbinary belts where massive_indices.len() == 2).
+    if massive_indices.len() >= 2 && body_data.len() > 2 && star_mass > 1e-6 {
         for &idx in massive_indices {
             if Some(idx) == star_index {
                 continue;
             }
             if let Some(b) = body_data.get(idx)
+                && !b.is_central_star
                 && b.body_type.is_star_or_remnant()
                 && b.mass >= 1e-3 * star_mass
             {
@@ -608,6 +615,7 @@ fn apply_player_velocity_impulse(
     ) && let Some(b) = body_data.iter_mut().find(|b| b.entity == target)
     {
         b.vel += dv;
+        b.acc = DVec3::ZERO;
         energy_monitor.request_rebaseline();
     }
 }
@@ -647,6 +655,7 @@ type PhysicsBodiesQuery<'w, 's> = Query<
         Option<&'static mut SatelliteOf>,
         Option<&'static CentralStar>,
         Has<crate::simulation::oort::OortComet>,
+        Option<&'static crate::simulation::economy::ShkadovThruster>,
     ),
     (
         Without<crate::simulation::probes::SpaceProbe>,
@@ -660,7 +669,7 @@ fn populate_physics_bodies(
 ) {
     body_data.clear();
     body_data.extend(bodies_query.iter().map(
-        |(e, m, pos, vel, acc, rad, body, sat, opt_c, _is_oort)| PhysicsBodyEntry {
+        |(e, m, pos, vel, acc, rad, body, sat, opt_c, _is_oort, _opt_shk)| PhysicsBodyEntry {
             entity: e,
             mass: m.0,
             pos: pos.0,
@@ -673,6 +682,44 @@ fn populate_physics_bodies(
             role_flags: compute_body_role_flags(&body.name),
         },
     ));
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Inertial transition re-evaluates full N-body accelerations before substep 0"
+)]
+fn recompute_inertial_transition_accelerations(
+    scratch: &mut PhysicsScratchBuffers,
+    ctx: &PhysicsSystemContext,
+    config: &SimulationConfig,
+    softening_sq: f64,
+    tractor: Option<(DVec3, f64)>,
+    elapsed_years: f64,
+) {
+    scratch.massive_data.clear();
+    scratch
+        .massive_data
+        .extend(scratch.massive_indices.iter().filter_map(|&idx| {
+            let b = scratch.body_data.get(idx)?;
+            Some((b.pos, b.vel, b.mass, b.radius, idx))
+        }));
+    scratch.new_accelerations.clear();
+    scratch
+        .new_accelerations
+        .resize(scratch.body_data.len(), DVec3::ZERO);
+    let cluster_com_mass = compute_cluster_com_mass(ctx.is_gmc_cluster, &scratch.massive_data);
+    compute_substep_accelerations(
+        ctx,
+        &mut scratch.body_data,
+        &mut scratch.new_accelerations,
+        &scratch.massive_data,
+        config,
+        softening_sq,
+        tractor,
+        cluster_com_mass,
+        elapsed_years,
+        None,
+    );
 }
 
 #[allow(
@@ -695,6 +742,7 @@ pub fn step_physics_simulation(
     mut bodies_query: PhysicsBodiesQuery<'_, '_>,
     windows: Query<(), With<Window>>,
     mut scratch: Local<PhysicsScratchBuffers>,
+    mut was_unpinned_inertial: Local<bool>,
 ) {
     if time_warp.is_paused && !time_warp.step_once {
         sim_time.current_dt_yr = 0.0;
@@ -722,6 +770,17 @@ pub fn step_physics_simulation(
     }
 
     let scratch = &mut *scratch;
+    let has_shkadov_star =
+        bodies_query
+            .iter()
+            .any(|(_, _, _, vel, _, _, _, _, opt_c, _, opt_shk)| {
+                opt_c.is_some()
+                    && opt_shk.is_some_and(|t| {
+                        (t.mode != crate::simulation::economy::ShkadovThrustMode::Hold
+                            && t.throttle > 0.0)
+                            || vel.0.length_squared() > 1e-10
+                    })
+            });
     let ctx = analyze_physics_system(
         &mut scratch.body_data,
         scenario_state.as_deref(),
@@ -731,10 +790,28 @@ pub fn step_physics_simulation(
         target_dt,
         time_warp.multiplier,
         softening_sq,
+        has_shkadov_star,
         &mut scratch.massive_indices,
     );
 
     let tractor = active_tractor_beam(&player_state);
+
+    // On the exact transition from pinned Kepler-splitting to unpinned inertial N-body
+    // (e.g. Shkadov thruster activation in a multi-planet system), bodies still hold their
+    // Kepler-split `pert_acc` (missing `star_acc`). Re-evaluate full inertial accelerations
+    // before substep 0's first half-kick so zero solar impulse is dropped.
+    if ctx.is_unpinned_inertial && !*was_unpinned_inertial {
+        recompute_inertial_transition_accelerations(
+            scratch,
+            &ctx,
+            &config,
+            softening_sq,
+            tractor,
+            sim_time.elapsed_years,
+        );
+    }
+    *was_unpinned_inertial = ctx.is_unpinned_inertial;
+
     let (jupiter_entity, saturn_entity) =
         identify_giant_planets(&scratch.body_data, &mut scratch.ice_giant_entities);
 
@@ -762,8 +839,7 @@ pub fn step_physics_simulation(
         &mut commands,
         &bufs.body_data,
         &mut bufs.entity_to_idx,
-        ctx.is_little_red_dot || ctx.star_mass > 100_000.0,
-        ctx.is_galaxy_collision,
+        &ctx,
         &mut bodies_query,
     );
 

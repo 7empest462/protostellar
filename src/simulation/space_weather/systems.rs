@@ -76,6 +76,18 @@ pub fn update_stellar_flares_system(
     }
 
     for (_ent, mut flare, opt_clock, body) in stars_query.iter_mut() {
+        // High-warp regime (dt_yr >= 0.5 yr): a single frame spans > 50 AU of CME propagation.
+        // Switch to smooth time-averaged solar-cycle coronal activity instead of 2-frame strobing.
+        if dt_yr >= 0.5 {
+            flare.cme_active = false;
+            flare.cme_front_radius_au = 0.0;
+            flare.cme_density_multiplier = 1.0;
+            let activity = stellar_activity_multiplier(body.body_type) * flare.flare_frequency;
+            let cycle = (sim_time.elapsed_years * 0.57).sin() as f32 * 0.5 + 0.5;
+            flare.current_flare_intensity = (0.12 * activity * (0.6 + 0.8 * cycle)).clamp(0.0, 1.2);
+            continue;
+        }
+
         // 1. Advance active CME plasma shock front (keeps both simulated AU/day speed and real-time visibility)
         if flare.cme_active {
             if flare.cme_front_radius_au > 50.0 {

@@ -367,7 +367,7 @@ fn test_stellar_engulfment_and_moon_capture_surface_clearance() {
     };
     assert_eq!(
         classify_impact(gas_giant_outside, 0.001),
-        ImpactRegime::GiantImpactMoon
+        ImpactRegime::GiantMoonCapture
     );
 
     // 3. Decaying satellite inside contact radius is detected as interpenetrating

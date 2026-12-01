@@ -100,11 +100,21 @@ pub fn migration_tangential_acc(
     // Game scale: visible but not instant at 1–100× warp
     strength *= GAME_SCALE;
 
-    // Type-II: gap openers migrate slower
+    // Type-II: gap openers migrate slower AND massive super-Jupiters slow down by disk-to-planet
+    // inertia (1 + M_p / (4 pi Sigma r^2))^-1 instead of scaling linearly up to 50 M_J.
     let m_th = type_ii_mass_threshold(h, star_mass);
     if mass_solar > m_th || matches!(body_type, BodyType::GasGiant | BodyType::IceGiant) {
-        strength *= 0.15;
+        let local_disk_mass = (4.0 * std::f64::consts::PI * sigma * r_au * r_au).max(1e-12);
+        let inertia_suppression = 1.0 / (1.0 + mass_solar / local_disk_mass);
+        strength *= 0.15 * inertia_suppression;
     }
+
+    // Corotation planet-trap modulation near the snow line (opacity/entropy gradient reduces
+    // net inward Lindblad torque by up to 80% inside a Gaussian band around snow_line_au).
+    let r_snow = disk_params.snow_line_au.max(0.25);
+    let snow_width = (0.18 * r_snow).max(0.08);
+    let trap_gauss = (-0.5 * ((r_au - r_snow) / snow_width).powi(2)).exp();
+    let corotation_mod = (1.0 - 0.80 * trap_gauss).clamp(0.20, 1.0);
 
     // Smooth transition across inner hot-Jupiter boost (~1 AU) and outer disk (~20 AU)
     let radial_boost = 1.5
@@ -112,11 +122,12 @@ pub fn migration_tangential_acc(
         - 0.4 * ((r_au - 15.0) / 10.0).clamp(0.0, 1.0);
 
     // Negative = remove angular momentum = inward drift
-    -strength * radial_boost
+    -strength * radial_boost * corotation_mod
 }
 
 /// Apply disk migration acceleration to one body (mutates `acc`) along local azimuthal direction
-/// opposing its orbital angular momentum $\vec{h}$ (so both prograde and retrograde bodies lose $|h|$).
+/// opposing its orbital angular momentum $\vec{h}$, plus Tanaka & Ward (2004) resonant density/bending-wave
+/// eccentricity & inclination damping for embryos and planets.
 #[allow(
     clippy::too_many_arguments,
     reason = "Disk migration torque requires disk density profile parameters and orbital state"
@@ -159,4 +170,16 @@ pub fn apply_type_i_torque_acc(
         phi_hat
     };
     *acc += oriented_phi * a_t;
+
+    // Tanaka & Ward (2004) resonant wave eccentricity & inclination damping:
+    // tau_e ~ h^2 * tau_mig, damped softly via radial & vertical velocity opposition.
+    let h = aspect_ratio(r_cyl);
+    let v_k = (G_ASTRO * star_mass / r_cyl).sqrt().max(1e-6);
+    let wave_damp_rate = ((a_t.abs() / v_k) / (h * h).max(1e-4)).min(0.15);
+    if wave_damp_rate > 1e-12 {
+        let r_hat = DVec3::new(pos.x / r_cyl, 0.0, pos.z / r_cyl);
+        let v_rad = vel.dot(r_hat);
+        *acc -= r_hat * (v_rad * wave_damp_rate);
+        acc.y -= vel.y * (wave_damp_rate * 0.55);
+    }
 }

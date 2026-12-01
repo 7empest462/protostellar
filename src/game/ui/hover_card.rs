@@ -272,10 +272,10 @@ pub fn collect_hover_badges(
 
     if let Some(volc) = opt_volc {
         match volc.activity_type {
-            VolcanicActivityType::CryoWaterIce | VolcanicActivityType::CryoHydrocarbon => {
+            VolcanicActivityType::CryoWaterIce => {
                 badges.push("❄️ Cryovolcanic");
             }
-            VolcanicActivityType::IoSulfurVolcanism | VolcanicActivityType::SilicateBasaltic => {
+            VolcanicActivityType::IoSulfurVolcanism => {
                 badges.push("🌋 Active Volcanism");
             }
             VolcanicActivityType::Dormant => {}

@@ -69,7 +69,7 @@ pub fn calculate_erkaev_roche_correction(r_planet_au: f64, r_hill_au: f64) -> f6
 /// Computes hydrodynamic energy-limited photoevaporative mass loss rate $\dot{M}_{\text{photo}}$
 /// in Earth masses per million years ($M_\oplus/\text{Myr}$).
 ///
-/// $$\dot{M}_{\text{photo}} = \frac{\eta \pi R_p R_{\text{XUV}}^2 F_{\text{XUV}}}{4 G M_p K_{\text{tide}}}$$
+/// $$\dot{M}_{\text{photo}} = \frac{\eta \pi R_p R_{\text{XUV}}^2 F_{\text{XUV}}}{G M_p K_{\text{tide}}}$$
 pub fn calculate_photoevaporation_rate(
     m_planet_solar: f64,
     r_planet_au: f64,
@@ -85,7 +85,7 @@ pub fn calculate_photoevaporation_rate(
     let eta = efficiency_eta.clamp(0.01, 0.40);
 
     let numerator = eta * PI * r_m * r_xuv_m * r_xuv_m * xuv_flux_w_m2.max(0.0);
-    let denominator = 4.0 * G_SI * m_kg * k_tide;
+    let denominator = G_SI * m_kg * k_tide;
 
     let loss_rate_kg_s = numerator / denominator.max(1e-10);
     (loss_rate_kg_s * KG_S_TO_M_EARTH_MYR).clamp(0.0, 10_000.0)
@@ -105,13 +105,15 @@ pub fn calculate_solar_wind_pressure(dist_au: f64, star_mass_solar: f64) -> (f64
 
 /// Computes the magnetopause stand-off radius $R_{\text{mp}}$ in Astronomical Units ($\text{AU}$).
 ///
-/// Balances dipolar magnetic pressure $\frac{B^2}{2 \mu_0}$ with stellar wind ram pressure $P_{\text{ram}}$:
-/// $$R_{\text{mp}} = R_p \left( \frac{B_0^2}{2 \mu_0 P_{\text{ram}}} \right)^{1/6}$$
+/// Balances Chapman-Ferraro compressed dipolar magnetic pressure $\frac{(2 f_0 B_0)^2}{2 \mu_0}$
+/// ($f_0 = 1.22$, Mead 1964) with stellar wind ram pressure $P_{\text{ram}}$:
+/// $$R_{\text{mp}} = R_p \left( \frac{(2 f_0)^2 B_0^2}{2 \mu_0 P_{\text{ram}}} \right)^{1/6}$$
 pub fn calculate_magnetopause_radius(
     r_planet_au: f64,
     b_surface_gauss: f64,
     ram_pressure_n_m2: f64,
 ) -> f64 {
+    const CHAPMAN_FERRARO_FACTOR_SQ: f64 = (2.0 * 1.22) * (2.0 * 1.22);
     let r_p = r_planet_au.max(1e-6);
     let b_tesla = b_surface_gauss.max(0.0) * 1e-4;
 
@@ -120,7 +122,7 @@ pub fn calculate_magnetopause_radius(
     }
 
     let b_sq = b_tesla * b_tesla;
-    let magnetic_pressure = b_sq / (2.0 * VACUUM_PERMEABILITY_SI);
+    let magnetic_pressure = (CHAPMAN_FERRARO_FACTOR_SQ * b_sq) / (2.0 * VACUUM_PERMEABILITY_SI);
     let ratio = (magnetic_pressure / ram_pressure_n_m2.max(1e-12)).max(1.0);
     let stand_off_ratio = ratio.powf(1.0 / 6.0).clamp(1.0, 50.0);
 

@@ -239,6 +239,9 @@ fn insert_extra_body_components(cmd: &mut EntityCommands, save: &CelestialBodySa
     if let Some(swarm) = save.dyson_swarm {
         cmd.insert(swarm);
     }
+    if let Some(thruster) = save.shkadov_thruster {
+        cmd.insert(thruster);
+    }
     if let Some(tail) = save.atmospheric_escape_tail {
         cmd.insert(tail);
     }

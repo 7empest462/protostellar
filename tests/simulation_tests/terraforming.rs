@@ -689,9 +689,10 @@ fn test_climate_boiling_steam_cloud_transition() {
         climate.cloud_coverage_frac >= 0.75,
         "Runaway steam atmosphere must produce dense cloud deck"
     );
-    assert_eq!(
-        climate.albedo, 0.72,
-        "Venusian steam runaway must have high reflectivity albedo"
+    assert!(
+        climate.albedo > 0.60 && climate.albedo <= 0.72,
+        "Venusian steam runaway must smoothly ramp toward high reflectivity albedo (got {:.3})",
+        climate.albedo
     );
 }
 

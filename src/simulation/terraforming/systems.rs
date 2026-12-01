@@ -444,6 +444,7 @@ pub fn update_terraforming_atmospheres(
         &Mass,
         Option<&Radius>,
         Option<&mut Temperature>,
+        Option<&crate::simulation::tides::TidalState>,
     )>,
 ) {
     if !config.enable_thermodynamics || (time_warp.is_paused && !time_warp.step_once) {
@@ -457,7 +458,7 @@ pub fn update_terraforming_atmospheres(
     };
     let relax = (2.0 * dt_yr).clamp(0.0, 1.0);
 
-    for (mut vol, mut terra, mut climate, mut comp, mass, opt_rad, opt_temp) in
+    for (mut vol, mut terra, mut climate, mut comp, mass, opt_rad, opt_temp, opt_tide) in
         worlds_query.iter_mut()
     {
         update_body_terraforming_climate_with_radius(
@@ -469,6 +470,14 @@ pub fn update_terraforming_atmospheres(
             opt_rad.map(|r| r.0),
             dt_yr,
         );
+        // Preserve viscoelastic tidal surface heating computed by `update_tidal_evolution`
+        if let Some(tide) = opt_tide
+            && tide.tidal_heating_flux_w_m2 > 0.1
+        {
+            let t_base = f64::from(climate.surface_temperature_k).max(2.7);
+            let t4 = t_base.powi(4) + (tide.tidal_heating_flux_w_m2 / STEFAN_BOLTZMANN_SI);
+            climate.surface_temperature_k = t4.powf(0.25).clamp(20.0, 3000.0) as f32;
+        }
         if let Some(mut temp) = opt_temp {
             if temp.0 < 650.0 {
                 temp.0 = f64::from(climate.surface_temperature_k);

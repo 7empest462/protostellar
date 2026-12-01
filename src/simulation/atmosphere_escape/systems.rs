@@ -19,6 +19,18 @@ struct EscapeStarInfo {
     l_xuv_watts: f64,
 }
 
+fn sum_multi_star_xuv_and_wind(p_pos: bevy::math::DVec3, stars: &[EscapeStarInfo]) -> (f64, f64) {
+    let mut total_xuv_flux_w_m2 = 0.0;
+    let mut total_p_ram = 0.0;
+    for star in stars {
+        let d_au = (p_pos - star.pos).length().max(0.005);
+        total_xuv_flux_w_m2 += calculate_xuv_flux(star.l_xuv_watts, d_au);
+        let (p_ram_star, _) = calculate_solar_wind_pressure(d_au, star.mass_solar);
+        total_p_ram += p_ram_star;
+    }
+    (total_xuv_flux_w_m2, total_p_ram)
+}
+
 fn resolve_escape_host_and_hill(
     p_pos: bevy::math::DVec3,
     p_mass_solar: f64,
@@ -84,6 +96,7 @@ type EscapeBodyQueryItem<'a> = (
 
 type EscapeBodyFilter = (
     Without<CentralStar>,
+    Without<IgnitionState>,
     Without<crate::simulation::probes::SpaceProbe>,
     Without<crate::simulation::terraforming::BombardmentProjectile>,
 );
@@ -101,26 +114,36 @@ pub fn update_atmospheric_escape_evolution(
     time_warp: Res<TimeWarp>,
     sim_time: Res<SimTime>,
     escape_config: Res<AtmosphericEscapeConfig>,
+    opt_scenario: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
     mut stripped_events: MessageWriter<AtmosphericStrippedEvent>,
     mut body_lookup: Local<rustc_hash::FxHashMap<Entity, (bevy::math::DVec3, f64)>>,
-    star_query: Query<EscapeStarQueryItem, With<CentralStar>>,
+    star_query: Query<EscapeStarQueryItem, With<IgnitionState>>,
     mut planets_query: Query<EscapeBodyQueryItem, EscapeBodyFilter>,
 ) {
     if (!config.enable_thermodynamics || time_warp.is_paused) && !time_warp.step_once {
         return;
     }
 
+    let preset_age_offset_yr = opt_scenario
+        .as_deref()
+        .map_or(0.0, |s| s.current_preset.initial_stellar_age_yr());
+
     let stars: smallvec::SmallVec<[EscapeStarInfo; 4]> = star_query
         .iter()
-        .map(
-            |(entity, pos, lum, mass, _rad, _ign, _body)| EscapeStarInfo {
+        .map(|(entity, pos, lum, mass, _rad, ign, body)| {
+            let star_age_yr = if ign.is_ignited && body.body_type != BodyType::Protostar {
+                sim_time.elapsed_years + preset_age_offset_yr
+            } else {
+                sim_time.elapsed_years
+            };
+            EscapeStarInfo {
                 entity,
                 pos: pos.0,
                 mass_solar: mass.0,
                 lum_solar: lum.0,
-                l_xuv_watts: calculate_stellar_xuv_luminosity(lum.0, sim_time.elapsed_years),
-            },
-        )
+                l_xuv_watts: calculate_stellar_xuv_luminosity(lum.0, star_age_yr),
+            }
+        })
         .collect();
     if stars.is_empty() {
         return;
@@ -168,14 +191,15 @@ pub fn update_atmospheric_escape_evolution(
             || opt_temp.map_or(280.0, |t| t.0),
             |c| f64::from(c.surface_temperature_k),
         );
+        let (total_xuv_flux_w_m2, total_p_ram) = sum_multi_star_xuv_and_wind(p_pos.0, &stars);
         let rates = evaluate_body_escape_rates(&EscapeEvalInput {
             body_type: b_body.body_type,
             mass_solar: p_mass.0,
             rad_au: p_rad.0,
             dist_au,
             r_hill_au,
-            l_xuv_watts: host_star.l_xuv_watts,
-            star_mass_solar: host_star.mass_solar,
+            xuv_flux_w_m2: total_xuv_flux_w_m2,
+            p_ram: total_p_ram,
             star_lum_solar: host_star.lum_solar,
             body_temp_k,
             comp: &comp,
@@ -244,8 +268,8 @@ struct EscapeEvalInput<'a> {
     rad_au: f64,
     dist_au: f64,
     r_hill_au: f64,
-    l_xuv_watts: f64,
-    star_mass_solar: f64,
+    xuv_flux_w_m2: f64,
+    p_ram: f64,
     star_lum_solar: f64,
     body_temp_k: f64,
     comp: &'a Composition,
@@ -255,8 +279,8 @@ struct EscapeEvalInput<'a> {
 }
 
 fn evaluate_body_escape_rates(input: &EscapeEvalInput<'_>) -> EscapeRatesBundle {
-    let xuv_flux_w_m2 = calculate_xuv_flux(input.l_xuv_watts, input.dist_au);
-    let (p_ram, _) = calculate_solar_wind_pressure(input.dist_au, input.star_mass_solar);
+    let xuv_flux_w_m2 = input.xuv_flux_w_m2;
+    let p_ram = input.p_ram;
 
     let b_gauss = input.opt_diff.map_or(0.0, |d| d.magnetic_field_gauss);
     let r_mp = calculate_magnetopause_radius(input.rad_au, b_gauss, p_ram);
@@ -563,7 +587,28 @@ fn apply_escape_mass_loss(
         return 0.0;
     }
 
-    let delta_m_earth = step.total_loss_rate * (step.dt_yr / 1.0e6);
+    let raw_delta_m_earth = step.total_loss_rate * (step.dt_yr / 1.0e6);
+    // Exponential reservoir depletion prevents single-step high-warp overshoot while matching
+    // linear Euler (rate * dt) for small timesteps (1 - exp(-x) == x + O(x^2)).
+    let volatile_reservoir_m_earth = if comp.gas_frac > 0.001 {
+        (p_mass.0 * comp.gas_frac) / EARTH_MASS_SOLAR
+    } else if let Some(vol) = opt_vol.as_deref() {
+        let atm_mass = crate::simulation::thermodynamics::gas_mass_for_pressure_bar(
+            vol.atmospheric_pressure_bar,
+            p_mass.0,
+            p_rad.0,
+        );
+        atm_mass + vol.delivered_water_m_earth.max(0.0)
+    } else if comp.ice_frac > 0.0 {
+        (p_mass.0 * comp.ice_frac) / EARTH_MASS_SOLAR
+    } else {
+        0.0
+    };
+    let delta_m_earth = if volatile_reservoir_m_earth > 1e-15 {
+        volatile_reservoir_m_earth * (1.0 - (-raw_delta_m_earth / volatile_reservoir_m_earth).exp())
+    } else {
+        raw_delta_m_earth
+    };
     let delta_m_solar = delta_m_earth * EARTH_MASS_SOLAR;
     let prev_gas = comp.gas_frac;
     let prev_ice = comp.ice_frac;
@@ -618,7 +663,12 @@ fn apply_escape_mass_loss(
                 (0.0, 0.0)
             }
         } else {
-            let p_loss = ((delta_m_earth * 2.0) as f32).min(prev_p);
+            let p_loss = crate::simulation::thermodynamics::hydrostatic_pressure_bar(
+                delta_m_earth,
+                p_mass.0,
+                p_rad.0,
+            )
+            .min(prev_p);
             let w_loss = (delta_m_earth * 0.02).min(vol.delivered_water_m_earth);
             (p_loss, w_loss)
         };

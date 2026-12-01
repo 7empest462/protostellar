@@ -88,13 +88,15 @@ fn compute_giant_impact_kinematics(
         .atan2(moon_pos.x - primary_pos.x)
         .rem_euclid(2.0 * PI);
 
-    let p_density = pair.p_comp.average_density();
-    let p_new_radius = ((3.0 * total_primary_mass / p_density) / (4.0 * PI))
-        .cbrt()
-        .max(EARTH_RADIUS_AU * 0.3);
     let merged_primary_comp =
         pair.p_comp
             .mass_weighted_merge(pair.p_m, &pair.s_comp, accreted_mass);
+    let p_new_radius = crate::simulation::components::compute_planetary_equilibrium_radius_au(
+        total_primary_mass,
+        pair.p_type,
+        &merged_primary_comp,
+        EARTH_RADIUS_AU * 0.3,
+    );
 
     GiantImpactKinematics {
         moon_mass,

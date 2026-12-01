@@ -273,7 +273,7 @@ pub fn draw_volcanic_and_cryo_plumes(
     let num_plumes = (volc.active_plumes as usize).min(4);
 
     match volc.activity_type {
-        VolcanicActivityType::IoSulfurVolcanism | VolcanicActivityType::SilicateBasaltic => {
+        VolcanicActivityType::IoSulfurVolcanism => {
             draw_io_umbrella_plumes(
                 gizmos,
                 body_vec,
@@ -285,7 +285,7 @@ pub fn draw_volcanic_and_cryo_plumes(
                 elapsed,
             );
         }
-        VolcanicActivityType::CryoWaterIce | VolcanicActivityType::CryoHydrocarbon => {
+        VolcanicActivityType::CryoWaterIce => {
             draw_cryo_geyser_jets(
                 gizmos,
                 body_vec,

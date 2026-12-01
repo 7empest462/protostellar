@@ -196,7 +196,7 @@ fn test_saturn_system_impact_regime_classifications() {
         5.0,
         6.0,
     );
-    assert_eq!(moon_regime, ImpactRegime::GiantImpactMoon);
+    assert_eq!(moon_regime, ImpactRegime::GiantMoonCapture);
 }
 
 #[test]

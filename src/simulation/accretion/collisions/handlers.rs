@@ -222,7 +222,12 @@ pub fn handle_grazing_bounce(
     }
 }
 
-fn should_skip_earth_moon_collision(pair: &SortedPair) -> bool {
+fn should_skip_earth_moon_collision(pair: &SortedPair, p_rad: f64, s_rad: f64) -> bool {
+    let dist = (pair.p_pos - pair.s_pos).length();
+    // Never veto an actual physical surface collision (e.g. player dragged Moon into Earth).
+    if dist <= (p_rad + s_rad) * 1.15 {
+        return false;
+    }
     let is_earth_name = |n: &str, b_type: BodyType| {
         b_type.is_planet()
             && !n.contains("Moon")
@@ -482,11 +487,13 @@ fn compute_inelastic_merger_physics(
         .p_comp
         .mass_weighted_merge(pair.p_m, &pair.s_comp, pair.s_m);
 
-    let density = merged_comp.average_density();
-    let volume = total_mass / density;
-    let new_radius = ((3.0 * volume) / (4.0 * PI))
-        .cbrt()
-        .max(EARTH_RADIUS_AU * 0.3);
+    let updated_type = classify_merged_body_type(pair, total_mass, &merged_comp);
+    let new_radius = compute_planetary_equilibrium_radius_au(
+        total_mass,
+        updated_type,
+        &merged_comp,
+        EARTH_RADIUS_AU * 0.3,
+    );
 
     let r_impact = (pair.p_pos - pair.s_pos).normalize_or_zero() * new_radius;
     let v_impact = pair.p_vel - pair.s_vel;
@@ -496,15 +503,15 @@ fn compute_inelastic_merger_physics(
     let v_esc_sq = (2.0 * G_ASTRO * total_mass) / new_radius.max(1e-6);
     let kinetic_loss =
         0.5 * ((pair.p_m * pair.s_m) / total_mass.max(1e-30)) * (v_rel * v_rel + v_esc_sq * 0.25);
-    let gamma = (pair.s_m / pair.p_m.max(1e-30)).min(1.0);
-    let delta_temp = if gamma >= 0.05 {
-        (gamma * 600.0).clamp(20.0, 320.0)
-    } else {
-        (gamma * 350.0).clamp(0.0, 18.0)
-    };
-    let new_temp = (b1_temp + delta_temp).min(2500.0);
 
-    let updated_type = classify_merged_body_type(pair, total_mass, &merged_comp);
+    // Physical impact thermal conversion: ~35% of mutual kinetic + gravitational binding energy
+    // heats the planet's mantle/crust (silicate specific heat C_p ~ 1200 J/(kg·K)), turning
+    // Moon-scale impacts into realistic global magma oceans (1,400–3,200 K).
+    let v_imp_sq_m_s2 = (v_rel * v_rel + v_esc_sq) * (AU_TO_METERS / YEAR_SECONDS).powi(2);
+    let reduced_mass_frac = (pair.p_m * pair.s_m) / (total_mass * total_mass).max(1e-30);
+    let phys_delta_temp = 0.5 * 0.35 * reduced_mass_frac * v_imp_sq_m_s2 / 1200.0;
+    let delta_temp = phys_delta_temp.clamp(0.0, 2600.0);
+    let new_temp = (b1_temp + delta_temp).min(3200.0);
 
     let r_len = merged_pos.length().max(1e-4);
     let new_acc = if pair.p_is_central {
@@ -555,6 +562,54 @@ fn blend_merged_elemental_composition(
     *elem = ElementalComposition::blend(&p_e, pair.p_m, &s_e, pair.s_m);
 }
 
+fn finalize_merger_side_effects(
+    ctx: &mut CollisionContext,
+    pair: &SortedPair,
+    physics: &InelasticMergerPhysics,
+    initial_primary_temp: f64,
+    final_temp: f64,
+) {
+    // Immediately push impact surface heating into PlanetaryClimate so magma oceans and
+    // glowing crust fractures appear on the exact frame of impact.
+    if !pair.p_type.is_star_or_remnant()
+        && !physics.updated_type.is_star_or_remnant()
+        && final_temp > initial_primary_temp + 15.0
+        && let Ok(mut p_cmd) = ctx.commands.get_entity(pair.primary_entity)
+    {
+        p_cmd
+            .entry::<PlanetaryClimate>()
+            .and_modify(move |mut clim| {
+                clim.surface_temperature_k = clim.surface_temperature_k.max(final_temp as f32);
+            });
+    }
+
+    if !pair.p_type.is_star_or_remnant() && !physics.updated_type.is_star_or_remnant() {
+        deliver_volatiles_and_crater(ctx, pair);
+    }
+
+    // Only remove SatelliteOf from secondary (despawned) entity, preserving orbit for primary if it was a satellite!
+    if let Ok(mut cmd) = ctx.commands.get_entity(pair.secondary_entity) {
+        cmd.remove::<SatelliteOf>();
+    }
+    if (pair.s_is_central
+        || (physics.updated_type == BodyType::BlackHole && physics.total_mass >= 1_000_000.0))
+        && let Ok(mut cmd) = ctx.commands.get_entity(pair.primary_entity)
+    {
+        cmd.insert(CentralStar);
+    }
+
+    if ctx.player_state.selected_entity == Some(pair.secondary_entity)
+        || ctx.player_state.selected_entity.is_none()
+    {
+        ctx.player_state.selected_entity = Some(pair.primary_entity);
+    }
+
+    ctx.merged_away.insert(pair.secondary_entity);
+    if !ctx.pending_despawns.contains(&pair.secondary_entity) {
+        ctx.pending_despawns.push(pair.secondary_entity);
+    }
+}
+
 pub fn handle_inelastic_merger(
     ctx: &mut CollisionContext,
     pair: &SortedPair,
@@ -562,7 +617,12 @@ pub fn handle_inelastic_merger(
     b1: &mut BodySnapshot,
     b2: &mut BodySnapshot,
 ) {
-    if should_skip_earth_moon_collision(pair) {
+    let (p_rad_snap, s_rad_snap) = if pair.primary_entity == b1.entity {
+        (b1.radius, b2.radius)
+    } else {
+        (b2.radius, b1.radius)
+    };
+    if should_skip_earth_moon_collision(pair, p_rad_snap, s_rad_snap) {
         return;
     }
 
@@ -632,6 +692,8 @@ pub fn handle_inelastic_merger(
         );
 
         if let Some(mut diff) = opt_diff {
+            let delta_t = (final_temp - initial_primary_temp).max(0.0);
+            diff.core_temp_k = (diff.core_temp_k + delta_t * 0.45).min(30_000.0);
             diff.recalculate(physics.total_mass, final_radius, &physics.merged_comp);
         }
         if let Some(mut spin) = opt_spin_mut {
@@ -639,31 +701,7 @@ pub fn handle_inelastic_merger(
         }
     }
 
-    if !pair.p_type.is_star_or_remnant() && !physics.updated_type.is_star_or_remnant() {
-        deliver_volatiles_and_crater(ctx, pair);
-    }
-
-    // Only remove SatelliteOf from secondary (despawned) entity, preserving orbit for primary if it was a satellite!
-    if let Ok(mut cmd) = ctx.commands.get_entity(pair.secondary_entity) {
-        cmd.remove::<SatelliteOf>();
-    }
-    if (pair.s_is_central
-        || (physics.updated_type == BodyType::BlackHole && physics.total_mass >= 1_000_000.0))
-        && let Ok(mut cmd) = ctx.commands.get_entity(pair.primary_entity)
-    {
-        cmd.insert(CentralStar);
-    }
-
-    if ctx.player_state.selected_entity == Some(pair.secondary_entity)
-        || ctx.player_state.selected_entity.is_none()
-    {
-        ctx.player_state.selected_entity = Some(pair.primary_entity);
-    }
-
-    ctx.merged_away.insert(pair.secondary_entity);
-    if !ctx.pending_despawns.contains(&pair.secondary_entity) {
-        ctx.pending_despawns.push(pair.secondary_entity);
-    }
+    finalize_merger_side_effects(ctx, pair, &physics, initial_primary_temp, final_temp);
 
     let impact_dir = (pair.s_pos - pair.p_pos).normalize_or_zero();
     ctx.merge_events.write(AccretionMergeEvent {

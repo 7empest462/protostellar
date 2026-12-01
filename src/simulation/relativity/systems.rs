@@ -291,6 +291,7 @@ fn apply_lense_thirring_rotation(
     current_rel_vel: &mut DVec3,
     pos: &mut SimPosition,
     vel: &mut SimVelocity,
+    mut opt_acc: Option<&mut SimAcceleration>,
     rel_state: &mut RelativisticState,
 ) {
     let Some((a_star, spin_axis)) = ctx.kerr_spin else {
@@ -338,6 +339,12 @@ fn apply_lense_thirring_rotation(
         }
         *current_rel_pos = r_node;
         *current_rel_vel = v_node;
+        if let Some(acc) = opt_acc.as_deref_mut() {
+            let a_node = rotate_around_axis(acc.0, s_hat, step_node);
+            if a_node.is_finite() {
+                acc.0 = a_node;
+            }
+        }
         let h_vec = current_rel_pos.cross(*current_rel_vel);
         let h_len = h_vec.length();
         if h_len > 1e-8 {
@@ -347,6 +354,12 @@ fn apply_lense_thirring_rotation(
             if r_lt.is_finite() && v_lt.is_finite() {
                 *current_rel_pos = r_lt;
                 *current_rel_vel = v_lt;
+                if let Some(acc) = opt_acc.as_deref_mut() {
+                    let a_lt = rotate_around_axis(acc.0, h_hat, step_peri);
+                    if a_lt.is_finite() {
+                        acc.0 = a_lt;
+                    }
+                }
             }
         }
     }
@@ -369,6 +382,7 @@ fn apply_relativistic_kinematics_and_telemetry(
     effective_dt_yr: f64,
     pos: &mut SimPosition,
     vel: &mut SimVelocity,
+    mut opt_acc: Option<&mut SimAcceleration>,
     rel_state: &mut RelativisticState,
 ) {
     if is_satellite {
@@ -441,6 +455,12 @@ fn apply_relativistic_kinematics_and_telemetry(
                 current_rel_vel = v_rot;
                 pos.0 = ctx.host_pos + current_rel_pos;
                 vel.0 = ctx.host_vel + current_rel_vel;
+                if let Some(acc) = opt_acc.as_deref_mut() {
+                    let a_rot = rotate_around_axis(acc.0, h_hat, d_theta);
+                    if a_rot.is_finite() {
+                        acc.0 = a_rot;
+                    }
+                }
             }
         }
     }
@@ -454,6 +474,7 @@ fn apply_relativistic_kinematics_and_telemetry(
         &mut current_rel_vel,
         pos,
         vel,
+        opt_acc,
         rel_state,
     );
 
@@ -590,6 +611,17 @@ fn try_execute_compact_merger(
     if !ctx.is_host_remnant || !body.body_type.is_remnant() {
         return false;
     }
+    // Project host Kerr spin onto orbital angular momentum h_hat so retrograde inspirals
+    // coalesce at the true larger retrograde ISCO (e.g. 8.72 r_g at a* = 0.90 vs 2.32 r_g prograde).
+    let projected_kerr_spin = ctx.kerr_spin.map(|(a, spin_axis)| {
+        let h_hat = ctx.rel_pos.cross(ctx.rel_vel).normalize_or_zero();
+        let s_hat = spin_axis.normalize_or_zero();
+        if h_hat.length_squared() > 0.5 && s_hat.length_squared() > 0.5 {
+            a * s_hat.dot(h_hat).clamp(-1.0, 1.0)
+        } else {
+            a
+        }
+    });
     let Some((remnant_mass, new_radius, remnant_type)) = evaluate_compact_coalescence(
         commands,
         merger_events,
@@ -603,7 +635,7 @@ fn try_execute_compact_merger(
         body.body_type,
         pos,
         ctx.rel_pos.length(),
-        ctx.kerr_spin.map(|(a, _)| a),
+        projected_kerr_spin,
     ) else {
         return false;
     };
@@ -675,6 +707,7 @@ pub fn update_relativity_evolution(
             Entity,
             &mut SimPosition,
             &mut SimVelocity,
+            Option<&mut SimAcceleration>,
             &Mass,
             &Radius,
             &CelestialBody,
@@ -718,14 +751,14 @@ pub fn update_relativity_evolution(
     if let Some(s) = star_opt {
         parent_map.insert(s.0, s);
     }
-    for (e, pos, vel, mass, rad, body, _, opt_kerr, _) in bodies_query.iter() {
+    for (e, pos, vel, _, mass, rad, body, _, opt_kerr, _) in bodies_query.iter() {
         let kerr = opt_kerr.map(|k| (k.spin_param, k.spin_axis));
         parent_map.insert(e, (e, pos.0, vel.0, mass.0, rad.0, body.body_type, kerr));
     }
 
     let mut central_telemetry: Option<(f64, RelativisticState)> = None;
 
-    for (entity, mut pos, mut vel, mass, rad, body, opt_sat, _opt_kerr, mut opt_rel) in
+    for (entity, mut pos, mut vel, mut opt_acc, mass, rad, body, opt_sat, _opt_kerr, mut opt_rel) in
         bodies_query.iter_mut()
     {
         let parent_opt = opt_sat.and_then(|sat| parent_map.get(&sat.parent).copied());
@@ -763,6 +796,7 @@ pub fn update_relativity_evolution(
             effective_dt_yr,
             &mut pos,
             &mut vel,
+            opt_acc.as_deref_mut(),
             &mut rel_state,
         );
 

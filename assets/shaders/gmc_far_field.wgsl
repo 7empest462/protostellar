@@ -4,8 +4,8 @@
 // giant planets) that lies BEYOND `near_sq` from the target. Pairs closer than that are handled
 // exactly on the CPU, so the two contributions never overlap.
 //
-// The indirect term mirrors the CPU kernel: the cluster frame is anchored on the central star,
-// so each distant source also pulls the frame origin and that acceleration is subtracted.
+// The GMC cluster integrates in inertial coordinates (`star_index = None` on CPU),
+// so each distant source contributes its direct Newtonian pull without a frame indirect term.
 
 struct FarFieldUniforms {
     n_src: u32,
@@ -67,12 +67,6 @@ fn main(
                 let dist_sq = r2 + u.softening_sq;
                 let inv_d3 = 1.0 / (dist_sq * sqrt(dist_sq));
                 acc = acc + d * (u.g_const * s.w * inv_d3);
-
-                // Indirect term (frame anchored on the central star's current position).
-                let s_rel = s.xyz - star_pos;
-                let src_sq = dot(s_rel, s_rel) + u.softening_sq;
-                let inv_s3 = 1.0 / (src_sq * sqrt(src_sq));
-                acc = acc - s_rel * (u.g_const * s.w * inv_s3);
             }
         }
         workgroupBarrier();

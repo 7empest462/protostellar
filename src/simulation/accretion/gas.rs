@@ -2,7 +2,6 @@
 
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use std::f64::consts::PI;
 
 use crate::simulation::components::*;
 use crate::simulation::resources::*;
@@ -21,7 +20,7 @@ pub fn circum_nuclear_ring_mass_capacity(r_au: f64, r_in: f64, r_out: f64) -> f6
     OUTER_CAPACITY_SOLAR + (INNER_CAPACITY_SOLAR - OUTER_CAPACITY_SOLAR) * density_fraction
 }
 
-fn calculate_gas_capacity_limits(
+pub fn calculate_gas_capacity_limits(
     r_au: f64,
     is_massive_disk: bool,
     disk_params: &DiskParameters,
@@ -33,23 +32,29 @@ fn calculate_gas_capacity_limits(
             disk_params.outer_radius_au,
         );
         (ring_limit, 1.0, 5.0)
-    } else if r_au < 2.0 {
-        // Inner terrestrial zone: strictly thin secondary atmospheres (max ~1.05 M_earth total)
-        (1.05 * EARTH_MASS_SOLAR, 0.035, 100.0)
-    } else if r_au < 2.7 {
-        // Asteroid belt: negligible gas capture, prevent runaway planet formation
-        (0.005 * EARTH_MASS_SOLAR, 0.010, 100.0)
-    } else if r_au < 5.0 {
-        (0.5 * EARTH_MASS_SOLAR, 0.045, 100.0)
-    } else if r_au < 11.5 {
-        // Gas Giant zone (Jupiter 5.2 AU & Saturn 9.5 AU)
-        (JUPITER_MASS_SOLAR * 1.5, 0.94, 10.0)
-    } else if r_au < 45.0 {
-        // Ice Giant zone (Uranus 19.2 AU, Neptune 30.0 AU, Planet Nine)
-        // Gas envelope is strictly limited to ~15-20% by mass over heavy volatile ice/rock mantle
-        (22.0 * EARTH_MASS_SOLAR, 0.20, 12.0)
     } else {
-        (0.05 * EARTH_MASS_SOLAR, 0.02, 100.0)
+        // Scale planetary gas-capacity zones physically to `disk_params.snow_line_au`
+        // (for Solar `snow_line_au = 2.7 AU`, `r_scaled == r_au`, preserving canonical Solar zones
+        // while enabling gas/ice giant formation around M-dwarfs and massive A/F stars).
+        let snow_scale = (disk_params.snow_line_au / 2.7).clamp(0.05, 8.0);
+        let r_scaled = r_au / snow_scale;
+        if r_scaled < 2.0 {
+            // Inner terrestrial zone: strictly thin secondary atmospheres (max ~1.05 M_earth total)
+            (1.05 * EARTH_MASS_SOLAR, 0.035, 100.0)
+        } else if r_scaled < 2.7 {
+            // Asteroid belt: negligible gas capture, prevent runaway planet formation
+            (0.005 * EARTH_MASS_SOLAR, 0.010, 100.0)
+        } else if r_scaled < 5.0 {
+            (0.5 * EARTH_MASS_SOLAR, 0.045, 100.0)
+        } else if r_scaled < 11.5 {
+            // Gas Giant zone (Jupiter 5.2 AU & Saturn 9.5 AU at Solar snow line)
+            (JUPITER_MASS_SOLAR * 1.5, 0.94, 10.0)
+        } else if r_scaled < 45.0 {
+            // Ice Giant zone (Uranus 19.2 AU, Neptune 30.0 AU, Planet Nine)
+            (22.0 * EARTH_MASS_SOLAR, 0.20, 12.0)
+        } else {
+            (0.05 * EARTH_MASS_SOLAR, 0.02, 100.0)
+        }
     }
 }
 
@@ -62,20 +67,24 @@ fn calculate_local_gas_density(
 ) -> f64 {
     if is_massive_disk {
         0.0025 * (disk_params.outer_radius_au / r_au).powf(0.5) * gas_scale
-    } else if r_au < 2.7 {
-        if is_ignited {
-            1.2e-4 * (r_au / 1.0).powf(-1.50) * (gas_scale * 0.05)
-        } else {
-            1.2e-4 * (r_au / 1.0).powf(-1.50) * gas_scale
-        }
-    } else if r_au < 12.0 {
-        if is_ignited {
-            1.2e-4 * (r_au / 1.0).powf(-1.50) * gas_scale * 2.5
-        } else {
-            1.2e-4 * (r_au / 1.0).powf(-1.50) * gas_scale
-        }
     } else {
-        1.2e-4 * (r_au / 1.0).powf(-1.50) * gas_scale
+        let snow_scale = (disk_params.snow_line_au / 2.7).clamp(0.05, 8.0);
+        let r_scaled = r_au / snow_scale;
+        if r_scaled < 2.7 {
+            if is_ignited {
+                1.2e-4 * (r_au / 1.0).powf(-1.50) * (gas_scale * 0.05)
+            } else {
+                1.2e-4 * (r_au / 1.0).powf(-1.50) * gas_scale
+            }
+        } else if r_scaled < 12.0 {
+            if is_ignited {
+                1.2e-4 * (r_au / 1.0).powf(-1.50) * gas_scale * 2.5
+            } else {
+                1.2e-4 * (r_au / 1.0).powf(-1.50) * gas_scale
+            }
+        } else {
+            1.2e-4 * (r_au / 1.0).powf(-1.50) * gas_scale
+        }
     }
 }
 
@@ -227,20 +236,8 @@ fn apply_gas_accretion_to_body(
         (1.97e-8 * new_mass).max(1e-6)
     } else if new_mass >= 0.08 {
         (0.00465 * (new_mass / 1.0).powf(0.8)).clamp(0.003, 10.0)
-    } else if updated_type == BodyType::GasGiant || updated_type == BodyType::BrownDwarf {
-        (0.000_477 * (new_mass / 0.000_954).powf(0.08)).clamp(0.00035, 0.00085)
-    } else if updated_type == BodyType::IceGiant {
-        let density = ice_giant_bulk_density_astro(comp);
-        let volume = new_mass / density;
-        ((3.0 * volume) / (4.0 * PI))
-            .cbrt()
-            .max(EARTH_RADIUS_AU * 1.5)
     } else {
-        let density = comp.average_density();
-        let volume = new_mass / density;
-        ((3.0 * volume) / (4.0 * PI))
-            .cbrt()
-            .max(EARTH_RADIUS_AU * 0.2)
+        compute_planetary_equilibrium_radius_au(new_mass, updated_type, comp, EARTH_RADIUS_AU * 0.2)
     };
     rad.0 = new_radius;
     if let Some(rings) = opt_rings {
@@ -267,9 +264,10 @@ fn apply_gas_accretion_to_body(
     }
     if let Some(vol) = opt_vol {
         let gas_growth = d_mass_gas / EARTH_MASS_SOLAR;
-        let pressure_scale = if r_au < 2.7 { 100.0 } else { 400.0 };
-        vol.atmospheric_pressure_bar = (vol.atmospheric_pressure_bar
-            + (gas_growth * pressure_scale) as f32)
+        let delta_p = crate::simulation::thermodynamics::hydrostatic_pressure_bar(
+            gas_growth, new_mass, new_radius,
+        );
+        vol.atmospheric_pressure_bar = (vol.atmospheric_pressure_bar + delta_p)
             .clamp(0.01, if r_au < 2.7 { 95.0 } else { 1000.0 });
     }
 }

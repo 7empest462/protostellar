@@ -25,6 +25,82 @@ pub fn update_body_terraforming_climate(
 }
 
 /// Radius-aware terraforming climate solver using the entity's actual physical `Radius` when available.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Classifies terraforming climate regime and smoothly relaxes Bond albedo"
+)]
+fn update_terraforming_regime_and_albedo(
+    climate: &mut PlanetaryClimate,
+    comp: &Composition,
+    p_total: f32,
+    p_co2: f32,
+    p_steam: f32,
+    ocean_cov: f32,
+    total_water: f64,
+    dt_yr: f64,
+) {
+    let smoothstep = |edge0: f32, edge1: f32, x: f32| -> f32 {
+        let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let t_surf = climate.surface_temperature_k;
+    let has_water_or_ice = total_water > 1e-6 || comp.ice_frac > 0.001;
+    let albedo_relax = (1.0 - (-dt_yr * 1.5).exp()).clamp(0.05, 1.0) as f32;
+
+    if p_total < 0.02 {
+        climate.climate_regime = ClimateRegime::AirlessVacuum;
+        climate.cloud_coverage_frac = 0.0;
+        let target_alb = if has_water_or_ice && t_surf < 260.0 {
+            0.55
+        } else {
+            0.28
+        };
+        climate.albedo += (target_alb - climate.albedo) * albedo_relax;
+        return;
+    }
+
+    let ice_ramp = if has_water_or_ice {
+        1.0 - smoothstep(248.0, 278.0, t_surf)
+    } else {
+        0.0
+    };
+    let runaway_ramp = smoothstep(335.0, 375.0, t_surf);
+
+    let base_cloud = (0.35 + ocean_cov * 0.30).clamp(0.15, 0.75);
+    let cold_cloud = if has_water_or_ice { 0.25 } else { 0.05 };
+    let hot_cloud = if p_steam > 0.10 {
+        (0.75 + (p_steam / 2.0).clamp(0.0, 0.23)).min(0.98)
+    } else {
+        (0.12 + (p_co2 / 25.0).clamp(0.0, 0.60)).min(0.72)
+    };
+    let mid_cloud = base_cloud + (hot_cloud - base_cloud) * runaway_ramp;
+    let target_cloud = mid_cloud + (cold_cloud - mid_cloud) * ice_ramp;
+    let hot_albedo = if p_steam > 0.10 {
+        0.72
+    } else {
+        (0.28 + target_cloud * 0.45).clamp(0.28, 0.70)
+    };
+    let cold_albedo = if has_water_or_ice { 0.65 } else { 0.30 };
+    let mid_albedo = 0.30 + (hot_albedo - 0.30) * runaway_ramp;
+    let target_albedo = (mid_albedo + (cold_albedo - mid_albedo) * ice_ramp).clamp(0.15, 0.75);
+
+    climate.cloud_coverage_frac = target_cloud;
+    climate.albedo += (target_albedo - climate.albedo) * albedo_relax;
+    climate.ice_coverage_frac = if t_surf < 285.0 && has_water_or_ice {
+        (ice_ramp.max(((285.0 - t_surf) / 25.0 * 0.30).clamp(0.0, 0.30))).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    climate.climate_regime = if t_surf > 360.0 {
+        ClimateRegime::RunawayVenusian
+    } else if t_surf < 260.0 {
+        ClimateRegime::SnowballIceAge
+    } else {
+        ClimateRegime::TemperateHabitable
+    };
+}
+
 pub fn update_body_terraforming_climate_with_radius(
     vol: &mut VolatileInventory,
     terra: &mut TerraformingAtmosphere,
@@ -116,8 +192,12 @@ pub fn update_body_terraforming_climate_with_radius(
     vol.ocean_coverage_frac = ocean_cov;
     vol.atmospheric_pressure_bar = p_total;
 
-    // 5. Multi-Gas Radiative Greenhouse Forcing
-    let base_gh = 33.0 * (p_total / 1.0).powf(0.28);
+    // 5. Multi-Gas Radiative Greenhouse Forcing weighted by IR-active absorbers (CO2, H2O)
+    // Pure homonuclear N2 has only weak collision-induced absorption (~8% baseline), whereas
+    // trace CO2 (400 ppm = 0.0004 bar) and H2O vapor rapidly saturate the 15 um / H2O IR bands.
+    let ir_absorber = p_co2 * 250.0 + p_steam * 40.0;
+    let ir_weight = 0.08 + 0.92 * (ir_absorber / (ir_absorber + 0.02));
+    let base_gh = 33.0 * (p_total / 1.0).powf(0.28) * ir_weight;
     let co2_multiplier = 1.0 + (p_co2 / (p_total + 0.01)) * 1.5;
     let steam_greenhouse = 135.0 * (1.0 - (-p_steam / 0.40).exp());
 
@@ -131,37 +211,16 @@ pub fn update_body_terraforming_climate_with_radius(
     climate.greenhouse_delta_k = greenhouse_delta;
     climate.surface_temperature_k = (effective_eq_temp + greenhouse_delta).max(20.0);
 
-    // Update climate regime classification
-    if p_total < 0.02 {
-        climate.climate_regime = ClimateRegime::AirlessVacuum;
-        climate.cloud_coverage_frac = 0.0;
-    } else if climate.surface_temperature_k > 360.0 {
-        climate.climate_regime = ClimateRegime::RunawayVenusian;
-        if p_steam > 0.10 {
-            climate.cloud_coverage_frac = (0.75 + (p_steam / 2.0).clamp(0.0, 0.23)).min(0.98);
-            climate.albedo = 0.72;
-        } else {
-            // Hot dry greenhouse (dense CO2 / arid desert) — never TemperateHabitable
-            climate.cloud_coverage_frac = (0.12 + (p_co2 / 25.0).clamp(0.0, 0.60)).min(0.72);
-            climate.albedo = (0.28 + climate.cloud_coverage_frac * 0.45).clamp(0.28, 0.70);
-        }
-        climate.ice_coverage_frac = 0.0;
-    } else if climate.surface_temperature_k < 260.0 {
-        let has_water_or_ice = total_water > 1e-6 || comp.ice_frac > 0.001;
-        climate.climate_regime = ClimateRegime::SnowballIceAge;
-        climate.albedo = if has_water_or_ice { 0.65 } else { 0.30 };
-        climate.ice_coverage_frac = if has_water_or_ice { 1.0 } else { 0.0 };
-        climate.cloud_coverage_frac = if has_water_or_ice { 0.25 } else { 0.05 };
-    } else {
-        climate.climate_regime = ClimateRegime::TemperateHabitable;
-        climate.albedo = 0.30;
-        climate.ice_coverage_frac = if climate.surface_temperature_k < 285.0 {
-            ((285.0 - climate.surface_temperature_k) / 25.0 * 0.30).clamp(0.0, 0.30)
-        } else {
-            0.0
-        };
-        climate.cloud_coverage_frac = (0.35 + ocean_cov * 0.30).clamp(0.15, 0.75);
-    }
+    update_terraforming_regime_and_albedo(
+        climate,
+        comp,
+        p_total,
+        p_co2,
+        p_steam,
+        ocean_cov,
+        total_water,
+        dt_yr,
+    );
 
     // Keep composition ice fraction in sync with delivered volatiles
     let water_mass_frac = (total_water * crate::utils::constants::EARTH_MASS_SOLAR

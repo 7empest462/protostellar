@@ -3,11 +3,13 @@
 pub mod giant_impact;
 pub mod handlers;
 pub mod naming;
+mod swept;
 pub mod types;
 
 pub use giant_impact::*;
 pub use handlers::*;
 pub use naming::*;
+use swept::refine_high_warp_closest_approach;
 pub use types::*;
 
 use bevy::math::DVec3;
@@ -521,6 +523,40 @@ fn is_theia_earth_snapshot(b1: &BodySnapshot, b2: &BodySnapshot) -> bool {
     (is_theia(b1) && is_earth(b2)) || (is_theia(b2) && is_earth(b1))
 }
 
+fn handle_parent_satellite_close_encounter(
+    ctx: &mut CollisionContext,
+    b1: &mut BodySnapshot,
+    b2: &mut BodySnapshot,
+    dist: f64,
+    is_parent_satellite: bool,
+) {
+    let r_phys = b1.radius + b2.radius;
+    let pair = sort_collision_pair(b1, b2);
+    let p_phys_rad = if pair.primary_entity == b1.entity {
+        b1.radius
+    } else {
+        b2.radius
+    };
+    if dist <= r_phys * 1.05 {
+        let v_rel = (b1.vel - b2.vel).length();
+        handle_inelastic_merger(ctx, &pair, v_rel, b1, b2);
+        return;
+    }
+    let p_dens = (pair.p_m / ((4.0 / 3.0) * std::f64::consts::PI * p_phys_rad.max(1e-6).powi(3)))
+        .max(pair.p_comp.average_density())
+        .max(1e-4);
+    let s_dens = pair.s_comp.average_density().max(1e-4);
+    let d_roche = 2.44 * p_phys_rad * (p_dens / s_dens).cbrt();
+    if is_parent_satellite
+        && !pair.p_type.is_star_or_remnant()
+        && !pair.s_type.is_star_or_remnant()
+        && pair.s_m / pair.p_m.max(1e-30) <= 0.08
+        && dist < d_roche * 0.90
+    {
+        handle_roche_disruption(ctx, &pair, dist, d_roche, p_phys_rad);
+    }
+}
+
 fn process_body_pair(
     ctx: &mut CollisionContext,
     config: &SimulationConfig,
@@ -555,6 +591,7 @@ fn process_body_pair(
                 || b1.name == "The Moon"
                 || b1.name == "Moon"));
     if is_parent_satellite || is_earth_moon {
+        handle_parent_satellite_close_encounter(ctx, b1, b2, dist, is_parent_satellite);
         return;
     }
 
@@ -571,7 +608,17 @@ fn process_body_pair(
     };
     let dt = ctx.dt_yr.min(max_linear_dt);
     let v_rel_vec = b1.vel - b2.vel;
-    let (min_dist, r_closest) = compute_closest_approach(r_rel, v_rel_vec, dist, dt);
+    let (lin_min_dist, lin_r_closest) = compute_closest_approach(r_rel, v_rel_vec, dist, dt);
+    let (min_dist, r_closest) = refine_high_warp_closest_approach(
+        b1,
+        b2,
+        ctx.star_mass,
+        ctx.dt_yr,
+        max_linear_dt,
+        effective_collision_radius,
+        lin_min_dist,
+        lin_r_closest,
+    );
 
     let can_candidate_moon = !b1.is_central
         && !b2.is_central
@@ -627,6 +674,7 @@ fn process_body_pair(
     if min_dist <= effective_collision_radius {
         execute_collision_regimes(
             ctx,
+            config,
             b1,
             b2,
             min_dist,
@@ -724,6 +772,7 @@ fn compute_pair_roche_and_params(
 )]
 fn execute_collision_regimes(
     ctx: &mut CollisionContext,
+    config: &SimulationConfig,
     b1: &mut BodySnapshot,
     b2: &mut BodySnapshot,
     min_dist: f64,
@@ -803,6 +852,11 @@ fn execute_collision_regimes(
         }
         ImpactRegime::Disrupt => {
             handle_roche_disruption(ctx, &pair, min_dist, d_roche, p_rad_au);
+        }
+        ImpactRegime::GiantMoonCapture => {
+            // Non-destructive gravitational capture into a circumplanetary moon orbit
+            // (never triggers Theia mantle-stripping or giant radius bloating).
+            handle_aerocapture(ctx, config, b1, b2, min_dist, v_rel);
         }
         ImpactRegime::GiantImpactMoon => {
             handle_giant_impact_moon(ctx, &pair, b, r_closest, r_contact, b1, b2);

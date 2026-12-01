@@ -231,6 +231,16 @@ fn compute_cpu_newtonian_accel(
         };
         let eff_d2 = dist_sq.max(min_eff_sq);
         acc += to_body * (params.g_const * m_body / (eff_d2 * eff_d2.sqrt()));
+
+        // Non-inertial indirect frame acceleration of the pinned central star due to companion `mb`
+        if params.star_m > 0.0 {
+            let star_to_body = mb_pos.as_vec3() - star_v;
+            let sb_d2 = star_to_body.length_squared() + softening_sq;
+            if sb_d2 > 1.0e-6 {
+                let eff_sb_d2 = sb_d2.max(min_eff_sq);
+                acc -= star_to_body * (params.g_const * m_body / (eff_sb_d2 * eff_sb_d2.sqrt()));
+            }
+        }
     }
     if params.tractor_pos_mass[3] > 0.0 {
         let trac_pos = Vec3::new(
@@ -772,10 +782,12 @@ fn update_growing_body_physics(
     } else if mass.0 >= 0.08 {
         (0.00465 * (mass.0 / 1.0).powf(0.8)).clamp(0.003, 10.0)
     } else {
-        let avg_density = comp.average_density();
-        ((3.0 * mass.0 / avg_density) / (4.0 * PI))
-            .cbrt()
-            .max(EARTH_RADIUS_AU * 0.2)
+        crate::simulation::components::compute_planetary_equilibrium_radius_au(
+            mass.0,
+            updated_type,
+            comp,
+            EARTH_RADIUS_AU * 0.2,
+        )
     };
     radius.0 = new_radius;
 

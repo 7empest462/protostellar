@@ -22,6 +22,8 @@ pub enum ImpactRegime {
     Graze,
     /// Secondary torn into a ring/debris stream (Roche).
     Disrupt,
+    /// Small body captured into a stable moon orbit outside a giant planet's Roche limit.
+    GiantMoonCapture,
     /// Classic giant impact: large secondary, glancing → debris disk / moon.
     GiantImpactMoon,
 }
@@ -123,7 +125,7 @@ pub fn classify_impact(p: ImpactParams, roche_limit_au: f64) -> ImpactRegime {
         && p.min_dist > roche_limit_au.max(p.primary_radius_au * 1.15)
         && u < 2.5;
     if can_giant_capture_moon {
-        return ImpactRegime::GiantImpactMoon;
+        return ImpactRegime::GiantMoonCapture;
     }
 
     // b) Theia-style Giant Impact Moon (near-equal terrestrial embryo mass ratio,

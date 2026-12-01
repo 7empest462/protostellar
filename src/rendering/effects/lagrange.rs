@@ -73,12 +73,13 @@ pub fn compute_cr3bp_lagrange_points(
 
     // Mass ratio mu = m / (M + m)
     let mu = (secondary_mass / (primary_mass + secondary_mass)) as f32;
-    let hill_radius = dist * ((secondary_mass / (3.0 * primary_mass)).cbrt() as f32);
+    let hill_radius = dist * (mu / 3.0).cbrt();
 
-    // Collinear points
+    // Collinear points (in the CR3BP, L3 lies at distance R*(1 - 7/12*mu) from the primary,
+    // which equals R*(1 + 5/12*mu) from the barycenter).
     let l1 = secondary_pos - u_rad * hill_radius;
     let l2 = secondary_pos + u_rad * hill_radius;
-    let l3 = primary_pos - u_rad * (dist * (1.0 + (5.0 / 12.0) * mu));
+    let l3 = primary_pos - u_rad * (dist * (1.0 - (7.0 / 12.0) * mu));
 
     // Triangular points: 60 degrees ahead (L4) and 60 degrees behind (L5)
     let l4 = primary_pos + (u_rad * COS_60 + u_trans * SIN_60) * dist;

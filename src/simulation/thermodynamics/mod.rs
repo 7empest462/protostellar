@@ -224,6 +224,7 @@ pub fn update_thermodynamics(
             Without<crate::simulation::probes::SpaceProbe>,
         ),
     >,
+    directives_query: Query<&crate::simulation::biology::PlanetaryExpansionDirective>,
 ) {
     if (!config.enable_thermodynamics || time_warp.is_paused) && !time_warp.step_once {
         return;
@@ -261,6 +262,7 @@ pub fn update_thermodynamics(
         update_disk_bodies_thermodynamics(
             &mut commands,
             &mut bodies_query,
+            &directives_query,
             &stars_info,
             &mut prev_steam_cache,
             dt_yr,
@@ -331,6 +333,7 @@ fn update_disk_bodies_thermodynamics(
             Without<crate::simulation::probes::SpaceProbe>,
         ),
     >,
+    directives_query: &Query<&crate::simulation::biology::PlanetaryExpansionDirective>,
     stars_info: &[StarThermoInfo],
     prev_steam_cache: &mut rustc_hash::FxHashMap<Entity, (f32, f32)>,
     dt_yr: f64,
@@ -338,9 +341,15 @@ fn update_disk_bodies_thermodynamics(
     engulfment_events: &mut MessageWriter<PlanetaryEngulfmentEvent>,
 ) {
     for body in bodies_query.iter_mut() {
+        let has_active_directive_terra = directives_query.get(body.0).is_ok_and(|d| {
+            d.directive
+                == crate::simulation::biology::WorldExpansionDirective::TerraformThenColonize
+                && d.terraforming_progress > 0.0
+        });
         process_disk_body_thermodynamics(
             commands,
             body,
+            has_active_directive_terra,
             stars_info,
             prev_steam_cache,
             dt_yr,
@@ -357,6 +366,7 @@ fn update_disk_bodies_thermodynamics(
 fn process_disk_body_thermodynamics(
     commands: &mut Commands,
     body: DiskBodyThermodynamicsItem<'_>,
+    has_active_directive_terra: bool,
     stars_info: &[StarThermoInfo],
     prev_steam_cache: &mut rustc_hash::FxHashMap<Entity, (f32, f32)>,
     dt_yr: f64,
@@ -401,7 +411,7 @@ fn process_disk_body_thermodynamics(
         &mut opt_bio,
         host_star,
         irradiation_lum,
-        has_terraforming,
+        has_terraforming || has_active_directive_terra,
         opt_escape_state,
         prev_steam_cache,
         dt_yr,
@@ -616,13 +626,16 @@ fn update_planetary_core_dynamo(
         if diff.core_temp_k > 1200.0 {
             let temp_factor = ((diff.core_temp_k - 1200.0) / 2000.0).clamp(0.0, 1.5);
             let spin_factor = (24.0 / period_hrs.max(1.0)).sqrt().clamp(0.2, 3.0);
-            let core_mass_frac = (diff.core_radius_au / (diff.mantle_radius_au.max(1e-5)))
+            // Normalize core volume fraction against Earth's liquid outer/inner core (~16.3% by volume)
+            // so a 1 M_earth, 24 h Earth sits at its real ~0.31 G equatorial dipole field.
+            let core_vol_frac = (diff.core_radius_au / (diff.mantle_radius_au.max(1e-5)))
                 .powi(3)
-                .clamp(0.05, 0.60);
+                .clamp(0.02, 0.65);
+            let core_factor = (core_vol_frac / 0.163).sqrt().clamp(0.35, 2.0);
 
-            let b_gauss = (0.35
+            let b_gauss = (0.275
                 * (b_mass_solar / EARTH_MASS_SOLAR).sqrt().max(0.1)
-                * core_mass_frac.sqrt()
+                * core_factor
                 * spin_factor
                 * temp_factor.powf(0.33))
             .clamp(0.0, 5.0);
@@ -633,7 +646,11 @@ fn update_planetary_core_dynamo(
             diff.magnetic_field_gauss = 0.0;
         }
 
-        diff.core_temp_k = (diff.core_temp_k - (1.5e-3 * dt_yr)).max(300.0);
+        // Physical radius-scaled secular mantle/core cooling (~100 K/Gyr for Earth, faster for
+        // smaller worlds like Mars) so Earth-like planets sustain their geodynamo for >4.5 Gyr.
+        let r_earth_ratio = (diff.mantle_radius_au / EARTH_RADIUS_AU).max(0.25);
+        let cooling_k_per_yr = 1.0e-7 / r_earth_ratio;
+        diff.core_temp_k = (diff.core_temp_k - (cooling_k_per_yr * dt_yr)).max(300.0);
     }
     magnetic_field_gauss
 }

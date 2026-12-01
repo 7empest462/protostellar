@@ -494,12 +494,17 @@ fn apply_single_body_pebble_accretion(
     }
 
     if water_gain_m_earth > 0.0 {
+        // Outgassed secondary N2/CO2 volatile fraction (~0.04% of accreted icy pebble mass)
+        let outgassed_bar = crate::simulation::thermodynamics::hydrostatic_pressure_bar(
+            water_gain_m_earth * 0.0004,
+            new_mass,
+            rad.0,
+        );
         if let Some(vol) = opt_vol {
             vol.delivered_water_m_earth += water_gain_m_earth;
             if vol.atmospheric_pressure_bar < 1.0 {
-                vol.atmospheric_pressure_bar = (vol.atmospheric_pressure_bar
-                    + (water_gain_m_earth / 0.0005) as f32 * 0.45)
-                    .min(1.0);
+                vol.atmospheric_pressure_bar =
+                    (vol.atmospheric_pressure_bar + outgassed_bar).min(1.0);
             }
         } else if matches!(
             body.body_type,
@@ -509,7 +514,7 @@ fn apply_single_body_pebble_accretion(
             cmd.try_insert(VolatileInventory {
                 delivered_water_m_earth: water_gain_m_earth,
                 ocean_coverage_frac: 0.0,
-                atmospheric_pressure_bar: ((water_gain_m_earth / 0.0005) as f32 * 0.45).min(1.0),
+                atmospheric_pressure_bar: outgassed_bar.min(1.0),
                 cometary_impact_count: 0,
             });
         }
@@ -519,19 +524,14 @@ fn apply_single_body_pebble_accretion(
 
     apply_pebble_body_promotion(commands, entity, new_mass, comp, body, rad);
     if !(body.body_type.is_star_or_remnant() && !body.body_type.is_remnant() && new_mass >= 0.08) {
-        let density = comp.average_density();
-        let physical_radius = ((3.0 * new_mass / density.max(1e-30)) / (4.0 * PI)).cbrt();
-        let new_radius = match body.body_type {
-            BodyType::GasGiant | BodyType::BrownDwarf => {
-                (0.000_477 * (new_mass / 0.000_954).powf(0.08)).clamp(0.00035, 0.00085)
-            }
+        let min_r = match body.body_type {
             BodyType::Protoplanet
             | BodyType::TerrestrialPlanet
             | BodyType::SuperEarth
-            | BodyType::IceGiant => physical_radius.max(EARTH_RADIUS_AU * 0.05),
-            _ => physical_radius.max(1e-8),
+            | BodyType::IceGiant => EARTH_RADIUS_AU * 0.05,
+            _ => 1e-8,
         };
-        rad.0 = new_radius;
+        rad.0 = compute_planetary_equilibrium_radius_au(new_mass, body.body_type, comp, min_r);
     }
     if let Some(rings) = opt_rings {
         rings.scale_with_host_radius(prev_radius, rad.0);

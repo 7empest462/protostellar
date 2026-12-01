@@ -373,7 +373,31 @@ fn test_type_i_torque_is_strictly_azimuthal_and_scales_with_disk_mass() {
         ..default()
     };
     let pos = DVec3::new(2.0, 0.0, 0.0);
-    // Strongly eccentric/radial velocity must still get strictly tangential/azimuthal drag
+    // Circular orbit receives strictly azimuthal drag (zero radial component)
+    let vel_circ = DVec3::new(0.0, 0.0, 3.5);
+    let mut acc_circ = DVec3::ZERO;
+    apply_type_i_torque_acc(
+        pos,
+        vel_circ,
+        10.0 * EARTH_MASS_SOLAR,
+        BodyType::SuperEarth,
+        false,
+        false,
+        1.0,
+        1.0,
+        &params,
+        &mut acc_circ,
+    );
+    assert!(
+        acc_circ.x.abs() < 1e-18,
+        "Circular orbit radial component must be zero: {acc_circ:?}"
+    );
+    assert!(
+        acc_circ.z < 0.0,
+        "Prograde azimuthal drag must oppose +phi motion"
+    );
+
+    // Eccentric orbit receives azimuthal torque plus Tanaka-Ward radial wave damping opposing v_rad
     let vel = DVec3::new(1.5, 0.0, 3.5);
     let mut acc1 = DVec3::ZERO;
     apply_type_i_torque_acc(
@@ -389,8 +413,8 @@ fn test_type_i_torque_is_strictly_azimuthal_and_scales_with_disk_mass() {
         &mut acc1,
     );
     assert!(
-        acc1.x.abs() < 1e-18,
-        "Radial component must be zero: {acc1:?}"
+        acc1.x < 0.0,
+        "Eccentric orbit must experience Tanaka-Ward radial damping opposing outward v_rad: {acc1:?}"
     );
     assert!(
         acc1.z < 0.0,

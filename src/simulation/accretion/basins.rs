@@ -82,6 +82,15 @@ pub fn deliver_volatiles_and_crater(
 ) {
     let d_water_earth = (s_m * s_comp.ice_frac) / EARTH_MASS_SOLAR;
     let d_gas_earth = (s_m * s_comp.gas_frac) / EARTH_MASS_SOLAR;
+    let total_m = (p_m + s_m).max(1e-12);
+    let eff_r_au = crate::simulation::components::compute_planetary_equilibrium_radius_au(
+        total_m,
+        BodyType::TerrestrialPlanet,
+        s_comp,
+        1e-5,
+    );
+    let delta_gas_bar =
+        crate::simulation::thermodynamics::hydrostatic_pressure_bar(d_gas_earth, total_m, eff_r_au);
 
     if let Ok(mut p_cmd) = commands.get_entity(primary_entity) {
         if d_water_earth > 0.0 || d_gas_earth > 0.0 {
@@ -95,14 +104,13 @@ pub fn deliver_volatiles_and_crater(
                         (vol.delivered_water_m_earth / 0.0005).clamp(0.0, 0.92) as f32;
                     vol.ocean_coverage_frac =
                         vol.ocean_coverage_frac.max(cov_from_water).clamp(0.0, 0.98);
-                    vol.atmospheric_pressure_bar = (vol.atmospheric_pressure_bar
-                        + (d_gas_earth * 120.0) as f32)
-                        .clamp(0.01, 90.0);
+                    vol.atmospheric_pressure_bar =
+                        (vol.atmospheric_pressure_bar + delta_gas_bar).clamp(0.01, 90.0);
                 })
                 .or_insert(VolatileInventory {
                     delivered_water_m_earth: d_water_earth,
                     ocean_coverage_frac: (d_water_earth / 0.0005).clamp(0.0, 0.92) as f32,
-                    atmospheric_pressure_bar: (d_gas_earth * 120.0).clamp(0.01, 90.0) as f32,
+                    atmospheric_pressure_bar: delta_gas_bar.clamp(0.01, 90.0),
                     cometary_impact_count: impact_inc,
                 });
             p_cmd
@@ -110,15 +118,15 @@ pub fn deliver_volatiles_and_crater(
                 .and_modify(move |mut terra| {
                     terra.surface_liquid_water_m_earth += d_water_earth * 0.70;
                     terra.atmospheric_water_m_earth += d_water_earth * 0.30;
-                    terra.co2_pressure_bar += (d_gas_earth * 40.0) as f32;
-                    terra.nitrogen_pressure_bar += (d_gas_earth * 80.0) as f32;
+                    terra.co2_pressure_bar += (delta_gas_bar / 3.0).min(30.0);
+                    terra.nitrogen_pressure_bar += (delta_gas_bar * (2.0 / 3.0)).min(60.0);
                 });
         }
 
         let norm = (s_pos - p_pos).normalize_or_zero();
         let surface_normal = Vec3::new(norm.x as f32, norm.y as f32, norm.z as f32);
         let mass_ratio = if p_m > 0.0 { s_m / p_m } else { 1.0 };
-        let angular_radius = ((mass_ratio).cbrt() as f32 * 0.55).clamp(0.045, 0.34);
+        let angular_radius = ((mass_ratio).cbrt() as f32 * 0.85).clamp(0.045, 0.78);
 
         record_impact_crater_basin(
             commands,

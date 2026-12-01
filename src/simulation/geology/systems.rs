@@ -217,6 +217,7 @@ pub fn sync_geological_evolution_system(
         } else if is_target {
             apply_manual_scrub_step(
                 geo,
+                archetype,
                 current_epoch,
                 &scrubber,
                 has_terraforming,
@@ -250,9 +251,15 @@ fn advance_organic_epoch_step(
     geo.epoch = GeologicalEpoch::from_age_and_planet(current_age_f32, archetype);
     geo.continental_drift_phase = calculate_continental_drift_phase(current_age_f32);
     geo.supercontinent_aggregation = geo.epoch.canonical_aggregation();
-    geo.ocean_oxidation_progress = calculate_ocean_oxidation_progress(current_age_f32);
-    geo.terrestrial_vegetation_fraction = calculate_vegetation_expansion(current_age_f32);
-    geo.oxygen_level_pal = calculate_oxygen_level_pal(current_age_f32);
+    if archetype == EpochTargetPlanet::Earth {
+        geo.ocean_oxidation_progress = calculate_ocean_oxidation_progress(current_age_f32);
+        geo.terrestrial_vegetation_fraction = calculate_vegetation_expansion(current_age_f32);
+        geo.oxygen_level_pal = calculate_oxygen_level_pal(current_age_f32);
+    } else {
+        geo.ocean_oxidation_progress = 0.0;
+        geo.terrestrial_vegetation_fraction = 0.0;
+        geo.oxygen_level_pal = 0.0;
+    }
 
     if geo.epoch != prev_epoch {
         apply_epoch_to_world(geo.epoch, geo, opt_vol, opt_climate, opt_temp);
@@ -267,8 +274,13 @@ fn advance_organic_epoch_step(
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Manual geological epoch scrub step helper"
+)]
 fn apply_manual_scrub_step(
     geo: &mut GeologicalState,
+    archetype: EpochTargetPlanet,
     current_epoch: GeologicalEpoch,
     scrubber: &TimelineScrubber,
     has_terraforming: bool,
@@ -286,9 +298,15 @@ fn apply_manual_scrub_step(
         geo.epoch = target_epoch;
         geo.continental_drift_phase = calculate_continental_drift_phase(target_age);
         geo.supercontinent_aggregation = geo.epoch.canonical_aggregation();
-        geo.ocean_oxidation_progress = calculate_ocean_oxidation_progress(target_age);
-        geo.terrestrial_vegetation_fraction = calculate_vegetation_expansion(target_age);
-        geo.oxygen_level_pal = calculate_oxygen_level_pal(target_age);
+        if archetype == EpochTargetPlanet::Earth {
+            geo.ocean_oxidation_progress = calculate_ocean_oxidation_progress(target_age);
+            geo.terrestrial_vegetation_fraction = calculate_vegetation_expansion(target_age);
+            geo.oxygen_level_pal = calculate_oxygen_level_pal(target_age);
+        } else {
+            geo.ocean_oxidation_progress = 0.0;
+            geo.terrestrial_vegetation_fraction = 0.0;
+            geo.oxygen_level_pal = 0.0;
+        }
 
         if geo.epoch != prev_epoch || geo.epoch != current_epoch {
             apply_epoch_to_world(geo.epoch, geo, opt_vol, opt_climate, opt_temp);

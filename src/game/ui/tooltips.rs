@@ -526,6 +526,15 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
         UiButtonAction::CycleColonizationStrategy => {
             "Cycle Colonization Strategy: switches between Terraform First (open-air), Domed Outpost (pressurized domes), and Adaptive Auto."
         }
+        UiButtonAction::ShkadovCycleMode => {
+            "Shkadov Stellar Engine Mode: installs/engages a Class-A Dyson mirror thruster on the selected star and cycles Hold, Prograde, Retrograde, and Custom Heading."
+        }
+        UiButtonAction::ShkadovThrottleStep => {
+            "Shkadov Throttle (+25%): adjusts radiation-pressure photon thrust throttle (0% -> 25% -> 50% -> 75% -> 100% -> 0%)."
+        }
+        UiButtonAction::ShkadovSteerHeading => {
+            "Shkadov Steer (+45°): rotates the parabolic mirror hemisphere heading by +45° to steer the entire star system along a custom galactic vector."
+        }
         UiButtonAction::ProbeEscapeBurn => {
             "Interstellar Escape Burn: breaks orbit and fires continuous outward thrusters away from the star to escape beyond 200+ AU."
         }

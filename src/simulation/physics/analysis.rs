@@ -10,6 +10,7 @@ pub(super) struct PhysicsSystemContext {
     pub(super) is_gmc_cluster: bool,
     pub(super) gmc_central_index: Option<usize>,
     pub(super) is_galaxy_collision: bool,
+    pub(super) is_unpinned_inertial: bool,
     pub(super) n_substeps: usize,
     pub(super) sub_dt: f64,
 }
@@ -40,6 +41,7 @@ struct PhysicsSystemRegime {
     is_gmc_cluster: bool,
     gmc_central_index: Option<usize>,
     is_galaxy_collision: bool,
+    is_unpinned_inertial: bool,
     is_smbh: bool,
     has_black_hole: bool,
 }
@@ -48,6 +50,7 @@ fn classify_physics_system(
     body_data: &[PhysicsBodyEntry],
     scenario_state: Option<&ActiveScenarioState>,
     disk_params: &DiskParameters,
+    has_shkadov_star: bool,
 ) -> PhysicsSystemRegime {
     let is_gmc_cluster =
         scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::MolecularCloudCluster);
@@ -57,13 +60,23 @@ fn classify_physics_system(
     let is_galaxy_collision = scenario_state
         .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision)
         || disk_params.outer_radius_au >= 10_000.0;
-    let star_index = if is_galaxy_collision || is_gmc_cluster {
+    let is_unpinned_inertial = is_galaxy_collision || has_shkadov_star;
+    let central_idx = body_data.iter().position(|b| b.is_central_star);
+    let star_index = if is_unpinned_inertial || is_gmc_cluster {
         None
     } else {
-        body_data.iter().position(|b| b.is_central_star)
+        central_idx
     };
-    let (star_mass, star_pos, is_central_quasi) =
-        central_star_properties(body_data, star_index, is_gmc_cluster || is_galaxy_collision);
+    let star_prop_idx = if is_galaxy_collision || is_gmc_cluster {
+        None
+    } else {
+        central_idx
+    };
+    let (star_mass, star_pos, is_central_quasi) = central_star_properties(
+        body_data,
+        star_prop_idx,
+        is_gmc_cluster || is_galaxy_collision,
+    );
     let has_black_hole = body_data.iter().any(|b| b.body_type == BodyType::BlackHole);
     let is_little_red_dot = !is_gmc_cluster
         && !is_galaxy_collision
@@ -81,6 +94,7 @@ fn classify_physics_system(
         is_gmc_cluster,
         gmc_central_index,
         is_galaxy_collision,
+        is_unpinned_inertial,
         is_smbh,
         has_black_hole,
     }
@@ -184,6 +198,10 @@ fn physics_substep_parameters(
     (n_substeps, target_dt / n_substeps as f64)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Analyzes physics regime, substeps, and inertial frame state"
+)]
 pub(super) fn analyze_physics_system(
     body_data: &mut [PhysicsBodyEntry],
     scenario_state: Option<&ActiveScenarioState>,
@@ -193,9 +211,10 @@ pub(super) fn analyze_physics_system(
     target_dt: f64,
     time_warp_multiplier: f64,
     softening_sq: f64,
+    has_shkadov_star: bool,
     massive_indices: &mut Vec<usize>,
 ) -> PhysicsSystemContext {
-    let regime = classify_physics_system(body_data, scenario_state, disk_params);
+    let regime = classify_physics_system(body_data, scenario_state, disk_params, has_shkadov_star);
     let budget = physics_step_budget(body_data, &regime, config, dt);
     massive_indices.clear();
     massive_indices.extend(
@@ -229,7 +248,7 @@ pub(super) fn analyze_physics_system(
         regime.star_pos,
         regime.star_mass,
         softening_sq,
-        regime.is_gmc_cluster,
+        regime.is_gmc_cluster || regime.is_unpinned_inertial,
         inner_companion_radius,
     );
     PhysicsSystemContext {
@@ -242,6 +261,7 @@ pub(super) fn analyze_physics_system(
         is_gmc_cluster: regime.is_gmc_cluster,
         gmc_central_index: regime.gmc_central_index,
         is_galaxy_collision: regime.is_galaxy_collision,
+        is_unpinned_inertial: regime.is_unpinned_inertial,
         n_substeps,
         sub_dt,
     }

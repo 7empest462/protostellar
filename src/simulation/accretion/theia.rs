@@ -272,10 +272,14 @@ fn resolve_giant_impact_moon(
     let p_pos = earth.1.0;
     let p_vel = earth.2.0;
     let p_mass = earth.3.0;
+    let s_vel = theia.2.0;
     let s_mass = theia.3.0;
 
-    // 1. Earth state update (scale radius physically with post-impact merged mass)
-    let total_primary_mass = p_mass + s_mass * 0.897; // ~90% mantle accretes
+    // 1. Exact mass conservation: Earth absorbs all of Theia minus the ejected Moon mass
+    let moon_mass = (0.0123 * EARTH_MASS_SOLAR).min(s_mass * 0.5);
+    let total_primary_mass = (p_mass + s_mass - moon_mass).max(p_mass);
+    let total_sys_mass = total_primary_mass + moon_mass;
+    let com_vel = (p_vel * p_mass + s_vel * s_mass) / total_sys_mass.max(1e-30);
     earth.3.0 = total_primary_mass;
     earth.4.0 = EARTH_RADIUS_AU * (total_primary_mass / EARTH_MASS_SOLAR).max(0.1).cbrt();
     earth.5.name = "Earth".to_string();
@@ -290,13 +294,12 @@ fn resolve_giant_impact_moon(
         spin.set_period_and_tilt(6.0, 23.4, total_primary_mass, earth.4.0);
     }
 
-    // 2. The Moon state update
-    let moon_mass = 0.0123 * EARTH_MASS_SOLAR;
+    // 2. The Moon state update (exact linear momentum conservation + iron-depleted silicate mantle)
     // True 1:1 physical Earth–Moon mean semi-major axis (384,400 km = 0.0025695 AU),
     // yielding the exact 27.32-day orbital period and realistic 0.52° lunar disk from Earth's surface.
     let orbit_dist_au: f64 = 0.002_569_5;
     let p_moon_yr =
-        2.0 * PI * (orbit_dist_au.powi(3) / (G_ASTRO * total_primary_mass.max(1e-8))).sqrt();
+        2.0 * PI * (orbit_dist_au.powi(3) / (G_ASTRO * total_sys_mass.max(1e-8))).sqrt();
     let v_moon_circ = (2.0 * PI / p_moon_yr.max(1e-8)) * orbit_dist_au;
 
     let tangent = rel_pos.cross(DVec3::Y).normalize_or_zero();
@@ -305,9 +308,14 @@ fn resolve_giant_impact_moon(
     } else {
         DVec3::new(0.0, 0.0, 1.0)
     };
-    if moon_tangent.dot(p_vel) < 0.0 {
+    if moon_tangent.dot(com_vel) < 0.0 {
         moon_tangent = -moon_tangent;
     }
+
+    let moon_mass_frac = moon_mass / total_sys_mass.max(1e-30);
+    let earth_mass_frac = total_primary_mass / total_sys_mass.max(1e-30);
+    let orb_vel = moon_tangent * v_moon_circ;
+    earth.2.0 = com_vel - orb_vel * moon_mass_frac;
 
     theia.3.0 = moon_mass;
     theia.4.0 = EARTH_RADIUS_AU * 0.272;
@@ -317,12 +325,13 @@ fn resolve_giant_impact_moon(
         DVec3::new(1.0, 0.0, 0.0)
     };
     theia.1.0 = p_pos + rel_dir * orbit_dist_au;
-    theia.2.0 = p_vel + moon_tangent * v_moon_circ;
+    theia.2.0 = com_vel + orb_vel * earth_mass_frac;
     theia.5.name = "The Moon".to_string();
     theia.5.body_type = BodyType::Moon;
 
+    let moon_comp = Composition::silicate_rich();
     if let Some(ref mut diff) = theia.6 {
-        diff.recalculate(moon_mass, theia.4.0, &Composition::rocky());
+        diff.recalculate(moon_mass, theia.4.0, &moon_comp);
     }
     if let Some(ref mut spin) = theia.7 {
         spin.set_period_and_tilt(
@@ -336,7 +345,7 @@ fn resolve_giant_impact_moon(
     let initial_true_anomaly = rel_dir.z.atan2(rel_dir.x).rem_euclid(2.0 * PI);
     if let Ok(mut cmd) = commands.get_entity(theia_ent) {
         cmd.try_insert((
-            Composition::rocky(),
+            moon_comp,
             VolatileInventory::default(),
             SatelliteOf {
                 parent: earth_ent,

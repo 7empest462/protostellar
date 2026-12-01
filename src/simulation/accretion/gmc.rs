@@ -310,9 +310,11 @@ fn compute_protoplanet_envelope_accretion(
                 let d_mass_earth = d_mass / EARTH_MASS_SOLAR;
                 let gas_added = d_mass_earth * comp.gas_frac;
                 let water_added = d_mass_earth * comp.ice_frac;
+                let delta_p = crate::simulation::thermodynamics::hydrostatic_pressure_bar(
+                    gas_added, new_m, rad.0,
+                );
 
-                vol.atmospheric_pressure_bar = (vol.atmospheric_pressure_bar
-                    + (gas_added * 100.0) as f32)
+                vol.atmospheric_pressure_bar = (vol.atmospheric_pressure_bar + delta_p)
                     .clamp(0.1, if is_gas_giant { 2000.0 } else { 120.0 });
 
                 vol.delivered_water_m_earth += water_added;

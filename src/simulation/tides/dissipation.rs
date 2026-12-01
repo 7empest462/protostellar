@@ -197,3 +197,44 @@ pub fn apply_spin_synchronization_step(
 
     (new_omega, new_tilt, progress)
 }
+
+/// Computes secular tidal semi-major axis migration rate $\frac{da}{dt}$ (in AU/yr) due to
+/// tidal bulges raised on the host planet/star by an orbiting satellite (Goldreich & Soter 1966):
+///
+/// $$\frac{da}{dt} = \operatorname{sgn}(\Omega_{\text{host}} - n) \cdot 3 \frac{k_{2,\text{host}}}{Q_{\text{host}}} \frac{M_{\text{sat}}}{M_{\text{host}}} \left(\frac{R_{\text{host}}}{a}\right)^5 n a$$
+///
+/// - **Super-synchronous** ($\Omega_{\text{host}} > n$, e.g. Earth–Moon): $\frac{da}{dt} > 0$ (moon recedes, host spin slows).
+/// - **Sub-synchronous** ($\Omega_{\text{host}} < n$, e.g. Mars–Phobos): $\frac{da}{dt} < 0$ (moon inspirals toward Roche limit).
+#[must_use]
+pub fn calculate_host_tidal_migration_rate_au_yr(
+    k2_over_q_host: f64,
+    m_sat_solar: f64,
+    m_host_solar: f64,
+    r_host_au: f64,
+    semi_major_axis_au: f64,
+    mean_motion_rad_yr: f64,
+    host_omega_rad_yr: f64,
+) -> f64 {
+    if k2_over_q_host <= 1e-12
+        || m_sat_solar <= 0.0
+        || m_host_solar <= 1e-12
+        || r_host_au <= 1e-8
+        || semi_major_axis_au <= r_host_au * 1.05
+        || mean_motion_rad_yr <= 1e-8
+    {
+        return 0.0;
+    }
+    let delta_omega = host_omega_rad_yr - mean_motion_rad_yr;
+    if delta_omega.abs() < 1e-6 * mean_motion_rad_yr {
+        return 0.0;
+    }
+    let sign = if delta_omega > 0.0 { 1.0 } else { -1.0 };
+    let mass_ratio = m_sat_solar / m_host_solar;
+    let r_over_a = (r_host_au / semi_major_axis_au).min(0.95);
+    sign * 3.0
+        * k2_over_q_host
+        * mass_ratio
+        * r_over_a.powi(5)
+        * mean_motion_rad_yr
+        * semi_major_axis_au
+}

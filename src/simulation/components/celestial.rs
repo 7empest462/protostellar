@@ -356,6 +356,62 @@ pub fn classify_body_by_mass_and_comp(
     }
 }
 
+/// Computes the physical hydrostatic equilibrium radius (in AU) for a planetary or sub-stellar
+/// body from its mass, classification, and bulk composition.
+///
+/// - **Gas Giants & Brown Dwarfs**: Degenerate H/He equation-of-state scaling
+///   ($R \approx R_J (M/M_J)^{0.08}$, clamped to $0.73\text{–}1.78\,R_J$) instead of
+///   uncompressed nebular gas density ($66\text{ kg/m}^3$), preventing $2.7\times\text{–}3.7\times$
+///   radius bloating during mergers or pebble/swarm accretion.
+/// - **Ice Giants**: Uses compressed high-pressure envelope density ($\rho_{\text{gas}} = 1400\text{ kg/m}^3$,
+///   $\sim 100\text{ GPa}$ interior), floored at $1.5\,R_\oplus$.
+/// - **Rocky / Icy / Terrestrial / Minor Worlds**: Harmonic zero-pressure bulk density mixing.
+#[must_use]
+pub fn compute_planetary_equilibrium_radius_au(
+    mass_solar: f64,
+    body_type: BodyType,
+    comp: &Composition,
+    min_radius_au: f64,
+) -> f64 {
+    let safe_mass = mass_solar.max(1e-18);
+    if body_type == BodyType::BlackHole {
+        return (1.974e-8 * safe_mass).max(1e-7);
+    }
+    if safe_mass >= 0.08 && body_type.is_star_or_remnant() {
+        return (0.00465 * safe_mass.powf(0.8)).clamp(0.003, 10.0);
+    }
+    match body_type {
+        BodyType::GasGiant | BodyType::BrownDwarf => {
+            (0.000_477 * (safe_mass / 0.000_954).max(0.05).powf(0.08)).clamp(0.00035, 0.00085)
+        }
+        BodyType::IceGiant => {
+            let norm = comp.normalized();
+            // Compressed H/He envelope under ~100 GPa interior pressure (rho ~ 1400 kg/m^3)
+            let rho_gas_ig = DENSITY_ORGANICS_ASTRO;
+            let inv_rho = norm.metal_frac / DENSITY_IRON_ASTRO
+                + norm.silicate_frac / DENSITY_ROCK_ASTRO
+                + norm.ice_frac / DENSITY_ICE_ASTRO
+                + norm.organics_frac / DENSITY_ORGANICS_ASTRO
+                + norm.gas_frac / rho_gas_ig;
+            let density = if inv_rho > 1e-12 {
+                1.0 / inv_rho
+            } else {
+                DENSITY_ICE_ASTRO
+            };
+            ((3.0 * safe_mass / density) / (4.0 * PI))
+                .cbrt()
+                .max(EARTH_RADIUS_AU * 1.5)
+                .max(min_radius_au)
+        }
+        _ => {
+            let density = comp.average_density().max(1e-30);
+            ((3.0 * safe_mass / density) / (4.0 * PI))
+                .cbrt()
+                .max(min_radius_au)
+        }
+    }
+}
+
 /// Identifies a natural moon / satellite orbiting a parent celestial body.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SatelliteOf {
@@ -457,10 +513,10 @@ impl SpinState {
             let i_moment = 0.33 * mass_solar * radius_au * radius_au;
             let omega_rad_yr = spin_mag / i_moment;
 
-            // Convert rad/yr to hours/rotation
+            // Convert rad/yr to hours/rotation (unified clamp with set_period_and_tilt)
             let period_yr = (2.0 * PI) / omega_rad_yr.max(1e-10);
             let period_hours = period_yr * YEAR_SECONDS / 3600.0;
-            self.rotation_period_hours = period_hours.clamp(1.5, 50000.0);
+            self.rotation_period_hours = period_hours.clamp(1e-7, 50000.0);
 
             // Axial tilt relative to disk normal (Y-axis)
             let cos_theta = (spin_vec.y / spin_mag).clamp(-1.0, 1.0);
@@ -472,7 +528,8 @@ impl SpinState {
     }
 
     /// Sets rotation period (hours) and axial tilt (degrees) while synchronizing `spin_vector`
-    /// with the body's moment of inertia so subsequent updates preserve the period.
+    /// with the body's moment of inertia so subsequent updates preserve the period,
+    /// retrograde spin sign (`period_hours < 0.0`), and existing spin-axis azimuth.
     pub fn set_period_and_tilt(
         &mut self,
         period_hours: f64,
@@ -480,35 +537,42 @@ impl SpinState {
         mass_solar: f64,
         radius_au: f64,
     ) {
-        let safe_period = if period_hours.is_finite() {
-            period_hours.clamp(1e-7, 50000.0)
-        } else {
-            24.0
-        };
-        let safe_tilt = if tilt_degrees.is_finite() {
-            tilt_degrees.clamp(0.0, 180.0)
-        } else {
-            0.0
-        };
+        let is_retro = period_hours.is_finite() && period_hours < 0.0;
+        let safe_period = Some(period_hours)
+            .filter(|v| v.is_finite())
+            .map_or(24.0, |v| v.abs().clamp(1e-7, 50000.0));
+        let raw_tilt = Some(tilt_degrees)
+            .filter(|v| v.is_finite())
+            .map_or(0.0, |v| v.clamp(0.0, 180.0));
         self.rotation_period_hours = safe_period;
-        self.axial_tilt_degrees = safe_tilt;
-
-        let safe_mass = if mass_solar.is_finite() {
-            mass_solar.max(1e-12)
+        self.axial_tilt_degrees = if is_retro && raw_tilt < 90.0 {
+            (180.0 - raw_tilt).clamp(90.0, 180.0)
         } else {
-            1e-12
+            raw_tilt
         };
-        let safe_radius = if radius_au.is_finite() {
-            radius_au.max(1e-10)
-        } else {
-            1e-10
-        };
-
+        let safe_mass = Some(mass_solar)
+            .filter(|v| v.is_finite())
+            .map_or(1e-12, |v| v.max(1e-12));
+        let safe_radius = Some(radius_au)
+            .filter(|v| v.is_finite())
+            .map_or(1e-10, |v| v.max(1e-10));
         let period_yr = (self.rotation_period_hours * (3600.0 / YEAR_SECONDS)).max(1e-12);
         let omega_rad_yr = (2.0 * PI) / period_yr;
         let i_moment = 0.33 * safe_mass * safe_radius.powi(2);
         let tilt_rad = self.axial_tilt_degrees.to_radians();
-        let spin_dir = DVec3::new(tilt_rad.sin(), tilt_rad.cos(), 0.0);
+        let horiz_sq =
+            self.spin_vector.x * self.spin_vector.x + self.spin_vector.z * self.spin_vector.z;
+        let (az_cos, az_sin) = if horiz_sq > 1e-24 {
+            let h_len = horiz_sq.sqrt();
+            (self.spin_vector.x / h_len, self.spin_vector.z / h_len)
+        } else {
+            (1.0, 0.0)
+        };
+        let spin_dir = DVec3::new(
+            tilt_rad.sin() * az_cos,
+            tilt_rad.cos(),
+            tilt_rad.sin() * az_sin,
+        );
         self.spin_vector = (i_moment * omega_rad_yr) * spin_dir;
     }
 }

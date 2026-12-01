@@ -51,24 +51,18 @@ pub fn stellar_irradiance_from_mass_or_opt(
 pub(crate) fn compute_equilibrium_temp_k(
     r: f64,
     star_lum: f64,
-    star_temp: f64,
-    star_r: f64,
+    _star_temp: f64,
+    _star_r: f64,
     albedo: f32,
 ) -> f64 {
-    let flux_transmission = if star_lum <= 0.0 {
-        0.0
-    } else {
-        let sb_lum = (star_r / crate::utils::constants::SOLAR_RADIUS_AU).powi(2)
-            * (star_temp / 5778.0).powi(4);
-        if sb_lum > 1e-12 {
-            (star_lum / sb_lum).max(0.0)
-        } else {
-            1.0
-        }
-    };
-    star_temp
-        * (star_r / (2.0 * r.max(1e-4))).sqrt()
-        * ((1.0 - f64::from(albedo)) * flux_transmission).powf(0.25)
+    if star_lum <= 0.0 || !star_lum.is_finite() {
+        return 0.0;
+    }
+    // Directly evaluate radiative equilibrium from total flux-weighted luminosity (in L_sun)
+    // so a dark nearest host (e.g. a Black Hole with T=0) never zeroes out companion-star heating.
+    5778.0
+        * (crate::utils::constants::SOLAR_RADIUS_AU / (2.0 * r.max(1e-4))).sqrt()
+        * (star_lum * (1.0 - f64::from(albedo)).max(0.0)).powf(0.25)
 }
 
 #[inline]
@@ -113,12 +107,11 @@ fn compute_surface_temperature(
     atm_pressure: f32,
     dt_yr: f64,
 ) -> SurfaceTemperatureResult {
-    let albedo = reported_planetary_albedo(
-        ocean_frac,
-        current_ice.max(climate_ice_frac),
-        atm_pressure,
-        cloud_coverage,
-    );
+    // Use surface ice-sheet coverage (`climate_ice_frac`), never bulk interior `comp.ice_frac`,
+    // so hot water worlds at 350–800 K do not receive 55% reflective white ice sheets.
+    let _ = current_ice;
+    let albedo =
+        reported_planetary_albedo(ocean_frac, climate_ice_frac, atm_pressure, cloud_coverage);
 
     let equilibrium_temp = compute_equilibrium_temp_k(r, star_lum, star_temp, star_r, albedo);
 
@@ -240,8 +233,17 @@ fn compute_steam_condensation_fraction(surface_temp: f64, total_pressure_bar: f3
 /// on worlds massive enough to gravitationally bind a dense envelope (`>= 0.5 M_earth`, `>= 1.5%` gas).
 pub fn retained_gas_envelope_bar(mass_solar: f64, gas_frac: f32) -> f32 {
     if mass_solar >= 0.5 * crate::utils::constants::EARTH_MASS_SOLAR && gas_frac >= 0.015 {
+        // Terrestrial worlds lock most bulk gas in the mantle (~2.5e-5 surface column), whereas
+        // massive super-Earths / sub-Neptunes (> 3 M_earth) retain a thick primordial H2/He envelope.
         let mass_earth = mass_solar / crate::utils::constants::EARTH_MASS_SOLAR;
-        (mass_earth * f64::from(gas_frac) * 25.0).clamp(0.5, 500.0) as f32
+        let env_frac = if mass_earth <= 3.0 {
+            2.5e-5
+        } else {
+            2.5e-5 + ((mass_earth - 3.0) / 10.0).clamp(0.0, 1.0) * 0.05
+        };
+        let surface_gas_earth = mass_earth * f64::from(gas_frac) * env_frac;
+        let eff_r = effective_body_radius_au(0.0, mass_solar);
+        hydrostatic_pressure_bar(surface_gas_earth, mass_solar, eff_r).clamp(0.5, 500.0)
     } else {
         0.0
     }
@@ -964,10 +966,14 @@ pub(super) fn update_body_biosphere(
     if let Some(bio) = opt_bio {
         bio.habitability_score = habitability;
         if habitability >= 0.35 {
+            let prev_biomass = bio.biomass_coverage_frac;
             bio.biomass_coverage_frac = (bio.biomass_coverage_frac
                 + (0.005 * habitability * dt_yr as f32))
                 .clamp(0.0, 0.85);
-            if bio.emergence_year.is_none() && bio.biomass_coverage_frac > 0.05 {
+            if bio.emergence_year.is_none()
+                && prev_biomass <= 0.05
+                && bio.biomass_coverage_frac > 0.05
+            {
                 bio.emergence_year = Some(elapsed_years);
             }
         } else {

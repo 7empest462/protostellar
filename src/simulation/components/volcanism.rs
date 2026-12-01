@@ -15,12 +15,8 @@ pub enum VolcanicActivityType {
     Dormant,
     /// Hyperactive sulfur and ultramafic silicate volcanism (e.g. Io).
     IoSulfurVolcanism,
-    /// Standard terrestrial silicate volcanism (e.g. Earth, young Venus).
-    SilicateBasaltic,
     /// Subsurface ocean water-ice & ammonia cryovolcanism (e.g. Enceladus, Europa).
     CryoWaterIce,
-    /// Cryogenic hydrocarbon/methane volcanism (e.g. Titan, Triton, Pluto).
-    CryoHydrocarbon,
 }
 
 /// Atmospheric and surface volcanic state for celestial bodies.

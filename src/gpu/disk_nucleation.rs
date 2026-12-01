@@ -674,6 +674,21 @@ fn announce_gpu_nucleation(
     }
 }
 
+type NucleationBodyQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static SimPosition,
+        Option<&'static SimVelocity>,
+        &'static Mass,
+        &'static Radius,
+        &'static CelestialBody,
+        Option<&'static SatelliteOf>,
+    ),
+    (With<CelestialBody>, Without<CentralStar>),
+>;
+
 /// Main-world ECS system draining compact GPU nucleation batches and promoting clumps into full N-body entities.
 #[allow(
     clippy::too_many_arguments,
@@ -689,18 +704,7 @@ pub fn receive_gpu_nucleation_events(
     scenario_state: Option<Res<ActiveScenarioState>>,
     reload_gen: Option<Res<ScenarioReloadGeneration>>,
     mut spawner: Option<ResMut<PlanetesimalSpawner>>,
-    existing_bodies: Query<
-        (
-            Entity,
-            &SimPosition,
-            Option<&SimVelocity>,
-            &Mass,
-            &Radius,
-            &CelestialBody,
-            Option<&SatelliteOf>,
-        ),
-        (With<CelestialBody>, Without<CentralStar>),
-    >,
+    existing_bodies: NucleationBodyQuery,
     mut toast: Option<ResMut<NotificationToast>>,
     mut event_log: Option<ResMut<CosmicEventLog>>,
     mut toast_state: Local<GpuNucleationToastState>,
@@ -741,7 +745,9 @@ pub fn receive_gpu_nucleation_events(
     let is_massive_disk = disk_params.central_star_mass > 10.0;
     let max_ecs_bodies = if is_massive_disk { 32 } else { 1024 };
     let min_sep_sq = if is_massive_disk { 9.0 } else { 0.08 * 0.08 };
-    let mut occupied: Vec<DVec3> = existing_bodies.iter().map(|(_, p, ..)| p.0).collect();
+    let occupied_ents: Vec<(Entity, DVec3)> =
+        existing_bodies.iter().map(|(e, p, ..)| (e, p.0)).collect();
+    let mut occupied: Vec<DVec3> = occupied_ents.iter().map(|(_, p)| *p).collect();
     let mut giant_hosts =
         collect_gpu_nucleation_giant_hosts(&existing_bodies, disk_params.central_star_mass);
 
@@ -792,6 +798,14 @@ pub fn receive_gpu_nucleation_events(
                 .iter()
                 .any(|p| (*p - pos).length_squared() < min_sep_sq)
             {
+                // Conserve already-cleared GPU clump mass by accreting onto the overlapping body
+                if let Some((ent, _)) = occupied_ents
+                    .iter()
+                    .find(|(_, p)| (*p - pos).length_squared() < min_sep_sq)
+                    && let Ok(mut ecmd) = commands.get_entity(*ent)
+                {
+                    ecmd.entry::<Mass>().and_modify(move |mut m| m.0 += mass);
+                }
                 continue;
             }
 
@@ -944,23 +958,8 @@ fn try_promote_gpu_circumplanetary_moon(
     true
 }
 
-#[allow(
-    clippy::type_complexity,
-    reason = "Collects giant planet circumplanetary hosts and existing moons from ECS query"
-)]
 fn collect_gpu_nucleation_giant_hosts(
-    existing_bodies: &Query<
-        (
-            Entity,
-            &SimPosition,
-            Option<&SimVelocity>,
-            &Mass,
-            &Radius,
-            &CelestialBody,
-            Option<&SatelliteOf>,
-        ),
-        (With<CelestialBody>, Without<CentralStar>),
-    >,
+    existing_bodies: &NucleationBodyQuery,
     star_mass_solar: f64,
 ) -> Vec<crate::simulation::accretion::GiantHostInfo> {
     let mut hosts = Vec::new();

@@ -43,18 +43,32 @@ pub(super) fn update_physics_energy_monitor(
     is_gmc_cluster: bool,
     is_galaxy_collision: bool,
 ) {
-    let softening_sq = softening_au * softening_au;
+    let eff_softening_sq = if is_gmc_cluster {
+        2.25 // 1.5 AU GMC cluster softening matching `forces.rs`
+    } else {
+        softening_au * softening_au
+    };
     let mut kinetic_e = 0.0;
     let mut potential_e = 0.0;
+    let mut total_momentum = DVec3::ZERO;
+    let mut total_mass = 0.0;
 
     for (i, b) in body_data.iter().enumerate() {
         kinetic_e += 0.5 * b.mass * b.vel.length_squared();
+        total_momentum += b.vel * b.mass;
+        total_mass += b.mass;
 
         if let Some(s_idx) = star_index
             && i != s_idx
         {
             let rel_pos = b.pos - star_pos;
-            let dist_sq = rel_pos.length_squared() + softening_sq;
+            let pair_soft_sq =
+                if is_galaxy_collision && (star_mass > 1_000_000.0 || b.mass > 1_000_000.0) {
+                    1_000_000.0
+                } else {
+                    eff_softening_sq
+                };
+            let dist_sq = rel_pos.length_squared() + pair_soft_sq;
             let dist = dist_sq.sqrt();
             potential_e -= (G_ASTRO * star_mass * b.mass) / dist;
             if is_galaxy_collision && star_mass > 1_000_000.0 && b.mass > 1_000_000.0 {
@@ -94,7 +108,13 @@ pub(super) fn update_physics_energy_monitor(
                 let Some(b_j) = body_data.get(j) else {
                     continue;
                 };
-                let dist_sq = (b_i.pos - b_j.pos).length_squared() + softening_sq;
+                let pair_soft_sq =
+                    if is_galaxy_collision && (b_i.mass > 1_000_000.0 || b_j.mass > 1_000_000.0) {
+                        1_000_000.0
+                    } else {
+                        eff_softening_sq
+                    };
+                let dist_sq = (b_i.pos - b_j.pos).length_squared() + pair_soft_sq;
                 let dist = dist_sq.sqrt();
                 potential_e -= (G_ASTRO * b_i.mass * b_j.mass) / dist;
 
@@ -103,6 +123,12 @@ pub(super) fn update_physics_energy_monitor(
                 }
             }
         }
+    }
+
+    // In the pinned astrocentric frame (`star_index.is_some()`), convert astrocentric kinetic
+    // energy to exact barycentric kinetic energy by subtracting the CoM reflex term `P^2 / (2 M_tot)`.
+    if star_index.is_some() && total_mass > 1e-12 {
+        kinetic_e = (kinetic_e - 0.5 * total_momentum.length_squared() / total_mass).max(0.0);
     }
 
     let total_e = kinetic_e + potential_e;

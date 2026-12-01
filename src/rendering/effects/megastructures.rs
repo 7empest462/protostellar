@@ -249,7 +249,14 @@ pub fn sync_shkadov_stellar_engine_visuals(
     mut meshes: Option<ResMut<Assets<Mesh>>>,
     mut tech_mats: Option<ResMut<Assets<MegastructureMaterial>>>,
     assets_opt: Option<Res<ShkadovEngineAssets>>,
-    query_swarms: Query<(Entity, &SimPosition, Option<&Radius>, &DysonSwarm)>,
+    query_swarms: Query<(
+        Entity,
+        &SimPosition,
+        Option<&crate::simulation::components::SimVelocity>,
+        Option<&Radius>,
+        &DysonSwarm,
+        Option<&crate::simulation::economy::ShkadovThruster>,
+    )>,
     mut engine_query: Query<(Entity, &ShkadovEngineVisual, &mut Transform)>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
 ) {
@@ -259,16 +266,24 @@ pub fn sync_shkadov_stellar_engine_visuals(
         || opt_prog.as_deref().is_some_and(|p| p.stellar_engine_active);
 
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
-    let mut targets: FxHashMap<Entity, (Vec3, f32)> = FxHashMap::default();
+    let elapsed = sim_time.as_deref().map_or(0.0, |st| st.visual_time_secs);
+    let default_rot = Quat::from_rotation_z(0.95) * Quat::from_rotation_y(elapsed * 0.08);
+    let mut targets: FxHashMap<Entity, (Vec3, f32, Quat)> = FxHashMap::default();
     let mut primary_star_center = origin.to_render(bevy::math::DVec3::ZERO);
-    if unlocked {
-        for (star_ent, pos, opt_rad, swarm) in query_swarms.iter() {
-            if swarm.completion_fraction >= 0.35 {
-                let c = origin.to_render(pos.0);
-                let base_r = dyson_base_radius(opt_rad);
-                primary_star_center = c;
-                targets.insert(star_ent, (c, base_r));
-            }
+    for (star_ent, pos, opt_vel, opt_rad, swarm, opt_thruster) in query_swarms.iter() {
+        let has_interactive_thruster = opt_thruster.is_some();
+        if (unlocked || has_interactive_thruster) && swarm.completion_fraction >= 0.35 {
+            let c = origin.to_render(pos.0);
+            let base_r = dyson_base_radius(opt_rad);
+            primary_star_center = c;
+            // Orient the parabolic mirror hemisphere to straddle `-thrust_dir` so photons reflect asymmetrically
+            let rot = opt_thruster
+                .map(|thr| thr.resolve_thrust_dir(opt_vel.map_or(bevy::math::DVec3::ZERO, |v| v.0)))
+                .filter(|d| d.length_squared() > 0.5)
+                .map_or(default_rot, |dir| {
+                    Quat::from_rotation_arc(Vec3::Y, (-dir).as_vec3().normalize_or(Vec3::NEG_X))
+                });
+            targets.insert(star_ent, (c, base_r, rot));
         }
     }
 
@@ -289,14 +304,12 @@ pub fn sync_shkadov_stellar_engine_visuals(
         created
     };
 
-    let elapsed = sim_time.as_deref().map_or(0.0, |st| st.visual_time_secs);
     if let Some(mut mat) = tech_mats.get_mut(&assets.engine_mat) {
         mat.uniforms.star_pos_and_time = primary_star_center.extend(elapsed);
     }
-    let rot = Quat::from_rotation_z(0.95) * Quat::from_rotation_y(elapsed * 0.08);
     let mut existing: FxHashSet<Entity> = FxHashSet::default();
     for (ent, eng, mut tf) in engine_query.iter_mut() {
-        let Some(&(center, base_r)) = targets.get(&eng.star_entity) else {
+        let Some(&(center, base_r, rot)) = targets.get(&eng.star_entity) else {
             if let Ok(mut cmd) = commands.get_entity(ent) {
                 cmd.try_despawn();
             }
@@ -317,7 +330,7 @@ pub fn sync_shkadov_stellar_engine_visuals(
         }
     }
 
-    for (star_entity, (center, base_r)) in targets {
+    for (star_entity, (center, base_r, rot)) in targets {
         if !existing.contains(&star_entity) {
             commands.spawn((
                 ShkadovEngineVisual { star_entity },
@@ -334,11 +347,17 @@ pub fn sync_shkadov_stellar_engine_visuals(
     }
 }
 
-/// Subtle beamed-power energy relay arcs between completed Dyson collectors; the collector swarm
-/// itself now renders as real 3D golden lattice rings via [`sync_dyson_swarm_visuals`].
+/// Subtle beamed-power energy relay arcs between completed Dyson collectors and 3D Shkadov thrust-axis
+/// beam vectors when stellar steering is active.
 pub fn draw_dyson_swarms(
     mut gizmos: Gizmos,
-    query_swarms: Query<(&SimPosition, Option<&Radius>, &DysonSwarm)>,
+    query_swarms: Query<(
+        &SimPosition,
+        Option<&crate::simulation::components::SimVelocity>,
+        Option<&Radius>,
+        &DysonSwarm,
+        Option<&crate::simulation::economy::ShkadovThruster>,
+    )>,
     camera_query: Query<&crate::rendering::camera::PanOrbitCamera>,
     sim_time: Option<Res<SimTime>>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
@@ -348,7 +367,7 @@ pub fn draw_dyson_swarms(
     }
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
     let elapsed = sim_time.as_deref().map_or(0.0, |st| st.visual_time_secs);
-    for (pos, opt_rad, swarm) in query_swarms.iter() {
+    for (pos, opt_vel, opt_rad, swarm, opt_thruster) in query_swarms.iter() {
         if swarm.completion_fraction < 0.35 {
             continue;
         }
@@ -362,6 +381,28 @@ pub fn draw_dyson_swarms(
             let p_inner = center + Vec3::new(base_r * a.cos(), 0.0, base_r * a.sin());
             let p_outer = center + Vec3::new(outer_r * a.cos(), 0.04 * a.sin(), outer_r * a.sin());
             gizmos.line(p_inner, p_outer, beam_col);
+        }
+
+        if let Some(thr) = opt_thruster
+            && thr.throttle > 0.01
+        {
+            let dir = thr
+                .resolve_thrust_dir(opt_vel.map_or(bevy::math::DVec3::ZERO, |v| v.0))
+                .as_vec3();
+            if dir.length_squared() > 0.5 {
+                let thrust_len = base_r * (3.2 + thr.throttle * 3.5);
+                let exhaust_len = base_r * (2.6 + thr.throttle * 2.5);
+                gizmos.arrow(
+                    center + dir * (base_r * 1.2),
+                    center + dir * thrust_len,
+                    Color::srgba(0.30, 1.0, 0.80, 0.90),
+                );
+                gizmos.line(
+                    center - dir * (base_r * 1.1),
+                    center - dir * exhaust_len,
+                    Color::srgba(1.0, 0.78, 0.25, 0.75 * thr.throttle),
+                );
+            }
         }
     }
 }

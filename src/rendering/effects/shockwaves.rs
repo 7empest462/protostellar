@@ -59,18 +59,12 @@ pub fn compute_impact_blackbody_color(base: Srgba, progress: f32, alpha_scale: f
     Color::srgba(r, g, b, alpha)
 }
 
-/// Collects collision merger, bounce, and bombardment events and spawns expanding physical shockwaves.
-pub fn update_impact_shockwaves(
-    time: Res<Time>,
-    mut shockwave_pool: ResMut<ImpactShockwavePool>,
-    mut merge_reader: MessageReader<AccretionMergeEvent>,
-    mut bounce_reader: MessageReader<CollisionBounceEvent>,
-    mut engulf_reader: MessageReader<PlanetaryEngulfmentEvent>,
-    mut bombard_reader: MessageReader<BombardmentEvent>,
-    bodies_query: Query<ShockwaveBodyQueryItem>,
+fn spawn_merge_and_roche_shockwaves(
+    shockwave_pool: &mut ImpactShockwavePool,
+    merge_reader: &mut MessageReader<AccretionMergeEvent>,
+    roche_reader: &mut MessageReader<RocheDisruptionEvent>,
+    bodies_query: &Query<ShockwaveBodyQueryItem>,
 ) {
-    let dt = time.delta_secs();
-
     for ev in merge_reader.read() {
         let ev_pos = Vec3::new(
             ev.merged_position.x as f32,
@@ -87,10 +81,17 @@ pub fn update_impact_shockwaves(
                 (Vec3::ZERO, ev_pos, 0.04)
             };
 
-        let max_r = (r_surf * (0.45 + (ev.merged_mass * 400.0).cbrt() as f32 * 0.40))
-            .clamp(r_surf * 0.35, r_surf * 1.15);
+        let is_cataclysmic = ev.energy_released >= 1.0e29;
+        let max_r = if is_cataclysmic {
+            (r_surf * 2.15).max(r_surf * 1.35)
+        } else {
+            (r_surf * (0.45 + (ev.merged_mass * 400.0).cbrt() as f32 * 0.40))
+                .clamp(r_surf * 0.35, r_surf * 1.15)
+        };
         let color = if ev.new_body_type == BodyType::GasGiant {
             Color::srgba(1.0, 0.6, 0.1, 0.9)
+        } else if is_cataclysmic {
+            Color::srgba(1.0, 0.96, 0.72, 1.0)
         } else {
             Color::srgba(1.0, 0.85, 0.3, 0.9)
         };
@@ -100,12 +101,71 @@ pub fn update_impact_shockwaves(
             radius: r_surf * 0.08,
             max_radius: max_r,
             timer: 0.0,
-            max_timer: 1.4,
+            max_timer: if is_cataclysmic { 2.8 } else { 1.4 },
             color,
             primary_entity: Some(ev.primary_entity),
             local_position: local_pos,
         });
+        if is_cataclysmic {
+            shockwave_pool.shockwaves.push(ImpactShockwave {
+                position: pos,
+                radius: r_surf * 0.04,
+                max_radius: max_r * 0.68,
+                timer: 0.0,
+                max_timer: 2.0,
+                color: Color::srgba(1.0, 0.55, 0.12, 0.95),
+                primary_entity: Some(ev.primary_entity),
+                local_position: local_pos,
+            });
+        }
     }
+
+    for ev in roche_reader.read() {
+        let (local_pos, pos, r_surf) =
+            if let Ok((_, p_pos, p_rad, p_tf)) = bodies_query.get(ev.primary_entity) {
+                let p_center = Vec3::new(p_pos.x as f32, p_pos.y as f32, p_pos.z as f32);
+                let dir = (ev.disruption_pos - p_center).normalize_or_zero();
+                let (_, r) = resolve_shockwave_surface_pos_and_radius(p_pos, p_rad, p_tf, dir);
+                let w_pos = ev.disruption_pos;
+                (w_pos - p_center, w_pos, r)
+            } else {
+                (Vec3::ZERO, ev.disruption_pos, 0.04)
+            };
+        shockwave_pool.shockwaves.push(ImpactShockwave {
+            position: pos,
+            radius: r_surf * 0.12,
+            max_radius: r_surf * 2.4,
+            timer: 0.0,
+            max_timer: 2.4,
+            color: Color::srgba(0.85, 0.92, 1.0, 0.9),
+            primary_entity: Some(ev.primary_entity),
+            local_position: local_pos,
+        });
+    }
+}
+
+/// Collects collision merger, bounce, and bombardment events and spawns expanding physical shockwaves.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Shockwave system reads collision, Roche, engulfment, and bombardment events"
+)]
+pub fn update_impact_shockwaves(
+    time: Res<Time>,
+    mut shockwave_pool: ResMut<ImpactShockwavePool>,
+    mut merge_reader: MessageReader<AccretionMergeEvent>,
+    mut bounce_reader: MessageReader<CollisionBounceEvent>,
+    mut roche_reader: MessageReader<RocheDisruptionEvent>,
+    mut engulf_reader: MessageReader<PlanetaryEngulfmentEvent>,
+    mut bombard_reader: MessageReader<BombardmentEvent>,
+    bodies_query: Query<ShockwaveBodyQueryItem>,
+) {
+    let dt = time.delta_secs();
+    spawn_merge_and_roche_shockwaves(
+        &mut shockwave_pool,
+        &mut merge_reader,
+        &mut roche_reader,
+        &bodies_query,
+    );
 
     for ev in bounce_reader.read() {
         if let (Ok((_, pos1, p_rad1, p_tf1)), Ok((_, pos2, _, _))) =

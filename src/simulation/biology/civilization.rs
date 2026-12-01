@@ -252,7 +252,13 @@ pub fn habitability_tracking_system(
                     .max(0.65 * bio.biomass_coverage_frac))
                 .clamp(0.0, 1.0);
             }
-            if can_advance_civ {
+            let mature_biosphere = bio.biomass_coverage_frac >= 0.25;
+            let evolution_dwell_met = bio
+                .emergence_year
+                .is_none_or(|emerge_yr| (elapsed_years - emerge_yr) >= 500.0);
+            if can_advance_civ
+                && (bio.technosignature > 0.0 || (mature_biosphere && evolution_dwell_met))
+            {
                 bio.technosignature = (bio.technosignature + (0.005 * dt as f32)).min(2.0);
             }
         } else if conditions_met {

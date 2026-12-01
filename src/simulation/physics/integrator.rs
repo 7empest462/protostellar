@@ -91,7 +91,7 @@ pub fn is_body_bound_to_star(
     }
     let e_vec = vel.cross(h_vec) / mu - r_rel / r;
     let e = e_vec.length();
-    e.is_finite() && e < 0.999
+    e.is_finite() && e < 0.99999
 }
 
 /// Determines whether a body should integrate via single-star Kepler splitting (`kepler_drift_body`
@@ -115,7 +115,7 @@ pub fn should_use_kepler_splitting(
     !is_circumbinary && is_body_bound_to_star(pos, vel, star_pos, star_mass, body_mass)
 }
 
-fn kepler_drift_body(
+pub fn kepler_drift_body(
     pos: &mut DVec3,
     vel: &mut DVec3,
     star_pos: DVec3,
@@ -146,7 +146,7 @@ fn kepler_drift_body(
     }
     let e_vec = vel.cross(h_vec) / mu - r_rel / r;
     let e_len = e_vec.length();
-    if !e_len.is_finite() || e_len >= 0.999 {
+    if !e_len.is_finite() || e_len >= 0.99999 {
         *pos += *vel * dt;
         return;
     }
@@ -331,6 +331,7 @@ pub fn advance_symplectic_leapfrog_drift_with_companion(
                 body.vel = DVec3::ZERO;
                 body.acc = DVec3::ZERO;
             } else if !is_gmc_cluster
+                && !is_galaxy_collision
                 && should_use_kepler_splitting(
                     body.pos,
                     body.vel,
@@ -480,6 +481,7 @@ pub fn apply_velocity_kick_and_limits_with_companion(
             body.acc = DVec3::ZERO;
         } else {
             let use_kepler = !is_gmc_cluster
+                && !is_galaxy_collision
                 && should_use_kepler_splitting(
                     body.pos,
                     body.vel,

@@ -125,6 +125,7 @@ fn compute_smbh_halo_and_friction_pull(
     _eff_softening_sq: f64,
     vel: DVec3,
     m_vel: DVec3,
+    b_mass: f64,
     m_mass: f64,
 ) -> DVec3 {
     let m_halo = if m_mass > 50_000_000.0 {
@@ -141,9 +142,9 @@ fn compute_smbh_halo_and_friction_pull(
     let mass_enc = m_halo * (ln_term - x / (1.0 + x));
     let mut pull = -(r_vec / halo_r) * (G_ASTRO * mass_enc / halo_r_sq);
 
-    // Chandrasekhar dynamical friction as the dark matter halos interpenetrate
+    // Chandrasekhar dynamical friction as two dark matter halos interpenetrate (SMBH–SMBH pairs only)
     let r_halo_overlap = 180_000.0;
-    if dist < r_halo_overlap {
+    if b_mass > 1_000_000.0 && dist < r_halo_overlap {
         let v_rel = vel - m_vel;
         let overlap_frac = (1.0 - dist / r_halo_overlap).clamp(0.0, 1.0);
         let gamma = 0.045 * overlap_frac * overlap_frac;
@@ -201,6 +202,10 @@ fn accumulate_massive_chunk_simd(
     DVec3::new(ax, ay, az)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Pairwise gravity evaluator requires frame, softening, and galaxy-halo context"
+)]
 fn accumulate_massive_body_pulls(
     i: usize,
     body: &PhysicsBodyEntry,
@@ -209,6 +214,7 @@ fn accumulate_massive_body_pulls(
     eff_softening_sq: f64,
     massive_data: &[(DVec3, DVec3, f64, f64, usize)],
     near_field: Option<&GmcNearField>,
+    is_galaxy_collision: bool,
 ) -> (DVec3, DVec3) {
     let pos = body.pos;
     let vel = body.vel;
@@ -223,18 +229,30 @@ fn accumulate_massive_body_pulls(
                 return;
             }
             let r_vec = pos - m_pos;
-            let dist_sq = (r_vec.length_squared() + eff_softening_sq).max(1e-24);
+            // Symmetric pairwise softening in galactic collisions: whenever either body is an
+            // SMBH (> 1e6 M_sun), both bodies use 1000 AU softening so F_ij == -F_ji.
+            let pair_softening_sq =
+                if is_galaxy_collision && (b_mass > 1_000_000.0 || m_mass > 1_000_000.0) {
+                    1_000_000.0
+                } else {
+                    eff_softening_sq
+                };
+            let dist_sq = (r_vec.length_squared() + pair_softening_sq).max(1e-24);
             let dist = dist_sq.sqrt();
             let mut pull = -(G_ASTRO * m_mass / (dist_sq * dist)) * r_vec;
 
-            if b_mass > 1_000_000.0 && m_mass > 1_000_000.0 {
+            // In galactic collisions, any CPU body (SMBH, star, or planet) pulled by an SMBH
+            // feels its NFW dark-matter halo (matching GPU `nbody_galaxy.wgsl`); dynamical
+            // friction stays gated on SMBH–SMBH pairs.
+            if is_galaxy_collision && m_mass > 1_000_000.0 {
                 pull += compute_smbh_halo_and_friction_pull(
                     r_vec,
                     dist,
                     dist_sq,
-                    eff_softening_sq,
+                    pair_softening_sq,
                     vel,
                     m_vel,
+                    b_mass,
                     m_mass,
                 );
             }
@@ -261,6 +279,8 @@ fn accumulate_massive_body_pulls(
             }
         };
 
+    let has_galaxy_smbh_source =
+        is_galaxy_collision && massive_data.iter().any(|&(_, _, m, _, _)| m > 1_000_000.0);
     if let Some((nf, far_acc)) = far {
         // Exact near field via the spatial grid; the GPU supplies everything beyond `near_sq`.
         if let Some(star) = nf.star_slot.and_then(|slot| massive_data.get(slot)) {
@@ -282,7 +302,7 @@ fn accumulate_massive_body_pulls(
             }
         }
         pert_acc += far_acc;
-    } else if b_mass <= 1_000_000.0 && massive_data.len() >= 4 {
+    } else if !has_galaxy_smbh_source && b_mass <= 1_000_000.0 && massive_data.len() >= 4 {
         // 4-wide SIMD evaluation across `massive_data` chunks of 4
         if let Some(s_idx) = star_index
             && let Some(star_entry) = massive_data.iter().find(|&&(.., m_idx)| m_idx == s_idx)
@@ -352,6 +372,7 @@ pub fn compute_single_body_acc(
         elapsed_years,
         near_field,
         None,
+        false,
     )
 }
 
@@ -374,6 +395,7 @@ pub fn compute_single_body_acc_with_companion(
     elapsed_years: f64,
     near_field: Option<&GmcNearField>,
     inner_companion_radius: Option<f64>,
+    is_galaxy_collision: bool,
 ) -> DVec3 {
     let mut pert_acc = DVec3::ZERO;
     let pos = body.pos;
@@ -392,7 +414,7 @@ pub fn compute_single_body_acc_with_companion(
 
     let eff_softening_sq = if is_gmc_cluster {
         2.25 // 1.5 AU Plummer softening between stars in the open cluster
-    } else if b_mass > 1_000_000.0 {
+    } else if is_galaxy_collision && b_mass > 1_000_000.0 {
         1_000_000.0 // 1000 AU softening for supermassive black holes in galactic collisions
     } else {
         softening_sq
@@ -415,6 +437,7 @@ pub fn compute_single_body_acc_with_companion(
         eff_softening_sq,
         massive_data,
         near_field,
+        is_galaxy_collision,
     );
     pert_acc += pair_pert_acc;
 
@@ -426,6 +449,8 @@ pub fn compute_single_body_acc_with_companion(
     }
 
     let use_kepler = !is_gmc_cluster
+        && !is_galaxy_collision
+        && star_index.is_some()
         && should_use_kepler_splitting(
             pos,
             vel,

@@ -562,6 +562,53 @@ fn update_bottom_timer(
     );
 }
 
+/// Bundles the 7 domain-specific HUD inspector queries into one `SystemParam`.
+#[derive(bevy::ecs::system::SystemParam)]
+#[allow(
+    clippy::type_complexity,
+    reason = "Bundles disjoint domain-specific telemetry queries for the HUD inspector"
+)]
+pub struct HudDomainQueries<'w, 's> {
+    pub quasi: Query<'w, 's, &'static BlackHoleStarState>,
+    pub jet: Query<'w, 's, &'static RelativisticJetState>,
+    pub space_weather: Query<
+        'w,
+        's,
+        (
+            Option<&'static crate::simulation::space_weather::AuroralOvalState>,
+            Option<&'static crate::simulation::space_weather::StellarFlareState>,
+        ),
+    >,
+    pub probes: Query<
+        'w,
+        's,
+        (
+            &'static crate::simulation::probes::SpaceProbe,
+            &'static crate::simulation::probes::FlightComputer,
+        ),
+    >,
+    pub disk: Query<'w, 's, &'static CircumstellarDisk>,
+    pub neutron_oort: Query<
+        'w,
+        's,
+        (
+            Option<&'static PulsarGlitchState>,
+            Option<&'static MagnetarCrustStress>,
+            Option<&'static OortComet>,
+        ),
+    >,
+    pub civ: Query<
+        'w,
+        's,
+        (
+            Option<&'static crate::simulation::biology::CivilizationState>,
+            Option<&'static crate::simulation::biology::PlanetaryExpansionDirective>,
+            Option<&'static crate::rendering::effects::megastructures::DysonSwarm>,
+            Option<&'static crate::simulation::economy::ShkadovThruster>,
+        ),
+    >,
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Telemetry inspector requires full access to celestial body components and configuration state"
@@ -570,26 +617,7 @@ fn update_inspector_body_telemetry(
     text: &mut Mut<'_, Text>,
     selected_entity: Entity,
     bodies_query: &HudBodiesQuery,
-    quasi_hud_query: &Query<&BlackHoleStarState>,
-    jet_hud_query: &Query<&RelativisticJetState>,
-    space_weather_hud_query: &Query<(
-        Option<&crate::simulation::space_weather::AuroralOvalState>,
-        Option<&crate::simulation::space_weather::StellarFlareState>,
-    )>,
-    probes_hud_query: &Query<(
-        &crate::simulation::probes::SpaceProbe,
-        &crate::simulation::probes::FlightComputer,
-    )>,
-    disk_hud_query: &Query<&CircumstellarDisk>,
-    neutron_oort_hud_query: &Query<(
-        Option<&PulsarGlitchState>,
-        Option<&MagnetarCrustStress>,
-        Option<&OortComet>,
-    )>,
-    civ_hud_query: &Query<(
-        Option<&crate::simulation::biology::CivilizationState>,
-        Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
-    )>,
+    domain: &HudDomainQueries,
     phase_mgr: &PhaseManager,
     config: &SimulationConfig,
     visual_time: f32,
@@ -699,13 +727,7 @@ fn update_inspector_body_telemetry(
         selected_entity,
         body,
         opt_rel,
-        quasi_hud_query,
-        jet_hud_query,
-        space_weather_hud_query,
-        probes_hud_query,
-        disk_hud_query,
-        neutron_oort_hud_query,
-        civ_hud_query,
+        domain,
         visual_time,
         audio_enabled,
     );
@@ -722,38 +744,19 @@ fn append_inspector_domain_telemetry(
     selected_entity: Entity,
     body: &CelestialBody,
     opt_rel: Option<&crate::simulation::RelativisticState>,
-    quasi_hud_query: &Query<&BlackHoleStarState>,
-    jet_hud_query: &Query<&RelativisticJetState>,
-    space_weather_hud_query: &Query<(
-        Option<&crate::simulation::space_weather::AuroralOvalState>,
-        Option<&crate::simulation::space_weather::StellarFlareState>,
-    )>,
-    probes_hud_query: &Query<(
-        &crate::simulation::probes::SpaceProbe,
-        &crate::simulation::probes::FlightComputer,
-    )>,
-    disk_hud_query: &Query<&CircumstellarDisk>,
-    neutron_oort_hud_query: &Query<(
-        Option<&PulsarGlitchState>,
-        Option<&MagnetarCrustStress>,
-        Option<&OortComet>,
-    )>,
-    civ_hud_query: &Query<(
-        Option<&crate::simulation::biology::CivilizationState>,
-        Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
-    )>,
+    domain: &HudDomainQueries,
     visual_time: f32,
     audio_enabled: bool,
 ) {
-    if let Ok(qs) = quasi_hud_query.get(selected_entity) {
+    if let Ok(qs) = domain.quasi.get(selected_entity) {
         append_quasi_star_telemetry(next_telemetry, qs);
     }
 
-    if let Ok(jet) = jet_hud_query.get(selected_entity) {
+    if let Ok(jet) = domain.jet.get(selected_entity) {
         super::inspector_panel::append_relativistic_jet_telemetry(next_telemetry, jet);
     }
 
-    if let Ok((opt_aurora, opt_flare)) = space_weather_hud_query.get(selected_entity)
+    if let Ok((opt_aurora, opt_flare)) = domain.space_weather.get(selected_entity)
         && (opt_aurora.is_some() || opt_flare.is_some())
     {
         let is_giant = body.body_type == BodyType::GasGiant || body.body_type == BodyType::IceGiant;
@@ -765,41 +768,45 @@ fn append_inspector_domain_telemetry(
         );
     }
 
-    if let Ok((probe, comp)) = probes_hud_query.get(selected_entity) {
+    if let Ok((probe, comp)) = domain.probes.get(selected_entity) {
         append_probe_telemetry(next_telemetry, probe, comp);
     }
 
-    if let Ok(disk) = disk_hud_query.get(selected_entity) {
+    if let Ok(disk) = domain.disk.get(selected_entity) {
         super::inspector_panel::append_circumstellar_disk_telemetry(next_telemetry, disk);
     }
 
-    let (opt_glitch, opt_stress) = if let Ok((opt_glitch, opt_stress, opt_comet)) =
-        neutron_oort_hud_query.get(selected_entity)
-    {
-        if let Some(glitch) = opt_glitch {
-            append_pulsar_glitch_telemetry(next_telemetry, glitch);
-        }
-        if let Some(stress) = opt_stress {
-            append_magnetar_stress_telemetry(next_telemetry, stress);
-        }
-        if let Some(comet) = opt_comet {
-            append_oort_comet_telemetry(next_telemetry, comet);
-        }
-        (opt_glitch, opt_stress)
-    } else {
-        (None, None)
-    };
+    let (opt_glitch, opt_stress) =
+        if let Ok((opt_glitch, opt_stress, opt_comet)) = domain.neutron_oort.get(selected_entity) {
+            if let Some(glitch) = opt_glitch {
+                append_pulsar_glitch_telemetry(next_telemetry, glitch);
+            }
+            if let Some(stress) = opt_stress {
+                append_magnetar_stress_telemetry(next_telemetry, stress);
+            }
+            if let Some(comet) = opt_comet {
+                append_oort_comet_telemetry(next_telemetry, comet);
+            }
+            (opt_glitch, opt_stress)
+        } else {
+            (None, None)
+        };
 
-    let opt_aurora = space_weather_hud_query
+    let opt_aurora = domain
+        .space_weather
         .get(selected_entity)
         .ok()
         .and_then(|(opt_aurora, _)| opt_aurora);
-    if let Ok((opt_civ, opt_dir)) = civ_hud_query.get(selected_entity) {
+    if let Ok((opt_civ, opt_dir, opt_swarm, opt_shkadov)) = domain.civ.get(selected_entity) {
         if let Some(civ) = opt_civ {
             next_telemetry.push_str(&civ.format_telemetry());
         }
         if let Some(dir) = opt_dir {
             super::inspector_telemetry::append_expansion_directive_telemetry(next_telemetry, dir);
+        }
+        if let Some(thr) = opt_shkadov {
+            let comp = opt_swarm.map_or(0.0, |s| s.completion_fraction);
+            next_telemetry.push_str(&thr.format_telemetry(comp));
         }
     }
     let sonification = crate::game::audio::compute_body_sonification_snapshot(
@@ -846,26 +853,7 @@ pub fn update_hud(
     player_state: Res<PlayerInteractionState>,
     mut toast: ResMut<NotificationToast>,
     bodies_query: HudBodiesQuery,
-    quasi_hud_query: Query<&BlackHoleStarState>,
-    jet_hud_query: Query<&RelativisticJetState>,
-    space_weather_hud_query: Query<(
-        Option<&crate::simulation::space_weather::AuroralOvalState>,
-        Option<&crate::simulation::space_weather::StellarFlareState>,
-    )>,
-    probes_hud_query: Query<(
-        &crate::simulation::probes::SpaceProbe,
-        &crate::simulation::probes::FlightComputer,
-    )>,
-    disk_hud_query: Query<&CircumstellarDisk>,
-    neutron_oort_hud_query: Query<(
-        Option<&PulsarGlitchState>,
-        Option<&MagnetarCrustStress>,
-        Option<&OortComet>,
-    )>,
-    civ_hud_query: Query<(
-        Option<&crate::simulation::biology::CivilizationState>,
-        Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
-    )>,
+    domain: HudDomainQueries,
     mut text_queries: HudTextQueries,
     opt_predictor: Option<Res<crate::simulation::predictor::TrajectoryPredictorState>>,
     mut throttle: Local<(f32, Option<Entity>, bool, bool)>,
@@ -935,13 +923,7 @@ pub fn update_hud(
                     &mut text,
                     selected_entity,
                     &bodies_query,
-                    &quasi_hud_query,
-                    &jet_hud_query,
-                    &space_weather_hud_query,
-                    &probes_hud_query,
-                    &disk_hud_query,
-                    &neutron_oort_hud_query,
-                    &civ_hud_query,
+                    &domain,
                     &phase_mgr,
                     &config,
                     sim_time.visual_time_secs,

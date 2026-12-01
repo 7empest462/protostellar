@@ -68,6 +68,16 @@ fn compute_newtonian_accel(
         );
         let eff_d2 = max(dist_sq, min_eff_sq);
         acc = acc + to_body * (uniforms.g_const * m_body_mass / (eff_d2 * sqrt(eff_d2)));
+
+        // Non-inertial indirect frame acceleration of the pinned central star due to companion `mb`
+        if (uniforms.star_mass > 0.0) {
+            let star_to_body = mb.xyz - star;
+            let sb_d2 = dot(star_to_body, star_to_body) + uniforms.softening_sq;
+            if (sb_d2 > 1.0e-6) {
+                let eff_sb_d2 = max(sb_d2, min_eff_sq);
+                acc = acc - star_to_body * (uniforms.g_const * m_body_mass / (eff_sb_d2 * sqrt(eff_sb_d2)));
+            }
+        }
     }
     if (uniforms.tractor_pos_mass.w > 0.0) {
         let to_trac = uniforms.tractor_pos_mass.xyz - p_pos;
@@ -295,25 +305,6 @@ fn main(
                             break;
                         }
                     }
-
-                    // Gentle prograde circumplanetary viscous circularization inside 2.6 R_p .. 0.45 R_Hill
-                    if (!killed && in_cpd) {
-                        let rel_p = pos - cpd_pos;
-                        let d_xz = length(rel_p.xz);
-                        let d_3d = length(rel_p);
-                        if (d_xz > 0.00001 && d_3d > cpd_roche && d_3d < cpd_outer) {
-                            let star_rel = cpd_pos - star;
-                            let r_p = max(length(star_rel.xz), 0.01);
-                            let v_p_mag = sqrt(uniforms.g_const * safe_star_mass / r_p);
-                            let p_vel = vec3<f32>(-v_p_mag * (star_rel.z / r_p), 0.0, v_p_mag * (star_rel.x / r_p));
-                            let v_cpd = sqrt(uniforms.g_const * cpd_mass / d_xz);
-                            let tangent = vec3<f32>(-rel_p.z / d_xz, 0.0, rel_p.x / d_xz);
-                            let target_vel = p_vel + tangent * v_cpd;
-                            let relax = clamp(1.0 - exp(-1.4 * dt), 0.0, 0.45);
-                            vel = mix(vel, target_vel, relax);
-                            pos.y = cpd_pos.y + (pos.y - cpd_pos.y) * exp(-1.2 * dt);
-                        }
-                    }
                 } else {
                     let v_pert = select(
                         vec3<f32>(0.0, 0.0, 0.0),
@@ -453,6 +444,17 @@ fn main(
                             let inv_dist3 = 1.0 / (eff_dist_sq * sqrt(eff_dist_sq));
                             let f_grav = uniforms.g_const * m_body_mass * inv_dist3;
                             a_pert = a_pert + to_body * f_grav;
+
+                            // Non-inertial indirect frame acceleration of the pinned central star
+                            if (uniforms.star_mass > 0.0) {
+                                let star_to_body = mb.xyz - star;
+                                let sb_d2 = dot(star_to_body, star_to_body) + uniforms.softening_sq;
+                                if (sb_d2 > 1.0e-6) {
+                                    let eff_sb_d2 = max(sb_d2, min_eff_sq);
+                                    let inv_sb3 = 1.0 / (eff_sb_d2 * sqrt(eff_sb_d2));
+                                    a_pert = a_pert - star_to_body * (uniforms.g_const * m_body_mass * inv_sb3);
+                                }
+                            }
                         }
 
                         if (!killed) {
