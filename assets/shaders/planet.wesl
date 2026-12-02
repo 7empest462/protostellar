@@ -2424,6 +2424,7 @@ fn evaluate_outer_moon_landmarks(
     to_star: vec3<f32>,
     t_sub: f32,
     elev: f32,
+    cloud_density: f32,
 ) -> CanonicalSurfaceResult {
     let p = normalize(p_surf);
     let micro = fbm_lod(p * 20.0);
@@ -2455,51 +2456,191 @@ fn evaluate_outer_moon_landmarks(
         col = mix(col, vec3<f32>(0.94, 0.97, 1.0), clamp(ice_rays * 0.75, 0.0, 0.88));
         rough = mix(0.42, 0.78, regio_poly);
     } else if (t_sub == 7.0) {
-        // CALLISTO (Ancient Dark Carbonaceous-Ice Crust + Valhalla & Asgard Multi-Ring Palimpsests)
-        let dark_crust = vec3<f32>(0.22, 0.20, 0.18) * (0.85 + micro * 0.30);
-        let frost_pockmarks = smoothstep(0.72, 0.90, ridge_noise(p * 26.0));
-        col = mix(dark_crust, vec3<f32>(0.78, 0.80, 0.84), frost_pockmarks * 0.55);
+        // CALLISTO (Ancient Dark Carbonaceous-Ice Crust, Saturated Multi-Scale Craters,
+        // Bright Icy-White Impact Sparkles, and Valhalla & Asgard Multi-Ring Basins)
+        let mottle = fbm_lod(p * 3.8 + vec3<f32>(1.4, -0.9, 2.1));
+        let dark_charcoal = vec3<f32>(0.11, 0.10, 0.095);
+        let dusty_umber = vec3<f32>(0.24, 0.215, 0.19);
+        let slate_tint = vec3<f32>(0.16, 0.17, 0.19);
+        col = mix(dark_charcoal, dusty_umber, smoothstep(0.28, 0.72, mottle));
+        col = mix(col, slate_tint, smoothstep(0.45, 0.80, fbm_lod(p * 6.5 - vec3<f32>(0.7, 1.8, -1.1))) * 0.35);
+        col *= (0.84 + micro * 0.30);
 
-        // Valhalla (3,800 km concentric multi-ring impact basin) & Asgard palimpsest
-        let d_val = length(p - vec3<f32>(0.78, 0.26, -0.57));
-        let val_core = smoothstep(0.14, 0.03, d_val);
-        let val_rings = smoothstep(0.25, 0.75, sin(d_val * 58.0) * 0.5 + 0.5) * smoothstep(0.45, 0.06, d_val);
-        let d_asg = length(p - vec3<f32>(-0.52, 0.52, -0.68));
-        let asg_rings = smoothstep(0.25, 0.75, sin(d_asg * 65.0) * 0.5 + 0.5) * smoothstep(0.30, 0.03, d_asg);
-        let palimpsest_col = vec3<f32>(0.68, 0.63, 0.55);
-        col = mix(col, palimpsest_col, clamp(val_core * 0.82 + val_rings * 0.52 + asg_rings * 0.48, 0.0, 0.88));
-        rough = mix(0.76, 0.45, clamp(val_core + frost_pockmarks, 0.0, 1.0));
+        // Gently warped coordinates for Valhalla & Asgard concentric tectonic fault rings
+        let warp_vec = vec3<f32>(
+            fbm_lod(p * 5.0 + vec3<f32>(0.9, -1.3, 0.7)) - 0.5,
+            fbm_lod(p * 5.0 + vec3<f32>(-1.1, 0.8, -0.5)) - 0.5,
+            fbm_lod(p * 5.0 + vec3<f32>(0.4, 1.5, -1.2)) - 0.5
+        ) * 0.06;
+        let pw = normalize(p + warp_vec);
+
+        let d_val = length(pw - vec3<f32>(0.78, 0.26, -0.57));
+        let val_core = smoothstep(0.13, 0.035, d_val);
+        let val_ring_wave = pow(clamp(sin(d_val * 54.0) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+        let val_rings = val_ring_wave * smoothstep(0.46, 0.10, d_val) * smoothstep(0.06, 0.13, d_val);
+
+        let d_asg = length(pw - vec3<f32>(-0.52, 0.52, -0.68));
+        let asg_core = smoothstep(0.09, 0.025, d_asg);
+        let asg_ring_wave = pow(clamp(sin(d_asg * 62.0) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+        let asg_rings = asg_ring_wave * smoothstep(0.30, 0.07, d_asg) * smoothstep(0.04, 0.09, d_asg);
+
+        let palimpsest_core_col = vec3<f32>(0.74, 0.76, 0.79);
+        let palimpsest_ring_col = vec3<f32>(0.54, 0.52, 0.49);
+        col = mix(col, palimpsest_ring_col, clamp(val_rings * 0.58 + asg_rings * 0.52, 0.0, 0.78));
+        col = mix(col, palimpsest_core_col, clamp(val_core * 0.72 + asg_core * 0.65, 0.0, 0.82));
+
+        // 3-octave saturated Voronoi impact craters (dark bowls + bright icy-gray rims)
+        let v_lg = voronoi3(p * 7.5, 0.0);
+        let v_md = voronoi3(p * 17.5 + vec3<f32>(2.7, -1.9, 1.3), 0.0);
+        let v_sm = voronoi3(p * 36.0 + vec3<f32>(-1.4, 3.1, -2.6), 0.0);
+        let v_sp = voronoi3(p * 58.0 + vec3<f32>(4.1, -2.3, 1.9), 0.0);
+
+        let bowl_mask = clamp(
+            smoothstep(0.22, 0.05, v_lg.x) * 0.55
+            + smoothstep(0.20, 0.05, v_md.x) * 0.45
+            + smoothstep(0.18, 0.04, v_sm.x) * 0.35,
+            0.0, 1.0
+        );
+        let rim_mask = clamp(
+            exp(-pow((v_lg.x - 0.25) / 0.045, 2.0)) * 0.65
+            + exp(-pow((v_md.x - 0.23) / 0.042, 2.0)) * 0.55
+            + exp(-pow((v_sm.x - 0.21) / 0.038, 2.0)) * 0.45,
+            0.0, 1.0
+        );
+        col = mix(col, col * 0.56, bowl_mask * 0.75);
+        col = mix(col, vec3<f32>(0.52, 0.50, 0.47), rim_mask * 0.55);
+
+        // Fresh bright icy-white / pale-cyan excavated crater spots ("Galileo starry night")
+        let fresh_gate_md = smoothstep(0.54, 0.76, fbm_lod(p * 11.5 + vec3<f32>(3.2, -1.4, 0.8)));
+        let fresh_gate_sm = smoothstep(0.48, 0.72, fbm_lod(p * 19.0 - vec3<f32>(1.7, 2.9, -2.1)));
+        let ice_spot_md = smoothstep(0.22, 0.03, v_md.x) * fresh_gate_md;
+        let ice_spot_sm = smoothstep(0.20, 0.02, v_sm.x) * fresh_gate_sm;
+        let ice_sparkle = smoothstep(0.18, 0.02, v_sp.x) * smoothstep(0.42, 0.68, fbm_lod(p * 27.0));
+        let fresh_ice_mask = clamp(ice_spot_md * 0.88 + ice_spot_sm * 0.78 + ice_sparkle * 0.72, 0.0, 0.96);
+        let fresh_ice_col = mix(vec3<f32>(0.76, 0.84, 0.94), vec3<f32>(0.94, 0.97, 1.0), clamp(ice_spot_md + ice_sparkle, 0.0, 1.0));
+        col = mix(col, fresh_ice_col, fresh_ice_mask);
+
+        rough = mix(0.84, 0.36, clamp(fresh_ice_mask + val_core * 0.5 + rim_mask * 0.25, 0.0, 1.0));
+    } else if (t_sub == 9.0) {
+        // ENCELADUS (Dazzling Snow-White Water-Ice Shell, Turquoise South Polar Tiger Stripes,
+        // Sweeping Cyan Tectonic Chasmata & Cratered Northern Plains)
+        let warp = vec3<f32>(
+            fbm_lod(p * 4.5 + vec3<f32>(1.2, -0.8, 0.5)) - 0.5,
+            fbm_lod(p * 4.5 + vec3<f32>(-0.7, 1.4, -0.9)) - 0.5,
+            fbm_lod(p * 4.5 + vec3<f32>(0.6, 0.9, -1.3)) - 0.5
+        ) * 0.10;
+        let pw = normalize(p + warp);
+
+        // Brilliant snow-white crystalline water-ice crust (albedo ~0.99)
+        let snow_base = mix(vec3<f32>(0.88, 0.92, 0.96), vec3<f32>(0.98, 0.99, 1.00), smoothstep(0.25, 0.78, micro));
+        let ridge_tex = ridge_noise(pw * 26.0);
+        let furrowed_mask = clamp(smoothstep(0.28, -0.35, p_tilted.y) + smoothstep(-0.1, 0.45, -pw.x) * 0.6, 0.0, 1.0);
+        let furrow_shade = mix(1.0, 0.88 + 0.16 * ridge_tex, furrowed_mask * 0.75);
+        col = snow_base * furrow_shade;
+
+        // 4 parallel South Polar Tiger Stripe fissures (turquoise/glacial-cyan crystalline ice vents)
+        let south_mask = smoothstep(-0.44, -0.70, p_tilted.y);
+        let stripe_coord = pw.x * 18.0 + sin(pw.z * 7.5) * 0.7;
+        let stripe_dist = abs(fract(stripe_coord * 0.5 + 0.5) - 0.5) * 2.0;
+        let tiger_core = smoothstep(0.16, 0.02, stripe_dist) * south_mask;
+        let tiger_halo = smoothstep(0.36, 0.08, stripe_dist) * south_mask;
+
+        // Sweeping meridional tectonic chasmata (Samarkand & Harran Sulci)
+        let chasma_line = abs(pw.x + 0.18 * sin(pw.y * 4.2) + 0.12 * cos(pw.z * 3.5));
+        let chasma_core = smoothstep(0.055, 0.008, chasma_line) * smoothstep(0.62, -0.45, p_tilted.y);
+        let chasma_branch = smoothstep(0.042, 0.006, abs(pw.z - 0.24 * sin(pw.y * 5.0) + 0.35))
+            * smoothstep(0.15, -0.60, p_tilted.y);
+
+        let cyan_ice = vec3<f32>(0.24, 0.64, 0.74);
+        let pale_aqua = vec3<f32>(0.62, 0.84, 0.90);
+        col = mix(col, pale_aqua, clamp(tiger_halo * 0.55 + (chasma_core + chasma_branch) * 0.45, 0.0, 0.85));
+        col = mix(col, cyan_ice, clamp(tiger_core * 0.88 + chasma_core * 0.62 + chasma_branch * 0.50, 0.0, 0.92));
+
+        // Older cratered northern/eastern icy plains (subtle shadowed bowls + bright snowy rims)
+        let crater_hemi = smoothstep(-0.20, 0.35, p_tilted.y) * smoothstep(-0.35, 0.35, p.x + p.z * 0.5);
+        let v_lg = voronoi3(p * 9.5, 0.0);
+        let v_sm = voronoi3(p * 22.0 + vec3<f32>(1.9, -2.4, 0.8), 0.0);
+        let c_bowl = (smoothstep(0.20, 0.04, v_lg.x) * 0.6 + smoothstep(0.18, 0.03, v_sm.x) * 0.4) * crater_hemi;
+        let c_rim = (exp(-pow((v_lg.x - 0.23) / 0.042, 2.0)) * 0.6 + exp(-pow((v_sm.x - 0.21) / 0.038, 2.0)) * 0.4) * crater_hemi;
+        col = mix(col, vec3<f32>(0.72, 0.78, 0.84), c_bowl * 0.52);
+        col = mix(col, vec3<f32>(1.0, 1.0, 1.0), c_rim * 0.45);
+
+        // Subtle turquoise cryovolcanic fissure glow at the deepest south-polar Tiger Stripe vents
+        emissive = vec3<f32>(0.18, 0.55, 0.72) * tiger_core * 0.28;
+        rough = mix(0.32, 0.14, clamp(tiger_core + chasma_core * 0.6, 0.0, 1.0));
     } else {
-        // TITAN (Shangri-La Hydrocarbon Dunes, Xanadu Plateau, Kraken/Ligeia Mare + Golden Tholin Veil)
-        let dune_belt = smoothstep(0.42, 0.12, abs(p_tilted.y)) * smoothstep(0.35, 0.65, fbm_lod(p * 3.5));
-        let d_xanadu = length(p - vec3<f32>(-0.42, -0.18, -0.89));
-        let xanadu_mask = smoothstep(0.34, 0.10, d_xanadu);
-        let ice_bedrock = vec3<f32>(0.54, 0.44, 0.30) * (0.88 + micro * 0.24);
-        let shangri_la_dunes = vec3<f32>(0.22, 0.15, 0.10);
-        let xanadu_bright = vec3<f32>(0.68, 0.58, 0.42);
-        var surf = mix(ice_bedrock, shangri_la_dunes, dune_belt * (1.0 - xanadu_mask));
-        surf = mix(surf, xanadu_bright, xanadu_mask * 0.80);
+        // TITAN:
+        // - Atmosphere ON: Opaque luminous golden-butterscotch tholin haze globe with detached
+        //   icy-blue stratospheric limb halo & subtle darker north polar hood (Cassini visible light).
+        // - Atmosphere OFF: High-contrast golden-tan icy highlands (Xanadu, Adiri, Dilmun) vs
+        //   deep espresso/charcoal equatorial hydrocarbon dune seas (Shangri-La, Belet, Senkyo)
+        //   and organic north-polar liquid methane/ethane seas (Cassini ISS 938nm near-IR).
+        let warp = vec3<f32>(
+            fbm_lod(p * 3.8 + vec3<f32>(1.7, -0.6, 0.9)) - 0.5,
+            fbm_lod(p * 3.8 + vec3<f32>(-1.1, 1.3, -0.7)) - 0.5,
+            fbm_lod(p * 3.8 + vec3<f32>(0.5, -1.5, 1.2)) - 0.5
+        ) * 0.24;
+        let pw = normalize(p + warp);
+        let fine_tex = fbm_lod(p * 18.0 + warp * 3.0);
 
-        // North Polar Liquid Methane/Ethane Seas (Kraken Mare, Ligeia Mare, Punga Mare)
+        // Equatorial dark hydrocarbon dune seas (Shangri-La, Belet, Senkyo, Fensal, Aztlan)
+        let eq_band = smoothstep(0.62, 0.10, abs(pw.y + (fbm_lod(pw * 2.5) - 0.5) * 0.22));
+        let dune_field = fbm_lod(pw * 3.2 + vec3<f32>(0.8, -0.4, 1.2))
+            * 0.65 + fbm_lod(pw * 8.5 - vec3<f32>(1.4, 0.9, -0.6)) * 0.35;
+        let dune_continent = smoothstep(0.38, 0.62, dune_field);
+
+        // Bright golden-ochre water-ice highlands (Xanadu, Adiri, Dilmun, Quivira)
+        let d_xanadu = length(pw - vec3<f32>(-0.40, -0.15, -0.90));
+        let d_adiri = length(pw - vec3<f32>(0.72, -0.08, -0.68));
+        let highland_mask = clamp(
+            smoothstep(0.40, 0.12, d_xanadu) * 0.95
+            + smoothstep(0.30, 0.08, d_adiri) * 0.85,
+            0.0, 1.0
+        );
+
+        let bright_ochre = vec3<f32>(0.92, 0.74, 0.46) * (0.86 + fine_tex * 0.28);
+        let warm_tan = vec3<f32>(0.76, 0.56, 0.34) * (0.84 + micro * 0.32);
+        let dark_dune = vec3<f32>(0.11, 0.08, 0.05) * (0.75 + fine_tex * 0.50);
+        let dusty_margin = vec3<f32>(0.36, 0.25, 0.15) * (0.85 + micro * 0.30);
+
+        var surf = mix(warm_tan, bright_ochre, smoothstep(0.35, 0.75, fbm_lod(pw * 4.5) + highland_mask * 0.55));
+        let dark_sea_mask = clamp(eq_band * dune_continent * (1.0 - highland_mask * 0.85), 0.0, 1.0);
+        let margin_mask = smoothstep(0.18, 0.55, dark_sea_mask);
+        let core_dark_mask = smoothstep(0.46, 0.80, dark_sea_mask);
+        surf = mix(surf, dusty_margin, margin_mask * 0.85);
+        surf = mix(surf, dark_dune, core_dark_mask * 0.94);
+
+        // Subtle bright mottled icy outcrops & tectonic channels in southern mid-latitudes
+        let south_channels = smoothstep(0.70, 0.88, ridge_noise(pw * 12.0)) * smoothstep(-0.15, -0.65, p_tilted.y);
+        surf = mix(surf, vec3<f32>(0.96, 0.82, 0.58), south_channels * 0.45);
+
+        // North Polar Liquid Methane/Ethane Seas (organic fjord coastlines, no horizontal cut)
         if (elev < 0.0) {
-            surf = vec3<f32>(0.04, 0.06, 0.08);
-            w_mask = 0.82;
-            rough = 0.08;
+            surf = vec3<f32>(0.06, 0.05, 0.045);
+            w_mask = 0.84;
+            rough = 0.09;
         } else {
-            rough = 0.62;
+            rough = mix(0.68, 0.52, core_dark_mask);
         }
 
-        // Stratospheric Golden-Amber Tholin Photochemical Veil + Detached Cyan Polar/Limb Haze
+        // Dense Opaque Golden-Butterscotch Tholin Atmosphere (gated on Atmo [Shift-A] pressure_bar)
+        let atmo_gate = smoothstep(0.05, 0.45, planet.atmosphere_params.x);
         let ndotv = max(dot(norm, v_world), 0.0);
-        let limb_factor = pow(1.0 - ndotv, 2.2);
-        let golden_haze = mix(vec3<f32>(0.82, 0.56, 0.24), vec3<f32>(0.72, 0.46, 0.18), smoothstep(-0.2, 0.7, p_tilted.y));
-        let haze_opacity = clamp(0.56 + limb_factor * 0.36, 0.0, 0.92);
+        let limb_factor = pow(1.0 - ndotv, 2.0);
+        let north_hood = smoothstep(0.42, 0.92, p_tilted.y);
+        let haze_south = vec3<f32>(0.90, 0.76, 0.40);
+        let haze_north = vec3<f32>(0.76, 0.58, 0.26);
+        let golden_haze = mix(haze_south, haze_north, north_hood * 0.75 + limb_factor * 0.25);
+        // Real Titan's visible-light tholin haze is ~96% opaque when Atmosphere is ON
+        let haze_opacity = clamp(0.95 + limb_factor * 0.05, 0.0, 0.99) * atmo_gate;
         col = mix(surf, golden_haze, haze_opacity);
-        c_alpha = haze_opacity * 0.65;
+        rough = mix(rough, 0.72, haze_opacity);
+        w_mask *= (1.0 - haze_opacity);
+        c_alpha = haze_opacity * 0.90;
 
-        let detached_blue_limb = pow(1.0 - ndotv, 4.0) * max(dot(norm, to_star) * 0.5 + 0.5, 0.0);
-        let polar_hood = smoothstep(0.68, 0.92, abs(p_tilted.y)) * 0.35;
-        emissive = vec3<f32>(0.22, 0.58, 0.95) * (detached_blue_limb * 0.55 + polar_hood * detached_blue_limb);
+        // Detached icy-blue / cyan stratospheric haze ring around the sunlit limb
+        let detached_blue_limb = pow(1.0 - ndotv, 4.2) * max(dot(norm, to_star) * 0.5 + 0.5, 0.0);
+        emissive = vec3<f32>(0.24, 0.56, 0.92) * detached_blue_limb * 0.62 * atmo_gate;
     }
 
     var res: CanonicalSurfaceResult;
@@ -3908,8 +4049,8 @@ fn fragment(
             color = mix(sulfur_deck * (0.88 + clouds * 0.18 * v_band_lod), vec3<f32>(0.96, 0.92, 0.76), polar_collar * 0.55);
             pbr_input.material.perceptual_roughness = 0.52;
         }
-        // B2. Canonical Solar System Landmarks (Mars, Moon, Mercury, Ganymede, Callisto, Titan)
-        else if ((t_sub == 1.0 || t_sub == 2.0 || t_sub == 3.0 || t_sub == 6.0 || t_sub == 7.0 || t_sub == 8.0) && ocean_frac < 0.04 && biomass < 0.02) {
+        // B2. Canonical Solar System Landmarks (Mars, Moon, Mercury, Ganymede, Callisto, Titan, Enceladus)
+        else if ((t_sub == 1.0 || t_sub == 2.0 || t_sub == 3.0 || t_sub == 6.0 || t_sub == 7.0 || t_sub == 8.0 || t_sub == 9.0) && ocean_frac < 0.04 && biomass < 0.02) {
             let season_subsolar = dot(planet.star_dir_and_lum.xyz, s_axis);
             var can_res: CanonicalSurfaceResult;
             if (t_sub == 1.0) {
@@ -3917,7 +4058,7 @@ fn fragment(
             } else if (t_sub == 2.0 || t_sub == 3.0) {
                 can_res = evaluate_moon_and_mercury_landmarks(p_surf, t_sub, elev);
             } else {
-                can_res = evaluate_outer_moon_landmarks(p_surf, p_tilted, norm, pbr_input.V, to_star, t_sub, elev);
+                can_res = evaluate_outer_moon_landmarks(p_surf, p_tilted, norm, pbr_input.V, to_star, t_sub, elev, cloud_density);
             }
             color = can_res.color;
             pbr_input.material.perceptual_roughness = can_res.roughness;
@@ -4523,10 +4664,12 @@ fn fragment(
             pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, caldera_res.roughness, 0.5);
         }
 
-        // Active cryotectonic fractures & south polar geyser vents (Europa & Enceladus analogs)
+        // Active cryotectonic fractures & south polar geyser vents (Europa & Enceladus analogs;
+        // exclude canonical cratered/haze moons Ganymede=6, Callisto=7, Titan=8)
         let is_cryotectonic = planet.composition.y > 0.30
+            && abs(planet.color_seed.w) < 0.25
             && (planet.planet_type == 4u
-                || (planet.planet_type == 3u && abs(planet.color_seed.w) < 0.25)
+                || planet.planet_type == 3u
                 || planet.planet_type == 8u
                 || (planet.planet_type == 9u && lava_frac > 0.01));
         if (is_cryotectonic) {

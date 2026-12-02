@@ -177,12 +177,11 @@ pub fn extract_gpu_sim_data(
     let reload_generation = reload_gen.as_ref().map_or(0, |g| g.0);
     reset_prev_state_on_rewind(reload_generation, sim_time.elapsed_years, &mut prev_state);
 
-    let in_surface_mode = cam_query.iter().any(|c| c.surface_horizon_mode);
-    let is_swarm_visible = !in_surface_mode
-        && swarm_vis_query
-            .iter()
-            .next()
-            .is_none_or(|v| *v != Visibility::Hidden);
+    let _in_surface_mode = cam_query.iter().any(|c| c.surface_horizon_mode);
+    let is_swarm_visible = swarm_vis_query
+        .iter()
+        .next()
+        .is_none_or(|v| *v != Visibility::Hidden);
     if scenario_state.as_ref().is_some_and(|s| {
         s.current_preset == crate::simulation::scenarios::ScenarioPreset::GalacticCollision
     }) {

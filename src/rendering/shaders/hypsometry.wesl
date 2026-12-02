@@ -157,22 +157,82 @@ fn evaluate_canonical_terrestrial_elevation(p_surf: vec3<f32>, sub: f32) -> f32 
         let sulci_grooves = ridge_noise(p * 28.0) * 0.055 * (1.0 - regio_mask);
         return 0.42 + sulci_grooves + fbm(p * 12.0) * 0.08;
     } else if (sub == 7.0) {
-        // CALLISTO (Valhalla & Asgard Concentric Multi-Ring Palimpsests)
-        let d_val = length(p - vec3<f32>(0.78, 0.26, -0.57));
-        let val_rings = sin(d_val * 58.0) * exp(-d_val * 4.5) * 0.045 * smoothstep(0.45, 0.04, d_val);
-        let d_asg = length(p - vec3<f32>(-0.52, 0.52, -0.68));
-        let asg_rings = sin(d_asg * 65.0) * exp(-d_asg * 5.8) * 0.035 * smoothstep(0.30, 0.03, d_asg);
-        return 0.42 + val_rings + asg_rings + (fbm(p * 14.0) - 0.5) * 0.09;
+        // CALLISTO (Ancient Saturated Multi-Scale Craters + Valhalla & Asgard Multi-Ring Basins)
+        let warp_vec = vec3<f32>(
+            fbm(p * 5.0 + vec3<f32>(0.9, -1.3, 0.7)) - 0.5,
+            fbm(p * 5.0 + vec3<f32>(-1.1, 0.8, -0.5)) - 0.5,
+            fbm(p * 5.0 + vec3<f32>(0.4, 1.5, -1.2)) - 0.5
+        ) * 0.06;
+        let pw = normalize(p + warp_vec);
+
+        let d_val = length(pw - vec3<f32>(0.78, 0.26, -0.57));
+        let val_basin = -0.045 * smoothstep(0.11, 0.03, d_val)
+            + 0.030 * exp(-pow((d_val - 0.115) / 0.018, 2.0));
+        let val_rings = sin(d_val * 54.0) * exp(-d_val * 3.4) * 0.052
+            * smoothstep(0.46, 0.10, d_val) * smoothstep(0.06, 0.12, d_val);
+
+        let d_asg = length(pw - vec3<f32>(-0.52, 0.52, -0.68));
+        let asg_basin = -0.035 * smoothstep(0.08, 0.02, d_asg)
+            + 0.024 * exp(-pow((d_asg - 0.085) / 0.015, 2.0));
+        let asg_rings = sin(d_asg * 62.0) * exp(-d_asg * 4.5) * 0.038
+            * smoothstep(0.30, 0.07, d_asg) * smoothstep(0.04, 0.09, d_asg);
+
+        let v_lg = voronoi3(p * 7.5, 0.0);
+        let c_lg = -0.085 * smoothstep(0.24, 0.06, v_lg.x)
+            + 0.052 * exp(-pow((v_lg.x - 0.25) / 0.050, 2.0));
+        let v_md = voronoi3(p * 17.5 + vec3<f32>(2.7, -1.9, 1.3), 0.0);
+        let c_md = -0.055 * smoothstep(0.22, 0.05, v_md.x)
+            + 0.036 * exp(-pow((v_md.x - 0.23) / 0.046, 2.0));
+        let v_sm = voronoi3(p * 36.0 + vec3<f32>(-1.4, 3.1, -2.6), 0.0);
+        let c_sm = -0.030 * smoothstep(0.20, 0.04, v_sm.x)
+            + 0.022 * exp(-pow((v_sm.x - 0.21) / 0.042, 2.0));
+
+        return 0.42 + val_basin + val_rings + asg_basin + asg_rings + c_lg + c_md + c_sm
+            + (fbm(p * 12.0) - 0.5) * 0.07;
     } else if (sub == 8.0) {
-        // TITAN (North Polar Kraken/Ligeia Mare Basins, Xanadu Plateau, Equatorial Dunes)
-        let lake_noise = fbm(p * 5.2 + vec3<f32>(1.3, 0.0, -0.8));
-        let in_polar_mare = p.y > 0.66 && lake_noise < 0.47;
-        if (in_polar_mare) {
+        // TITAN (North Polar Kraken/Ligeia Mare Basins with organic shorelines, Xanadu Plateau, Equatorial Dunes)
+        let polar_warp = (fbm(p * 4.2 + vec3<f32>(-0.9, 0.4, 1.1)) - 0.5) * 0.22;
+        let polar_basin = smoothstep(0.62, 0.84, p.y + polar_warp);
+        let lake_noise = fbm(p * 5.6 + vec3<f32>(1.3, 0.2, -0.8));
+        if (polar_basin > 0.35 && lake_noise < 0.44 * polar_basin) {
             return -0.05;
         }
         let d_xanadu = length(p - vec3<f32>(-0.42, -0.18, -0.89));
         let xanadu = 0.10 * smoothstep(0.34, 0.10, d_xanadu) * (0.6 + 0.4 * ridge_noise(p * 16.0));
-        return 0.04 + xanadu + fbm(p * 8.0) * 0.06;
+        return 0.04 + xanadu + fbm(p * 9.0) * 0.06;
+    } else if (sub == 9.0) {
+        // ENCELADUS (South Polar Tiger Stripes, Samarkand Sulci Tectonic Furrows, Northern Cratered Plains)
+        let warp = vec3<f32>(
+            fbm(p * 4.5 + vec3<f32>(1.2, -0.8, 0.5)) - 0.5,
+            fbm(p * 4.5 + vec3<f32>(-0.7, 1.4, -0.9)) - 0.5,
+            fbm(p * 4.5 + vec3<f32>(0.6, 0.9, -1.3)) - 0.5
+        ) * 0.10;
+        let pw = normalize(p + warp);
+
+        // 4 parallel South Polar Tiger Stripe rifts (Alexandria, Cairo, Baghdad, Damascus Sulci)
+        let south_mask = smoothstep(-0.44, -0.70, p.y);
+        let stripe_coord = pw.x * 18.0 + sin(pw.z * 7.5) * 0.7;
+        let stripe_dist = abs(fract(stripe_coord * 0.5 + 0.5) - 0.5) * 2.0;
+        let tiger_trench = -0.068 * smoothstep(0.18, 0.02, stripe_dist) * south_mask;
+        let tiger_flank = 0.032 * exp(-pow((stripe_dist - 0.22) / 0.08, 2.0)) * south_mask;
+
+        // Long meridional tectonic chasmata (Samarkand & Harran Sulci) & fine ridged terrain
+        let chasma_line = abs(pw.x + 0.18 * sin(pw.y * 4.2) + 0.12 * cos(pw.z * 3.5));
+        let chasma_trench = -0.055 * smoothstep(0.055, 0.008, chasma_line) * smoothstep(0.62, -0.45, p.y);
+        let furrowed_mask = smoothstep(0.28, -0.35, p.y) + smoothstep(-0.1, 0.45, -pw.x) * 0.6;
+        let furrows = (ridge_noise(pw * 26.0) - 0.5) * 0.042 * clamp(furrowed_mask, 0.0, 1.0);
+
+        // Older cratered icy plains in the northern & eastern hemisphere (matching Cassini mosaic)
+        let crater_hemi = smoothstep(-0.20, 0.35, p.y) * smoothstep(-0.35, 0.35, p.x + p.z * 0.5);
+        let v_lg = voronoi3(p * 9.5, 0.0);
+        let v_sm = voronoi3(p * 22.0 + vec3<f32>(1.9, -2.4, 0.8), 0.0);
+        let craters = (-0.062 * smoothstep(0.22, 0.05, v_lg.x)
+            + 0.036 * exp(-pow((v_lg.x - 0.23) / 0.045, 2.0))
+            - 0.034 * smoothstep(0.20, 0.04, v_sm.x)
+            + 0.020 * exp(-pow((v_sm.x - 0.21) / 0.042, 2.0))) * crater_hemi;
+
+        return 0.42 + tiger_trench + tiger_flank + chasma_trench + furrows + craters
+            + (fbm(p * 12.0) - 0.5) * 0.035;
     }
     return 0.0;
 }

@@ -405,7 +405,7 @@ fn resolve_expected_mesh(
     if is_selected {
         if body.body_type.is_star_or_remnant() {
             visual_assets.star_mesh_hires.clone()
-        } else if body.body_type.is_planet() || body.body_type == BodyType::Moon {
+        } else if target_mesh == visual_assets.planet_mesh {
             visual_assets.planet_mesh_hires.clone()
         } else {
             target_mesh
@@ -579,7 +579,7 @@ fn sync_single_body_material(
     visual_time: f32,
     elapsed_years: f64,
     current_dt_yr: f64,
-    transform: &Transform,
+    transform: &mut Transform,
     visual_radius: f32,
     full_visual_radius: f32,
     star_pos: Vec3,
@@ -662,6 +662,13 @@ fn sync_single_body_material(
         show_atmospheres,
         show_clouds,
     );
+
+    if matches!(next_mat.extension.uniforms.planet_type, 4 | 8) {
+        // Irregular rocky/icy minor bodies (asteroids, comets, Phobos, Deimos) physically rotate
+        // their 3D mesh around the spin axis; `planet.wesl`'s opposite-handed `rotate_y` cancels
+        // this in shader space so surface craters stay locked to the tumbling rock.
+        transform.rotation *= Quat::from_rotation_y(next_mat.extension.uniforms.spin_angle);
+    }
 
     if !planet_material_state_eq(next_mat, existing)
         && let Some(mut mat) = materials.get_mut(&mat_handle.0)
@@ -824,7 +831,7 @@ pub fn sync_celestial_transforms(
             visual_time,
             elapsed_years,
             eff_dt_yr,
-            &transform,
+            &mut transform,
             visual_radius,
             full_visual_radius,
             star_pos,

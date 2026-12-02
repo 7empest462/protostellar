@@ -773,7 +773,19 @@ pub fn select_body_mesh(
     if body.body_type.is_star_or_remnant() {
         visual_assets.star_mesh.clone()
     } else if body.body_type == BodyType::Moon || contains_ignore_ascii_case(&body.name, "moon") {
-        visual_assets.planet_mesh.clone()
+        if contains_ignore_ascii_case(&body.name, "phobos") {
+            visual_assets.asteroid_potato_mesh.clone()
+        } else if contains_ignore_ascii_case(&body.name, "deimos") {
+            visual_assets.asteroid_rubble_mesh.clone()
+        } else if contains_any_ignore_ascii_case(&body.name, &["enceladus", "mimas", "miranda"]) {
+            // Icy mid-sized moons (~200-250 km) reach hydrostatic equilibrium and are spherical.
+            visual_assets.planet_mesh.clone()
+        } else if radius_au > 0.0 && radius_au < 0.000_000_8 {
+            // Sub-hydrostatic irregular/captured moons (< ~120 km) keep lumpy asteroid shapes.
+            select_asteroid_mesh(&body.name, visual_assets)
+        } else {
+            visual_assets.planet_mesh.clone()
+        }
     } else {
         let is_explicit_minor = matches!(
             body.body_type,
@@ -869,7 +881,7 @@ pub fn sync_selected_body_mesh_lod(
                     mesh.0 = visual_assets.star_mesh_hires.clone();
                 }
             } else if (body.body_type.is_planet() || body.body_type == BodyType::Moon)
-                && mesh.0 != visual_assets.planet_mesh_hires
+                && mesh.0 == visual_assets.planet_mesh
             {
                 mesh.0 = visual_assets.planet_mesh_hires.clone();
             }

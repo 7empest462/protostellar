@@ -242,6 +242,10 @@ pub fn compute_terrestrial_body_palette(
         Color::srgb(0.52, 0.52, 0.54)
     } else if contains_ascii_case_insensitive(name, "mercury") {
         Color::srgb(0.32, 0.33, 0.35)
+    } else if contains_ascii_case_insensitive(name, "phobos") {
+        Color::srgb(0.36, 0.31, 0.27)
+    } else if contains_ascii_case_insensitive(name, "deimos") {
+        Color::srgb(0.42, 0.37, 0.32)
     } else if contains_ascii_case_insensitive(name, "mars") {
         Color::srgb(0.66, 0.36, 0.20)
     } else if contains_ascii_case_insensitive(name, "theia") {
@@ -564,11 +568,22 @@ pub fn resolve_planet_type_and_subtype(
         return (9, 0.0);
     }
 
+    if contains_ascii_case_insensitive(name, "phobos")
+        || contains_ascii_case_insensitive(name, "deimos")
+    {
+        // Irregular captured Martian asteroid-moons: use rocky asteroid shader (planet_type = 4)
+        // so close-up spherical vertex warping never rounds off their lumpy triaxial meshes.
+        return (4, 0.0);
+    }
+
     // Major Jovian/Kronian moons & canonical terrestrial planets have dedicated subtypes on planet_type = 3:
     // 1.0 = Mars, 2.0 = Moon, 3.0 = Mercury, 4.0 = Earth, 5.0 = Venus,
-    // 6.0 = Ganymede, 7.0 = Callisto, 8.0 = Titan, 0.0 = Generic / Europa / Enceladus / Io
+    // 6.0 = Ganymede, 7.0 = Callisto, 8.0 = Titan, 9.0 = Enceladus, 0.0 = Generic / Europa / Io
     let is_europa_or_enceladus = contains_ascii_case_insensitive(name, "europa")
         || contains_ascii_case_insensitive(name, "enceladus");
+    if contains_ascii_case_insensitive(name, "enceladus") {
+        return (3, 9.0);
+    }
     if contains_ascii_case_insensitive(name, "ganymede") {
         return (3, 6.0);
     }

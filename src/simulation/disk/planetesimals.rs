@@ -164,10 +164,32 @@ fn spawn_single_planetesimal(
     comp: Composition,
     is_feeding_zone: bool,
     is_massive_disk: bool,
+    planet_exclusions: &[(DVec3, f64, f64)],
     rng: &mut fastrand::Rng,
-) {
-    let (pos, vel) =
-        sample_inclined_keplerian_state(r, disk_params.central_star_mass, 0.03, (0.98, 1.02), rng);
+) -> bool {
+    let mut candidate = None;
+    for _ in 0..8 {
+        let (pos, vel) = sample_inclined_keplerian_state(
+            r,
+            disk_params.central_star_mass,
+            0.03,
+            (0.98, 1.02),
+            rng,
+        );
+        let blocked = planet_exclusions.iter().any(|&(p_pos, excl_r, gap_r)| {
+            let d2 = (pos - p_pos).length_squared();
+            let in_local_hill = d2 < excl_r * excl_r;
+            let in_giant_gap = gap_r > 0.0 && (r - p_pos.length()).abs() < gap_r;
+            in_local_hill || in_giant_gap
+        });
+        if !blocked {
+            candidate = Some((pos, vel));
+            break;
+        }
+    }
+    let Some((pos, vel)) = candidate else {
+        return false;
+    };
 
     let is_protoplanet: bool = (spawner.total_spawned as usize) < 8 && is_feeding_zone;
     let is_belt_dwarf: bool = !is_protoplanet
@@ -249,9 +271,14 @@ fn spawn_single_planetesimal(
         diff,
         spin,
     ));
+    true
 }
 
 /// Automatically spawns planetesimals from the particle field via Streaming Instability.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Streaming-instability spawner checks disk parameters, scenario guards, and planet Hill gaps"
+)]
 pub fn auto_spawn_planetesimals(
     mut commands: Commands,
     sim_time: Res<SimTime>,
@@ -260,7 +287,7 @@ pub fn auto_spawn_planetesimals(
     disk_params: Res<DiskParameters>,
     mut spawner: ResMut<PlanetesimalSpawner>,
     scenario_state: Option<Res<ActiveScenarioState>>,
-    body_count: Query<Entity, With<CelestialBody>>,
+    body_query: Query<(&SimPosition, &Mass), (With<CelestialBody>, Without<CentralStar>)>,
 ) {
     if (time_warp.is_paused && !time_warp.step_once)
         || (config.enable_gpu_compute
@@ -284,7 +311,25 @@ pub fn auto_spawn_planetesimals(
     }
 
     let t = sim_time.elapsed_years;
-    let current_body_count = body_count.iter().count() as u32;
+    let star_m = disk_params.central_star_mass.max(0.05);
+    let mut current_body_count = 0u32;
+    let mut planet_exclusions: smallvec::SmallVec<[(DVec3, f64, f64); 16]> =
+        smallvec::SmallVec::new();
+    for (p_pos, p_mass) in body_query.iter() {
+        current_body_count += 1;
+        if p_mass.0 >= 0.5 * EARTH_MASS_SOLAR {
+            let r_p = p_pos.0.length().max(0.05);
+            let r_hill = r_p * (p_mass.0 / (3.0 * star_m)).cbrt();
+            // Giant planets (>= 10 M_earth) carve a full radial annular gap (~2.2 R_Hill)
+            // so new embryos do not materialize in an unstable co-orbital resonance.
+            let giant_gap = if p_mass.0 >= 10.0 * EARTH_MASS_SOLAR {
+                r_hill * 2.2
+            } else {
+                0.0
+            };
+            planet_exclusions.push((p_pos.0, (r_hill * 1.25).max(0.15), giant_gap));
+        }
+    }
     if current_body_count >= spawner.max_ecs_bodies {
         return;
     }
@@ -331,7 +376,7 @@ pub fn auto_spawn_planetesimals(
             &mut rng,
         );
 
-        spawn_single_planetesimal(
+        if spawn_single_planetesimal(
             &mut commands,
             &disk_params,
             &mut spawner,
@@ -339,11 +384,12 @@ pub fn auto_spawn_planetesimals(
             comp,
             is_feeding_zone,
             is_massive_disk,
+            &planet_exclusions,
             &mut rng,
-        );
-
-        spawned_now += 1;
-        spawner.total_spawned += 1;
+        ) {
+            spawned_now += 1;
+            spawner.total_spawned += 1;
+        }
     }
 
     if spawned_now > 0 {

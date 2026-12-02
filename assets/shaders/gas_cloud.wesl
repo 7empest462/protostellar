@@ -82,11 +82,11 @@ fn fragment(
         discard;
     }
 
-    // 2. Gravitational Differential Keplerian Swirling & Frame-Dragging Vortex Flow
-    // In a massive black hole system, inner gas swirls much faster than outer gas:
-    // Omega(r) ~ r^-0.75 in projected space, creating intense spiral winding and frame dragging.
+    // 2. Coherent Logarithmic Spiral Density Waves + Gentle Bounded Shear (No Moiré Winding)
+    // Rotate the protoplanetary spiral pattern smoothly as a coherent density wave while
+    // advecting turbulent filaments gently, preserving arm structure across centuries of warp.
     let omega = select(
-        0.35 * pow(max(r_cyl, 0.4), -0.75),
+        0.18,
         0.85 * pow(max(r_cyl / 6.0, 0.5), -0.75),
         is_massive
     );
@@ -100,30 +100,42 @@ fn fragment(
         pos_world.x * sin_a + pos_world.z * cos_a
     );
 
-    // Logarithmic gravitational spiral density waves and frame-dragging twist across the disk:
+    // Logarithmic gravitational spiral density waves and sheared dusty filaments:
     let angle_rot = atan2(p_rot.y, p_rot.x);
-    let spiral_k = select(1.5, 2.6, is_massive);
-    let spiral_phase = angle_rot - spiral_k * log(max(r_cyl, 0.4));
-    // 2-armed logarithmic gravitational spiral density wave (smooth, 2pi-periodic, zero seams)
-    let grav_spiral = 0.5 + 0.5 * cos(2.0 * spiral_phase);
+    let log_r = log(max(r_cyl, 0.18));
+    let spiral_k = select(3.2, 2.6, is_massive);
+    let spiral_phase = angle_rot - spiral_k * log_r;
+    // Multi-arm sheared logarithmic spiral density waves (smooth, 2pi-periodic, zero seams)
+    let arm2 = 0.5 + 0.5 * cos(2.0 * spiral_phase);
+    let arm3 = 0.5 + 0.5 * cos(3.0 * (angle_rot - (spiral_k * 1.15) * log_r) + 1.1);
+    let arm5 = 0.5 + 0.5 * cos(5.0 * (angle_rot - (spiral_k * 0.85) * log_r) - 0.7);
+    let grav_spiral = clamp(arm2 * 0.54 + arm3 * 0.30 + arm5 * 0.16, 0.0, 1.0);
 
-    let uv_scale = select(0.12, 0.045, is_massive);
-    // Displace UVs along the logarithmic spiral twist so filaments stretch along gravitational field lines
-    let uv1 = (p_rot + vec2<f32>(cos(spiral_phase), sin(spiral_phase)) * (1.2 * grav_spiral)) * uv_scale;
+    let uv_scale = select(0.14, 0.045, is_massive);
+    // Displace UVs along the logarithmic spiral twist so filaments shear into sweeping dust arms
+    let uv1 = (p_rot + vec2<f32>(cos(spiral_phase), sin(spiral_phase)) * (1.9 * grav_spiral)) * uv_scale;
 
-    // Multi-octave domain warping for organic wispy translucent nebular filaments
+    // Multi-octave domain warping for vivid wispy dusty filaments & dark carbonaceous lanes
     let q = vec2<f32>(
-        fbm2(uv1 + vec2<f32>(time * 0.020, time * 0.012)),
-        fbm2(uv1 + vec2<f32>(4.3, 1.7) + vec2<f32>(-time * 0.015, time * 0.022))
+        fbm2(uv1 + vec2<f32>(time * 0.024, time * 0.015)),
+        fbm2(uv1 + vec2<f32>(4.3, 1.7) + vec2<f32>(-time * 0.018, time * 0.025))
     );
     let r_warp = vec2<f32>(
-        fbm2(uv1 + 2.2 * q + vec2<f32>(1.5, 8.2)),
-        fbm2(uv1 + 2.2 * q + vec2<f32>(7.8, 2.3))
+        fbm2(uv1 + 2.5 * q + vec2<f32>(1.5, 8.2)),
+        fbm2(uv1 + 2.5 * q + vec2<f32>(7.8, 2.3))
     );
-    let base_wisps = fbm2(uv1 + 1.9 * r_warp);
-    let wisps = mix(base_wisps, base_wisps * (0.55 + 0.85 * grav_spiral), select(0.35, 0.70, is_massive));
+    let base_wisps = fbm2(uv1 + 2.2 * r_warp);
+    let fine_grain = fbm2(uv1 * 4.5 + r_warp * 3.0);
+    // Warped spiral dust lane modulation: vivid bright golden ridges vs dark dusty lanes
+    let warped_arm = 0.5 + 0.5 * cos(2.0 * spiral_phase + (q.x - 0.5) * 2.6);
+    let spiral_contrast = pow(clamp(grav_spiral * 0.58 + warped_arm * 0.42, 0.0, 1.0), 1.30);
+    let wisps = select(
+        clamp((base_wisps * 0.62 + fine_grain * 0.38) * (0.24 + 1.40 * spiral_contrast), 0.0, 1.45),
+        mix(base_wisps, base_wisps * (0.55 + 0.85 * grav_spiral), 0.70),
+        is_massive
+    );
 
-    // 3. Dynamic Annular Planetary Gap Clearing (scaled to disk outer radius)
+    // 3. Dynamic Annular Planetary Gap Clearing (gently warped so channels feel organic, not bullseyes)
     var gap_clearance: f32 = 1.0;
     if (is_massive) {
         let m_scale = max(outer_r / 280.0, 0.1);
@@ -136,11 +148,12 @@ fn fragment(
         gap_clearance = clamp(g1 * g2 * g3 * g4 * g5 * g6, 0.20, 1.0);
     } else {
         let d_scale = max(outer_r / 45.0, 0.004);
-        let jupiter_gap = smoothstep(0.0, 1.6 * d_scale, abs(r_cyl - 8.5 * d_scale));
-        let saturn_gap = smoothstep(0.0, 2.0 * d_scale, abs(r_cyl - 15.5 * d_scale));
-        let uranus_gap = smoothstep(0.0, 2.4 * d_scale, abs(r_cyl - 28.0 * d_scale));
-        let neptune_gap = smoothstep(0.0, 2.8 * d_scale, abs(r_cyl - 40.0 * d_scale));
-        gap_clearance = clamp(jupiter_gap * saturn_gap * uranus_gap * neptune_gap, 0.15, 1.0);
+        let r_warped = r_cyl + (q.x - 0.5) * 1.4 * d_scale;
+        let jupiter_gap = smoothstep(0.0, 1.8 * d_scale, abs(r_warped - 6.2 * d_scale));
+        let saturn_gap = smoothstep(0.0, 2.4 * d_scale, abs(r_warped - 12.0 * d_scale));
+        let uranus_gap = smoothstep(0.0, 3.0 * d_scale, abs(r_warped - 22.0 * d_scale));
+        let neptune_gap = smoothstep(0.0, 3.4 * d_scale, abs(r_warped - 33.0 * d_scale));
+        gap_clearance = clamp(jupiter_gap * saturn_gap * uranus_gap * neptune_gap, 0.30, 1.0);
     }
 
     // 4. Stellar Wind & Outward Gas Push Compression Wave
@@ -165,7 +178,7 @@ fn fragment(
         }
     }
 
-    // 5. Ethereal Spectral Color Palette (matching astrophysical temperature & composition)
+    // 5. Astrophysical Spectral Color Palette
     var color: vec3<f32>;
     if (is_massive) {
         // JWST Little Red Dot Primordial Infall & Circum-Nuclear Disk Colors:
@@ -173,59 +186,84 @@ fn fragment(
         let r_norm = clamp((r_cyl - inner_r) / span, 0.0, 1.0);
 
         if (r_norm < 0.20) {
-            // Inner Accretion Stream: Ruby-amber & sunlit golden accretion glow
             let t = r_norm / 0.20;
             color = mix(vec3<f32>(1.0, 0.45, 0.18), vec3<f32>(1.0, 0.82, 0.35), t);
         } else if (r_norm < 0.58) {
-            // Mid Circumstellar Reservoir: Luminous glowing turquoise & radiant emerald-cyan
             let t = (r_norm - 0.20) / 0.38;
             color = mix(vec3<f32>(0.28, 0.92, 0.82), vec3<f32>(0.20, 0.65, 0.98), t);
         } else {
-            // Outer Gas Reservoir: Radiant celestial azure & deep cosmic violet
             let t = (r_norm - 0.58) / 0.42;
             color = mix(vec3<f32>(0.32, 0.52, 0.98), vec3<f32>(0.55, 0.35, 0.92), t);
         }
     } else {
-        let star_lum = max(gas.star_params.z, 0.001);
-        let lum_quart = pow(star_lum, 0.25);
-        let temp = 280.0 * lum_quart * pow(max(r_cyl, 0.05), -0.5);
-        let frost_scale = sqrt(star_lum);
-        let r_scaled = r_cyl / max(frost_scale, 0.03);
-        if (r_scaled < 25.0 || temp > 260.0) {
-            color = vec3<f32>(1.0, 0.72, 0.38);
-        } else if (temp > 150.0 || r_scaled < 55.0) {
-            color = vec3<f32>(0.32, 0.88, 0.82);
-        } else {
-            color = vec3<f32>(0.42, 0.32, 0.82);
-        }
+        // Photorealistic Protoplanetary Disk Dust Palette (stronger radial temperature gradient):
+        // Blazing creamy ivory-gold inner accretion glow -> vivid molten amber & bronze mid-disk ->
+        // cooler smoky blue-gray / charcoal-slate outer halo fading into deep space.
+        let r_norm = clamp((r_cyl - inner_r) / max(outer_r - inner_r, 1.0), 0.0, 1.0);
+        let inner_hot = exp(-r_norm * 5.6);
+        let mid_warm = exp(-r_norm * 1.85);
+
+        let core_ivory = vec3<f32>(1.00, 0.90, 0.62);
+        let inner_gold = vec3<f32>(0.96, 0.60, 0.22);
+        let mid_bronze = vec3<f32>(0.58, 0.38, 0.20);
+        let outer_cool = vec3<f32>(0.22, 0.25, 0.31);
+        let dark_lane = vec3<f32>(0.075, 0.062, 0.055);
+
+        let radial_col = mix(
+            mix(outer_cool, mid_bronze, smoothstep(0.0, 0.72, mid_warm)),
+            mix(inner_gold, core_ivory, smoothstep(0.28, 0.95, inner_hot)),
+            smoothstep(0.04, 0.85, inner_hot * 0.90 + mid_warm * 0.38)
+        );
+        // Dark carbonaceous dust lanes in spiral troughs, vivid sunlit clouds on spiral crests
+        let lane_shade = smoothstep(0.16, 0.84, wisps);
+        color = mix(dark_lane, radial_col * (0.90 + 0.50 * fine_grain), lane_shade);
     }
 
-    // 6. 3D Volumetric Flared Scale-Height Vertical Attenuation
+    // 6. 3D Volumetric Flared Scale-Height Vertical Attenuation + Midplane Optical-Depth Shadow Lane
     let h_scale = select(
-        max(0.08 * pow(max(r_cyl, 1e-4), 1.15), 0.18),
+        max(0.10 * pow(max(r_cyl, 1e-4), 1.18), 0.22),
         max(0.038 * r_cyl, 1.5),
         is_massive
     );
     let y_dist = abs(pos_world.y);
     let vertical_falloff = exp(-0.5 * pow(y_dist / h_scale, 2.0));
 
-    // 7. Dynamic Alpha, Close-Up Planet Contrast Fade & Near-Camera Plane Softness
-    let base_density = (wisps * 0.55 + 0.25) * radial_mask * gap_clearance * inner_clear_factor * gas_density_scale * vertical_falloff;
-    let alpha_mul = select(0.18, 0.26, is_massive);
-    let alpha_cap = select(0.26, 0.38, is_massive);
+    // Subtle darker midplane shadow lane through the densest spiral arm crests to imply optical depth
+    let midplane_core = exp(-pow(y_dist / max(h_scale * 0.36, 0.04), 2.0));
+    let dense_arm_shadow = select(
+        midplane_core * smoothstep(0.62, 0.92, spiral_contrast) * 0.42,
+        0.0,
+        is_massive
+    );
+    color *= (1.0 - dense_arm_shadow);
+
+    // 7. Dynamic Alpha, Near-Edge 3D Perspective Volume Bias & Close-Up Planet Contrast Fade
+    let base_density = (wisps * 0.74 + 0.16) * radial_mask * gap_clearance * inner_clear_factor * gas_density_scale * vertical_falloff;
+    let alpha_mul = select(0.32, 0.26, is_massive);
+    let alpha_cap = select(0.54, 0.38, is_massive);
     let zoom_contrast = clamp(gas.camera_params.w, 0.12, 1.0);
-    let cam_dist = length(pos_world - gas.camera_params.xyz);
-    let near_cam_softness = smoothstep(0.08, select(1.8, 10.0, is_massive), cam_dist);
-    let alpha = clamp(base_density * alpha_mul * zoom_contrast * near_cam_softness, 0.0, alpha_cap);
+    let cam_vec = pos_world - gas.camera_params.xyz;
+    let cam_dist = length(cam_vec);
+    let cam_center_dist = max(length(gas.camera_params.xyz), 1.0);
+    // Subtle near-edge vs far-edge perspective density gradient when tilted off face-on (sells 3D volume)
+    let near_far_bias = select(
+        clamp(1.0 + 0.22 * clamp((cam_center_dist - cam_dist) / max(outer_r * 0.75, 1.0), -1.0, 1.0), 0.78, 1.24),
+        1.0,
+        is_massive
+    );
+    let near_cam_softness = smoothstep(0.06, select(1.2, 10.0, is_massive), cam_dist);
+    let alpha = clamp(base_density * alpha_mul * near_far_bias * zoom_contrast * near_cam_softness, 0.0, alpha_cap);
 
     if (alpha < 0.003) {
         discard;
     }
 
-    // Relativistic Doppler beaming asymmetry across the accretion disk
+    // Relativistic Doppler beaming asymmetry across massive accretion disks;
+    // warm forward-scattered inner starlight across vivid protoplanetary dust clouds.
     let doppler = select(1.0, 1.0 + 0.18 * (p_rot.x / max(r_cyl, 1.0)), is_massive);
-    let emissive_boost = select(1.10, 1.30, is_massive);
-    let emissive_glow = color * (emissive_boost + wisps * 0.65) * doppler;
+    let inner_radiance = select(1.0 + 1.15 * exp(-r_cyl / max(outer_r * 0.14, 0.5)), 1.0, is_massive);
+    let emissive_boost = select(1.12, 1.30, is_massive);
+    let emissive_glow = color * (emissive_boost + wisps * 0.62) * inner_radiance * doppler;
     out.color = vec4<f32>(emissive_glow, alpha);
     return out;
 }

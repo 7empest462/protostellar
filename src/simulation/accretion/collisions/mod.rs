@@ -392,6 +392,8 @@ fn compute_effective_collision_radius(
         || b1.body_type.is_star_or_remnant()
         || b2.body_type.is_star_or_remnant();
     let both_major = b1.body_type.is_planet() && b2.body_type.is_planet();
+    let has_satellite = b1.satellite_parent.is_some() || b2.satellite_parent.is_some();
+    let both_satellites = b1.satellite_parent.is_some() && b2.satellite_parent.is_some();
 
     let r_phys = b1.radius + b2.radius;
     let r_contact = if is_stellar {
@@ -454,6 +456,10 @@ fn compute_effective_collision_radius(
             f64::from(config.calc_visual_radius_with_orbit(b2.radius, b2.body_type, r_orb2, min_r));
         // Major planets collide if physically touching or passing halfway through each other visually
         ((r1_vis + r2_vis) * 0.40).max(r_phys)
+    } else if has_satellite {
+        // Bound satellites orbit on 0.001-0.02 AU scales: never inflate their contact radius to
+        // circumstellar screen-space visual radii (which can exceed the entire Galilean system).
+        r_phys
     } else {
         let r1_vis = f64::from(config.calc_visual_radius_for_type(b1.radius, b1.body_type));
         let r2_vis = f64::from(config.calc_visual_radius_for_type(b2.radius, b2.body_type));
@@ -466,13 +472,14 @@ fn compute_effective_collision_radius(
     let v_rel_vec = b1.vel - b2.vel;
     let v_rel = v_rel_vec.length();
 
-    let safronov_factor = if is_stellar || both_major {
+    let safronov_factor = if is_stellar || both_major || both_satellites {
         1.0
     } else {
         1.0 + (v_esc * v_esc) / (v_rel * v_rel + 1e-4)
     };
-    let capture_r = if (b1.body_type.is_planet() && is_minor(b2.body_type))
-        || (b2.body_type.is_planet() && is_minor(b1.body_type))
+    let capture_r = if !has_satellite
+        && ((b1.body_type.is_planet() && is_minor(b2.body_type))
+            || (b2.body_type.is_planet() && is_minor(b1.body_type)))
     {
         let (p_m, p_pos) = if b1.body_type.is_planet() {
             (b1.mass, b1.pos)
@@ -598,7 +605,16 @@ fn process_body_pair(
     let (r_contact, v_esc, v_rel, effective_collision_radius) =
         compute_effective_collision_radius(config, ctx.star_mass, b1, b2);
 
-    let max_linear_dt = if b1.body_type.is_planet() && b2.body_type.is_planet() {
+    let sibling_satellites =
+        b1.satellite_parent.is_some() && b1.satellite_parent == b2.satellite_parent;
+    let has_satellite = b1.satellite_parent.is_some() || b2.satellite_parent.is_some();
+    let max_linear_dt = if sibling_satellites {
+        // Sibling moons orbit their host on ~1-20 day periods; linear tangent extrapolation
+        // over high-warp frames shoots straight chords across concentric non-crossing orbits.
+        0.0
+    } else if has_satellite {
+        (0.10 * dist / v_rel.max(1e-2)).min(0.0005)
+    } else if b1.body_type.is_planet() && b2.body_type.is_planet() {
         let r_min = b1.pos.length().min(b2.pos.length());
         (0.20 * r_min / v_rel.max(1e-2)).min(0.005)
     } else if b1.body_type == BodyType::BlackHole || b2.body_type == BodyType::BlackHole {

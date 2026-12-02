@@ -300,8 +300,8 @@ fn test_ice_dwarf_vs_cryotectonic_moon_shader_routing() {
         ("Ganymede", BodyType::Moon, 6.0_f32),
         ("Callisto", BodyType::Moon, 7.0_f32),
         ("Titan", BodyType::Moon, 8.0_f32),
+        ("Enceladus", BodyType::Moon, 9.0_f32),
         ("Europa", BodyType::Moon, 0.0_f32),
-        ("Enceladus", BodyType::Moon, 0.0_f32),
     ];
     for (name, b_type, exp_sub) in expected_terrestrials {
         let (p_type, subtype) = resolve_planet_type_and_subtype(b_type, name, &icy_comp);

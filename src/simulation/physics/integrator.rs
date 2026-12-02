@@ -123,7 +123,7 @@ pub fn kepler_drift_body(
     body_mass: f64,
     dt: f64,
 ) {
-    if star_mass <= 1e-6 || dt.abs() < 1e-12 {
+    if star_mass <= 1e-12 || dt.abs() < 1e-12 {
         *pos += *vel * dt;
         return;
     }
@@ -246,6 +246,34 @@ pub fn advance_symplectic_leapfrog_drift(
     );
 }
 
+/// Adiabatically adapts a bound satellite's relative velocity when its host planet grows in mass
+/// (e.g., Proto-Jupiter accreting nebular gas from 3.5 -> 475 M_earth) so Io, Europa, Ganymede,
+/// Callisto, Enceladus, and Titan stay on stable circular orbits instead of plunging into the host.
+/// Returns `true` when `rel_vel` was rescaled for host mass growth.
+#[inline]
+pub(crate) fn adapt_satellite_velocity_for_host_growth(
+    sat: &SatelliteOf,
+    rel_pos: DVec3,
+    rel_vel: &mut DVec3,
+    parent_mass: f64,
+    body_mass: f64,
+) -> bool {
+    if sat.orbital_period_years > 1e-12 && sat.semi_major_axis_au > 1e-6 {
+        let omega_prev = (2.0 * std::f64::consts::PI) / sat.orbital_period_years;
+        let mu_prev = omega_prev * omega_prev * sat.semi_major_axis_au.powi(3);
+        let mu_curr = G_ASTRO * (parent_mass + body_mass.max(0.0));
+        let r_len = rel_pos.length().max(1e-8);
+        if mu_prev > 1e-18
+            && mu_curr > mu_prev * (1.0 + 1e-12)
+            && rel_vel.length_squared() < (2.0 * mu_prev / r_len)
+        {
+            *rel_vel *= (mu_curr / mu_prev).sqrt().clamp(1.0, 20.0);
+            return true;
+        }
+    }
+    false
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Leapfrog drift requires companion separation and scenario flags"
@@ -290,6 +318,13 @@ pub fn advance_symplectic_leapfrog_drift_with_companion(
                     } else {
                         let mut rel_pos = body.pos - pre_p_pos;
                         let mut rel_vel = body.vel - pre_p_vel;
+                        adapt_satellite_velocity_for_host_growth(
+                            sat,
+                            rel_pos,
+                            &mut rel_vel,
+                            parent_mass,
+                            body.mass,
+                        );
                         kepler_drift_body(
                             &mut rel_pos,
                             &mut rel_vel,

@@ -81,17 +81,18 @@ fn evaluate_disk_particle_rgb(comp: vec4<f32>, temp_k: f32) -> vec3<f32> {
     }
 
     let org = max(1.0 - (sil + ice + met + gas), 0.0);
-    let comp_tint = sil * vec3<f32>(0.76, 0.64, 0.50)
-        + ice * vec3<f32>(0.72, 0.88, 1.00)
-        + met * vec3<f32>(0.68, 0.70, 0.74)
-        + org * vec3<f32>(0.52, 0.40, 0.32)
-        + gas * vec3<f32>(0.60, 0.82, 0.98);
+    // Richer, darker carbonaceous-umber & warm bronze dust palette matching real protoplanetary regolith
+    let comp_tint = sil * vec3<f32>(0.62, 0.46, 0.30)
+        + ice * vec3<f32>(0.54, 0.62, 0.72)
+        + met * vec3<f32>(0.46, 0.44, 0.42)
+        + org * vec3<f32>(0.32, 0.22, 0.15)
+        + gas * vec3<f32>(0.58, 0.44, 0.28);
     let tint_sum = max(sil + ice + met + org + gas, 0.001);
     let norm_tint = comp_tint / tint_sum;
     return vec3<f32>(
-        clamp(bb.r * 0.45 + norm_tint.r * 0.85, 0.4, 1.4),
-        clamp(bb.g * 0.45 + norm_tint.g * 0.85, 0.35, 1.4),
-        clamp(bb.b * 0.45 + norm_tint.b * 0.85, 0.3, 1.4),
+        clamp(bb.r * 0.32 + norm_tint.r * 0.78, 0.18, 1.15),
+        clamp(bb.g * 0.28 + norm_tint.g * 0.74, 0.14, 1.05),
+        clamp(bb.b * 0.22 + norm_tint.b * 0.70, 0.10, 0.95),
     );
 }
 
@@ -145,8 +146,9 @@ fn vs_main(
     );
     let raw_half_size = base_render_r * m_factor * render_scale;
     let dist_to_cam = length(pos_world - pull.camera_pos_and_base_mass.xyz);
-    let half_size = min(raw_half_size, dist_to_cam * 0.022);
-    let near_cam_fade = smoothstep(0.003, 0.032, dist_to_cam);
+    // Keep nearby disk particles crisp fine glittering dust/pebble grains instead of giant blurry bokeh blobs
+    let half_size = min(raw_half_size, dist_to_cam * 0.0052);
+    let near_cam_fade = smoothstep(0.004, 0.036, dist_to_cam);
 
     let cam_right = pull.camera_right_and_base_r.xyz;
     let cam_up = pull.camera_up_and_scale.xyz;
@@ -189,7 +191,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (dist_sq > 1.0 || in.color.a <= 0.001) {
         discard;
     }
-    let falloff = exp(-2.2 * dist_sq);
+    let falloff = exp(-3.8 * dist_sq);
     let edge_fade = max(1.0 - dist_sq * dist_sq, 0.0);
     let alpha = in.color.a * falloff * edge_fade;
     return vec4<f32>(in.color.rgb, alpha);

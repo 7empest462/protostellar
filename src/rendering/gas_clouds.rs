@@ -350,8 +350,16 @@ pub fn update_gas_cloud_material(
                     opt_pan.is_some_and(|p| p.surface_horizon_mode),
                 )
             });
-    let max_lod_tier = if is_gmc || in_surface_mode {
+    let max_lod_tier = if is_gmc {
         None
+    } else if in_surface_mode {
+        // Keep all stratified vertical disk layers visible from a planet's surface so the
+        // protoplanetary disk sweeps across the sky as a luminous dusty volumetric band.
+        if density_scale >= GAS_CLOUD_CULL_DENSITY_THRESHOLD {
+            Some(2)
+        } else {
+            None
+        }
     } else {
         compute_gas_cloud_max_lod_tier(density_scale, disk_outer, cam_pos_sim)
     };
@@ -378,7 +386,9 @@ pub fn update_gas_cloud_material(
         return;
     }
 
-    let anim_time = (sim_time.elapsed_years * 60.0) as f32 + sim_time.visual_time_secs * 0.40;
+    // Use smooth visual time (with a very gentle bounded simulation-time accent) so the
+    // coherent spiral density waves rotate gracefully without winding into moiré rings at high warp.
+    let anim_time = sim_time.visual_time_secs * 0.45 + (sim_time.elapsed_years * 0.08) as f32;
     let (target_inner, star_params) = compute_gas_star_uniforms(
         &disk_params,
         is_massive,
@@ -388,7 +398,11 @@ pub fn update_gas_cloud_material(
     );
 
     let cam_p = cam_pos_sim.unwrap_or(Vec3::new(0.0, 15.0, 35.0));
-    let contrast_fade = compute_gas_closeup_contrast_fade(orbit_radius, focus_dist, disk_outer);
+    let contrast_fade = if in_surface_mode {
+        0.78
+    } else {
+        compute_gas_closeup_contrast_fade(orbit_radius, focus_dist, disk_outer)
+    };
     let new_uniforms = GasUniforms {
         time_data: Vec4::new(anim_time, target_inner, disk_outer, density_scale),
         star_params,

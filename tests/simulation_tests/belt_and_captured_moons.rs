@@ -332,3 +332,216 @@ fn test_terrestrial_planets_form_captured_asteroid_moons_and_belt_forms_asteroid
         "Larger post-ignition belt clumps must coalesce Ceres-class Dwarf Planets alongside nearby asteroids: {bodies:?}"
     );
 }
+
+#[test]
+fn test_canonical_jupiter_saturn_moons_include_titan_and_survive_host_gas_growth() {
+    use protostellar::simulation::physics::step_physics_simulation;
+    use protostellar::simulation::scenarios::spawn_solar_nebula_mmsn;
+    use protostellar::utils::math::state_vectors_to_orbital_elements;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(SimulationConfig::default())
+        .insert_resource(TimeWarp::default())
+        .insert_resource(SimTime {
+            elapsed_years: 10.0,
+            current_dt_yr: 0.002,
+            ..default()
+        })
+        .insert_resource(DiskParameters::default())
+        .init_resource::<EnergyMonitor>()
+        .init_resource::<PlayerInteractionState>()
+        .init_resource::<protostellar::game::phases::LateHeavyBombardmentState>()
+        .add_systems(Update, step_physics_simulation);
+
+    let mut disk_params = DiskParameters::default();
+    spawn_solar_nebula_mmsn(&mut app.world_mut().commands(), &mut disk_params);
+    app.insert_resource(disk_params);
+    app.update();
+
+    // 1. Verify Io, Europa, Ganymede, Callisto, Enceladus, and Titan all spawn as bound moons
+    let names: Vec<String> = app
+        .world_mut()
+        .query::<(&CelestialBody, &SatelliteOf)>()
+        .iter(app.world())
+        .map(|(b, _)| b.name.clone())
+        .collect();
+    for expected in ["Io", "Europa", "Ganymede", "Callisto", "Enceladus", "Titan"] {
+        assert!(
+            names.iter().any(|n| n.contains(expected)),
+            "SolarNebulaMmsn must spawn canonical moon '{expected}': found {names:?}"
+        );
+    }
+
+    // 2. Grow Proto-Jupiter 136x (3.5 -> 476.74 M_earth) via tiny realistic per-frame micro-steps
+    //    (each step < 0.01% mass growth, matching live 11d/100x gas accretion) and verify Io,
+    //    Europa, Ganymede, and Callisto all stay at their exact semi-major axes instead of spiraling
+    //    into Jupiter's Roche limit.
+    let jupiter_ent = app
+        .world_mut()
+        .query::<(Entity, &CelestialBody)>()
+        .iter(app.world())
+        .find(|(_, b)| b.name.contains("Jupiter"))
+        .map(|(e, _)| e)
+        .expect("Proto-Jupiter must exist");
+
+    // 500 tiny steps of +0.015% each (1.00015 < old 1.0002 threshold!) plus final growth to 476.74 M_earth
+    let mut cur_m = 3.5 * EARTH_MASS_SOLAR;
+    for _ in 0..500 {
+        cur_m *= 1.00015;
+        app.world_mut().get_mut::<Mass>(jupiter_ent).unwrap().0 = cur_m;
+        app.update();
+    }
+    for step in 1..=20 {
+        let target_m = cur_m + ((476.74 * EARTH_MASS_SOLAR - cur_m) * f64::from(step) / 20.0);
+        app.world_mut().get_mut::<Mass>(jupiter_ent).unwrap().0 = target_m;
+        app.update();
+    }
+
+    let j_pos = app.world().get::<SimPosition>(jupiter_ent).unwrap().0;
+    let j_vel = app.world().get::<SimVelocity>(jupiter_ent).unwrap().0;
+    let j_mass = app.world().get::<Mass>(jupiter_ent).unwrap().0;
+
+    let mut checked_io = false;
+    let mut checked_europa = false;
+    for (body, pos, vel, mass, sat) in app
+        .world_mut()
+        .query::<(
+            &CelestialBody,
+            &SimPosition,
+            &SimVelocity,
+            &Mass,
+            &SatelliteOf,
+        )>()
+        .iter(app.world())
+    {
+        if sat.parent == jupiter_ent && (body.name.contains("Io") || body.name.contains("Europa")) {
+            let el =
+                state_vectors_to_orbital_elements(pos.0 - j_pos, vel.0 - j_vel, j_mass, mass.0)
+                    .expect("moon must remain bound");
+            assert!(
+                el.eccentricity < 0.05,
+                "{} must stay circular during 136x Jupiter gas growth (got e={:.4})",
+                body.name,
+                el.eccentricity
+            );
+            if body.name.contains("Io") {
+                assert!((el.semi_major_axis - 0.002_819).abs() < 0.0003);
+                checked_io = true;
+            } else {
+                assert!((el.semi_major_axis - 0.004_486).abs() < 0.0005);
+                checked_europa = true;
+            }
+        }
+    }
+    assert!(
+        checked_io && checked_europa,
+        "Io and Europa must survive Jupiter gas growth"
+    );
+
+    // 3. Also verify the default startup path (`spawn_protoplanetary_disk`) spawns all 6 canonical moons
+    let mut boot_app = App::new();
+    let boot_disk = DiskParameters::default();
+    let boot_cfg = SimulationConfig::default();
+    protostellar::simulation::disk::spawn_protoplanetary_disk(
+        &mut boot_app.world_mut().commands(),
+        &boot_disk,
+        &boot_cfg,
+    );
+    boot_app.update();
+    let boot_moons: Vec<String> = boot_app
+        .world_mut()
+        .query::<(&CelestialBody, &SatelliteOf)>()
+        .iter(boot_app.world())
+        .map(|(b, _)| b.name.clone())
+        .collect();
+    for expected in [
+        "Phobos",
+        "Deimos",
+        "Io",
+        "Europa",
+        "Ganymede",
+        "Callisto",
+        "Enceladus",
+        "Titan",
+    ] {
+        assert!(
+            boot_moons.iter().any(|n| n.contains(expected)),
+            "Default startup spawn_protoplanetary_disk must spawn '{expected}': found {boot_moons:?}"
+        );
+    }
+}
+
+#[test]
+fn test_solar_nebula_full_simulation_preserves_all_canonical_moons_for_150_years() {
+    use protostellar::game::phases::{
+        GlobalTrophies, LateHeavyBombardmentState, PhaseManager, SystemPhase,
+    };
+    use protostellar::simulation::SimulationPlugin;
+    use protostellar::simulation::scenarios::LoadScenarioEvent;
+
+    let mut app = App::new();
+    app.add_plugins(bevy::time::TimePlugin)
+        .add_plugins(bevy::state::app::StatesPlugin)
+        .init_state::<SystemPhase>()
+        .init_resource::<PhaseManager>()
+        .init_resource::<GlobalTrophies>()
+        .init_resource::<LateHeavyBombardmentState>()
+        .add_plugins(SimulationPlugin);
+
+    app.world_mut()
+        .resource_mut::<Messages<LoadScenarioEvent>>()
+        .write(LoadScenarioEvent(ScenarioPreset::SolarNebulaMmsn));
+    app.update();
+
+    {
+        let mut tw = app.world_mut().resource_mut::<TimeWarp>();
+        tw.is_paused = false;
+        tw.multiplier = 100.0;
+    }
+
+    for _ in 0..3200 {
+        app.world_mut()
+            .resource_mut::<Time<()>>()
+            .advance_by(std::time::Duration::from_secs_f64(1.0 / 60.0));
+        app.update();
+        if app.world().resource::<SimTime>().elapsed_years >= 150.0 {
+            break;
+        }
+    }
+
+    let elapsed = app.world().resource::<SimTime>().elapsed_years;
+    assert!(
+        elapsed >= 150.0,
+        "Full SolarNebulaMmsn simulation must reach 150 yr at 100x warp (reached {elapsed:.2} yr)"
+    );
+
+    let expected = [
+        ("Phobos", 0.000_26),
+        ("Deimos", 0.000_62),
+        ("Io", 0.002_819),
+        ("Europa", 0.004_486),
+        ("Ganymede", 0.007_155),
+        ("Callisto", 0.012_585),
+        ("Enceladus", 0.001_591),
+        ("Titan", 0.008_168),
+    ];
+    let final_moons: Vec<(String, f64)> = app
+        .world_mut()
+        .query::<(&CelestialBody, &SatelliteOf)>()
+        .iter(app.world())
+        .map(|(b, sat)| (b.name.clone(), sat.semi_major_axis_au))
+        .collect();
+    for (exp, init_a) in expected {
+        let found = final_moons.iter().find(|(n, _)| n.contains(exp));
+        let Some((_, final_a)) = found else {
+            panic!(
+                "Canonical moon '{exp}' must survive 150 yr in full SolarNebulaMmsn simulation! Survivors: {final_moons:?}"
+            );
+        };
+        assert!(
+            (*final_a - init_a).abs() / init_a < 0.15,
+            "Canonical moon '{exp}' semi-major axis drifted too far from {init_a:.6} AU (now {final_a:.6} AU)"
+        );
+    }
+}

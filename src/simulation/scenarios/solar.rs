@@ -445,6 +445,7 @@ pub fn spawn_solar_nebula_mmsn(
         .into_iter()
         .chain(get_mmsn_outer_seeds());
 
+    let mut mars_info = None;
     let mut jupiter_info = None;
     let mut saturn_info = None;
 
@@ -517,23 +518,30 @@ pub fn spawn_solar_nebula_mmsn(
         attach_mmsn_special_components(&mut entity_cmds, name, rad_au);
         let spawned_id = entity_cmds.id();
 
-        if name.contains("Jupiter") {
+        if name.contains("Mars") {
+            mars_info = Some((spawned_id, pos, vel, mass_s));
+        } else if name.contains("Jupiter") {
             jupiter_info = Some((spawned_id, pos, vel, mass_s));
         } else if name.contains("Saturn") {
             saturn_info = Some((spawned_id, pos, vel, mass_s));
         }
     }
 
-    spawn_mmsn_satellites(commands, jupiter_info, saturn_info);
+    spawn_mmsn_satellites(commands, mars_info, jupiter_info, saturn_info);
 
     star
 }
 
-fn spawn_mmsn_satellites(
+pub(crate) fn spawn_mmsn_satellites(
     commands: &mut Commands,
+    mars_info: Option<(Entity, DVec3, DVec3, f64)>,
     jupiter_info: Option<(Entity, DVec3, DVec3, f64)>,
     saturn_info: Option<(Entity, DVec3, DVec3, f64)>,
 ) {
+    if let Some((m_ent, m_pos, m_vel, m_mass)) = mars_info {
+        spawn_mars_satellites(commands, m_ent, m_pos, m_vel, m_mass);
+    }
+
     if let Some((j_ent, j_pos, j_vel, j_mass)) = jupiter_info {
         spawn_jupiter_satellites(commands, j_ent, j_pos, j_vel, j_mass);
     }
@@ -541,6 +549,66 @@ fn spawn_mmsn_satellites(
     if let Some((s_ent, s_pos, s_vel, s_mass)) = saturn_info {
         spawn_saturn_satellites(commands, s_ent, s_pos, s_vel, s_mass);
     }
+}
+
+fn spawn_mars_satellites(
+    commands: &mut Commands,
+    m_ent: Entity,
+    m_pos: DVec3,
+    m_vel: DVec3,
+    m_mass: f64,
+) {
+    // 1. Phobos (Irregular Cratered Potato Moon, safely outside fluid Roche limit)
+    spawn_satellite_moon(
+        commands,
+        m_ent,
+        m_pos,
+        m_vel,
+        m_mass,
+        SatelliteMoonParams {
+            name: "Phobos (Irregular Moon)",
+            semi_major_axis_au: 0.000_26,
+            mass: 1.78e-9 * EARTH_MASS_SOLAR,
+            radius: EARTH_RADIUS_AU * 0.001_77,
+            temperature: 233.0,
+            composition: Composition {
+                metal_frac: 0.08,
+                silicate_frac: 0.62,
+                ice_frac: 0.05,
+                organics_frac: 0.25,
+                gas_frac: 0.0,
+            },
+            initial_anomaly: PI * 0.35,
+            volcanic_state: None,
+            tidal_state: None,
+        },
+    );
+
+    // 2. Deimos (Outer Irregular Carbonaceous Moon)
+    spawn_satellite_moon(
+        commands,
+        m_ent,
+        m_pos,
+        m_vel,
+        m_mass,
+        SatelliteMoonParams {
+            name: "Deimos (Irregular Moon)",
+            semi_major_axis_au: 0.000_62,
+            mass: 2.47e-10 * EARTH_MASS_SOLAR,
+            radius: EARTH_RADIUS_AU * 0.000_97,
+            temperature: 233.0,
+            composition: Composition {
+                metal_frac: 0.06,
+                silicate_frac: 0.64,
+                ice_frac: 0.05,
+                organics_frac: 0.25,
+                gas_frac: 0.0,
+            },
+            initial_anomaly: PI * 1.42,
+            volcanic_state: None,
+            tidal_state: None,
+        },
+    );
 }
 
 struct SatelliteMoonParams<'a> {
@@ -580,6 +648,12 @@ fn spawn_satellite_moon(
         params.radius,
     );
 
+    let mut vol = VolatileInventory::default();
+    if params.name.contains("Titan") {
+        vol.atmospheric_pressure_bar = 1.45;
+        vol.delivered_water_m_earth = 0.0002;
+    }
+
     let mut ent_cmd = commands.spawn((
         CelestialBody {
             body_type: BodyType::Moon,
@@ -596,7 +670,7 @@ fn spawn_satellite_moon(
         params.composition,
         diff,
         spin,
-        VolatileInventory::default(),
+        vol,
     ));
 
     ent_cmd.insert(SatelliteOf {
@@ -791,6 +865,44 @@ fn spawn_saturn_satellites(
                 circularization_rate_per_myr: 0.0,
                 circularization_timescale_yr: 1e6,
                 sync_timescale_yr: 1e4,
+            }),
+        },
+    );
+
+    // 2. Titan (Dense N2/CH4 Tholin-Haze Moon)
+    spawn_satellite_moon(
+        commands,
+        s_ent,
+        s_pos,
+        s_vel,
+        s_mass,
+        SatelliteMoonParams {
+            name: "Titan (Haze Moon)",
+            semi_major_axis_au: 0.008_168,
+            mass: 0.0225 * EARTH_MASS_SOLAR,
+            radius: EARTH_RADIUS_AU * 0.404,
+            temperature: 94.0,
+            composition: Composition {
+                metal_frac: 0.05,
+                silicate_frac: 0.30,
+                ice_frac: 0.45,
+                organics_frac: 0.20,
+                gas_frac: 0.0,
+            },
+            initial_anomaly: PI * 0.28,
+            volcanic_state: None,
+            tidal_state: Some(TidalState {
+                host_entity: Some(s_ent),
+                love_number_k2: 0.10,
+                tidal_q: 100.0,
+                is_tidally_locked: true,
+                locking_progress: 1.0,
+                resonance_ratio: 1.0,
+                tidal_heating_power_watts: 3.0e11,
+                tidal_heating_flux_w_m2: 0.004,
+                circularization_rate_per_myr: 0.0,
+                circularization_timescale_yr: 1e8,
+                sync_timescale_yr: 1e5,
             }),
         },
     );

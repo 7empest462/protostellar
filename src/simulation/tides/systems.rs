@@ -543,6 +543,36 @@ struct TidalStepParams<'a> {
     effective_dt_yr: f64,
 }
 
+/// If the host planet grew via pebble/gas accretion earlier in this frame, adiabatically
+/// rescales the satellite's relative velocity BEFORE tidal context evaluation or period
+/// writeback so `apply_satellite_host_tidal_migration` never overwrites
+/// `sat.orbital_period_years` with `mu_new` before velocity adaptation runs.
+fn sync_satellite_for_host_growth(
+    pos: &SimPosition,
+    vel: &mut SimVelocity,
+    mass_solar: f64,
+    opt_sat: &mut Option<&mut SatelliteOf>,
+    parent_opt: Option<(Entity, DVec3, DVec3, f64)>,
+) {
+    if let (Some(sat), Some((_, p_pos, p_vel, m_parent))) = (opt_sat.as_deref_mut(), parent_opt) {
+        let rel_pos = pos.0 - p_pos;
+        let mut rel_vel = vel.0 - p_vel;
+        if crate::simulation::physics::adapt_satellite_velocity_for_host_growth(
+            sat,
+            rel_pos,
+            &mut rel_vel,
+            m_parent,
+            mass_solar,
+        ) {
+            vel.0 = p_vel + rel_vel;
+            let mu = G_ASTRO * (m_parent + mass_solar.max(0.0));
+            if mu > 1e-18 && sat.semi_major_axis_au > 1e-6 {
+                sat.orbital_period_years = 2.0 * PI * (sat.semi_major_axis_au.powi(3) / mu).sqrt();
+            }
+        }
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Tidal stepping requires body, context, and thermodynamic components"
@@ -557,7 +587,7 @@ fn step_body_tidal_evolution(
     body: &CelestialBody,
     comp: &Composition,
     spin: &mut SpinState,
-    opt_sat: Option<&mut SatelliteOf>,
+    mut opt_sat: Option<&mut SatelliteOf>,
     parent_opt: Option<(Entity, DVec3, DVec3, f64)>,
     host_tidal_props: Option<(f64, f64, f64)>,
     host_spin_deltas: &mut rustc_hash::FxHashMap<Entity, f64>,
@@ -585,6 +615,8 @@ fn step_body_tidal_evolution(
         return;
     }
 
+    sync_satellite_for_host_growth(pos, vel, mass_solar, &mut opt_sat, parent_opt);
+
     let Some(ctx) = resolve_host_context(
         pos.0,
         vel.0,
@@ -596,11 +628,10 @@ fn step_body_tidal_evolution(
         return;
     };
 
-    let mut tide = if let &mut Some(ref t) = opt_tide {
-        **t
-    } else {
-        TidalState::new_from_composition_and_type(comp, body.body_type)
-    };
+    let mut tide = opt_tide
+        .as_deref()
+        .copied()
+        .unwrap_or_else(|| TidalState::new_from_composition_and_type(comp, body.body_type));
 
     let (a, e, n) = (ctx.semi_major_axis, ctx.eccentricity, ctx.mean_motion);
     let BodyTidalRates {

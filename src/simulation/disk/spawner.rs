@@ -374,7 +374,7 @@ fn spawn_seed_body(
     protostar_mass: f64,
     ref_temp_1au: f64,
     rng: &mut fastrand::Rng,
-) {
+) -> (Entity, &'static str, DVec3, DVec3, f64) {
     let (a, mass, radius, name, comp, body_type, ecc) = seed;
     let a_f64: f64 = a;
     let ecc_f64: f64 = ecc.clamp(0.0, 0.985);
@@ -459,6 +459,7 @@ fn spawn_seed_body(
     } else if name.contains("Neptune") {
         entity_cmds.insert(AtmosphericStormState::neptune());
     }
+    (entity_cmds.id(), name, pos, vel, mass)
 }
 
 /// Spawns the initial protostellar system: only the central protostar in ECS.
@@ -504,15 +505,32 @@ pub fn spawn_protoplanetary_disk(
         .chain(get_outer_and_asteroid_seeds())
         .chain(get_comet_seeds());
 
+    let mut mars_info = None;
+    let mut jupiter_info = None;
+    let mut saturn_info = None;
     for seed in all_seeds {
-        spawn_seed_body(
+        let (ent, name, pos, vel, mass) = spawn_seed_body(
             commands,
             seed,
             protostar_mass,
             disk_params.reference_temp_1au,
             &mut rng,
         );
+        if name.contains("Mars") {
+            mars_info = Some((ent, pos, vel, mass));
+        } else if name.contains("Jupiter") {
+            jupiter_info = Some((ent, pos, vel, mass));
+        } else if name.contains("Saturn") {
+            saturn_info = Some((ent, pos, vel, mass));
+        }
     }
+
+    crate::simulation::scenarios::solar::spawn_mmsn_satellites(
+        commands,
+        mars_info,
+        jupiter_info,
+        saturn_info,
+    );
 
     star_ent
 }
