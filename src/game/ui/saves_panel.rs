@@ -80,7 +80,8 @@ fn scenario_badge_style(entry: &SaveSlotEntry) -> (&'static str, Color) {
         ScenarioPreset::HotJupiterMigration
         | ScenarioPreset::RoguePlanetFlyby
         | ScenarioPreset::KozaiLidovTriple
-        | ScenarioPreset::StellarFlybyDiskTheft => Color::srgb(1.00, 0.78, 0.35),
+        | ScenarioPreset::StellarFlybyDiskTheft
+        | ScenarioPreset::DyingSunExodus => Color::srgb(1.00, 0.78, 0.35),
         ScenarioPreset::LittleRedDot
         | ScenarioPreset::SagittariusAStar
         | ScenarioPreset::TidalDisruptionEvent => Color::srgb(0.95, 0.50, 1.00),

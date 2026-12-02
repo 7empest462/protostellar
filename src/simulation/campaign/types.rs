@@ -17,6 +17,8 @@ pub enum CampaignMissionId {
     TheGrandTour,
     /// Evacuate a populated star system before a 20 M☉ Red Supergiant collapses into a supernova.
     Exodus,
+    /// Relocate humanity outward as an aging 1.0 M☉ Sun swells into a Red Giant and thaws Europa & Titan.
+    SolarTwilight,
 }
 
 impl CampaignMissionId {
@@ -26,6 +28,7 @@ impl CampaignMissionId {
             Self::GenesisWorld => "Genesis World",
             Self::TheGrandTour => "The Grand Tour",
             Self::Exodus => "Exodus: Supernova",
+            Self::SolarTwilight => "Solar Twilight: Red Giant Exodus",
         }
     }
 
@@ -35,6 +38,7 @@ impl CampaignMissionId {
             Self::GenesisWorld => "Atmospheric Warming & Hydrosphere Condensation",
             Self::TheGrandTour => "Voyager-Class Multi-Flyby Slingshot Trajectory",
             Self::Exodus => "Core-Collapse Cataclysm & Deep-Space Evacuation",
+            Self::SolarTwilight => "Habitable Zone Migration & Outer-System Relocation",
         }
     }
 
@@ -52,6 +56,9 @@ impl CampaignMissionId {
             Self::Exodus => {
                 "Betelgeuse Secundus (20 M☉ Red Supergiant) will undergo iron core collapse in 2,000 years! Ark Alpha is outbound to Sedna Sanctuary, while Ark Beta holds orbit at Haven IV. Select Ark Beta and fire 'Escape Burn' (or cycle its target to Oort Haven, or launch new probes) so 2+ vessels cross 200 AU before detonation!"
             }
+            Self::SolarTwilight => {
+                "Our aging 1.0 M☉ Sun is ascending the Red Giant Branch (2.2 → 180 L☉). As Earth's oceans boil and the Habitable Zone sweeps outward past Jupiter and Saturn, relocate humanity via Colony Arks to an outer world or thawing icy moon (Europa, Titan, Ganymede, Callisto) beyond 4.5 AU and preserve civilization through the solar expansion!"
+            }
         }
     }
 
@@ -64,7 +71,7 @@ impl CampaignMissionId {
             Self::TheStellarForge => "★☆☆☆ MODERATE",
             Self::GenesisWorld => "★★☆☆ ADVANCED",
             Self::TheGrandTour => "★★★☆ EXPERT",
-            Self::Exodus => "★★★★ NIGHTMARE",
+            Self::Exodus | Self::SolarTwilight => "★★★★ NIGHTMARE",
         }
     }
 
@@ -74,6 +81,7 @@ impl CampaignMissionId {
             Self::GenesisWorld => 1000.0,
             Self::TheGrandTour => 1250.0,
             Self::Exodus => 2000.0,
+            Self::SolarTwilight => 2500.0,
         }
     }
 

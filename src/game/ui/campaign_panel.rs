@@ -522,6 +522,7 @@ pub fn update_campaign_ui(
                         CampaignMissionId::GenesisWorld,
                         CampaignMissionId::TheGrandTour,
                         CampaignMissionId::Exodus,
+                        CampaignMissionId::SolarTwilight,
                     ];
                     for m in missions {
                         spawn_mission_card(col, m, campaign_state.active_mission);

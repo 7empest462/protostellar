@@ -81,6 +81,8 @@ pub fn infer_scenario_preset(
         .any(|b| b.name.contains("Alpha Centauri") || b.name.contains("Proxima Centauri"))
     {
         ScenarioPreset::AlphaCentauriTriple
+    } else if bodies.iter().any(|b| b.name.contains("Dying Sun")) {
+        ScenarioPreset::DyingSunExodus
     } else if star_count > 3
         || bodies
             .iter()

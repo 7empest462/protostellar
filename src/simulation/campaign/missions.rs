@@ -101,6 +101,32 @@ pub fn create_mission_objectives(mission: CampaignMissionId) -> Vec<MissionObjec
                 true,
             ),
         ],
+        CampaignMissionId::SolarTwilight => vec![
+            MissionObjective::new(
+                "twilight_hz_shift",
+                "Witness Red Giant Ascent",
+                "Observe the Dying Sun brighten past 25 L☉ as the Habitable Zone sweeps outward",
+                25.0,
+                "L☉",
+                true,
+            ),
+            MissionObjective::new(
+                "twilight_relocate",
+                "Outer-System Colony",
+                "Establish a civilization colony beyond 4.5 AU (e.g. Europa, Ganymede, Callisto, Titan)",
+                1.0,
+                "Colony",
+                true,
+            ),
+            MissionObjective::new(
+                "twilight_survive",
+                "Preserve Humanity (≥ 50 L☉)",
+                "Keep at least 1 outer-system colony or biosphere thriving once the Red Giant reaches 50 L☉",
+                1.0,
+                "",
+                true,
+            ),
+        ],
     }
 }
 
@@ -122,6 +148,13 @@ pub fn spawn_campaign_mission(
             Some(spawn_grand_tour_mission(commands, disk_params, config))
         }
         CampaignMissionId::Exodus => Some(spawn_exodus_mission(commands, disk_params, config)),
+        CampaignMissionId::SolarTwilight => {
+            config.gas_density_scale = 0.0;
+            Some(crate::simulation::scenarios::spawn_dying_sun_exodus(
+                commands,
+                disk_params,
+            ))
+        }
     }
 }
 

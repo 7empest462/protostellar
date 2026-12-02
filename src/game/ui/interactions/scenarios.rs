@@ -168,6 +168,14 @@ fn handle_scenario_preset_load(
             toast.timer = 5.5;
             true
         }
+        UiButtonAction::LoadScenarioDyingSunExodus => {
+            scenario_events.write(LoadScenarioEvent(ScenarioPreset::DyingSunExodus));
+            toast.message =
+                "🌅 Loaded Scenario: Dying Sun — Red Giant Ascent & Outer-System Exodus"
+                    .to_string();
+            toast.timer = 5.5;
+            true
+        }
         _ => false,
     }
 }

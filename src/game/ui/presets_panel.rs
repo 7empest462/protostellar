@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 18] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 19] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -130,6 +130,13 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 18] = [
         "Eccentric G2V/K1V binary AB (79.9 yr) + Proxima Centauri hosting Proxima b & d.",
         Color::srgba(0.20, 0.14, 0.04, 0.90),
         Color::srgb(1.00, 0.85, 0.42),
+    ),
+    (
+        UiButtonAction::LoadScenarioDyingSunExodus,
+        "Dying Sun: Billion-Year Exodus",
+        "Aging 1.0 M☉ subgiant swells into a Red Giant (2.2 → 180 L☉), boiling Earth while thawing Europa & Titan.",
+        Color::srgba(0.26, 0.08, 0.04, 0.90),
+        Color::srgb(1.00, 0.55, 0.25),
     ),
 ];
 

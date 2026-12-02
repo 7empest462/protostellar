@@ -8,6 +8,7 @@
 //! - Hayashi Minimum Mass Solar Nebula (Default Solar System)
 
 pub mod alpha_centauri;
+pub mod dying_sun;
 pub mod exotic;
 pub mod flyby_theft;
 pub mod galaxy;
@@ -20,6 +21,7 @@ pub mod solar;
 pub mod trappist;
 
 pub use alpha_centauri::*;
+pub use dying_sun::*;
 pub use exotic::*;
 pub use flyby_theft::*;
 pub use galaxy::*;
@@ -60,6 +62,7 @@ pub enum ScenarioPreset {
     StellarFlybyDiskTheft,
     Pds70MoonFactory,
     AlphaCentauriTriple,
+    DyingSunExodus,
 }
 
 impl ScenarioPreset {
@@ -74,6 +77,7 @@ impl ScenarioPreset {
             | ScenarioPreset::HotJupiterMigration => 0.0,
             ScenarioPreset::Trappist1System => 7.6e9,
             ScenarioPreset::AlphaCentauriTriple => 5.0e9,
+            ScenarioPreset::DyingSunExodus => 1.05e10,
             ScenarioPreset::Kepler16Circumbinary => 2.0e9,
             ScenarioPreset::SolarNebulaMmsn
             | ScenarioPreset::RoguePlanetFlyby
@@ -108,6 +112,7 @@ impl ScenarioPreset {
             ScenarioPreset::StellarFlybyDiskTheft => "Stellar Flyby Disk Theft (Sedna Encounter)",
             ScenarioPreset::Pds70MoonFactory => "PDS 70 (Circumplanetary Moon Factory)",
             ScenarioPreset::AlphaCentauriTriple => "Alpha Centauri AB + Proxima Triple",
+            ScenarioPreset::DyingSunExodus => "Dying Sun: Billion-Year Exodus",
         }
     }
 
@@ -167,6 +172,9 @@ impl ScenarioPreset {
             ScenarioPreset::AlphaCentauriTriple => {
                 "Our nearest interstellar neighbor: eccentric G2V/K1V binary Alpha Centauri AB (23.4 AU, e=0.518, 79.9 yr) with S-type habitable worlds and distant M5.5V flare star Proxima Centauri hosting Proxima b & d."
             }
+            ScenarioPreset::DyingSunExodus => {
+                "An aging 1.0 M☉ subgiant Sun enters accelerated Red Giant ascent (2.2 → 180 L☉). As Earth's oceans boil and the Habitable Zone sweeps past Jupiter and Saturn, Europa and Titan thaw into temperate ocean worlds for humanity's outward exodus."
+            }
         }
     }
 
@@ -191,6 +199,7 @@ impl ScenarioPreset {
             ScenarioPreset::StellarFlybyDiskTheft => "stellar_flyby_theft",
             ScenarioPreset::Pds70MoonFactory => "pds70_moon_factory",
             ScenarioPreset::AlphaCentauriTriple => "alpha_centauri_triple",
+            ScenarioPreset::DyingSunExodus => "dying_sun",
         }
     }
 
@@ -215,6 +224,7 @@ impl ScenarioPreset {
             ScenarioPreset::StellarFlybyDiskTheft => "Flyby Disk Theft",
             ScenarioPreset::Pds70MoonFactory => "PDS 70",
             ScenarioPreset::AlphaCentauriTriple => "Alpha Centauri",
+            ScenarioPreset::DyingSunExodus => "Dying Sun",
         }
     }
 }
@@ -246,6 +256,7 @@ pub fn is_empty_swarm_preset(preset: ScenarioPreset, disk_mass: f64) -> bool {
             | ScenarioPreset::MolecularCloudCluster
             | ScenarioPreset::TidalDisruptionEvent
             | ScenarioPreset::AlphaCentauriTriple
+            | ScenarioPreset::DyingSunExodus
     ) || disk_mass <= 0.0
 }
 
@@ -279,6 +290,7 @@ pub fn scenario_preset_camera_pose(preset: ScenarioPreset) -> (f32, f32, f32) {
         ScenarioPreset::StellarFlybyDiskTheft => (165.0, 0.72, 0.68),
         ScenarioPreset::Pds70MoonFactory => (95.0, 0.75, 0.65),
         ScenarioPreset::AlphaCentauriTriple => (48.0, 0.72, 0.62),
+        ScenarioPreset::DyingSunExodus => (18.0, 0.785, 0.62),
     }
 }
 
@@ -345,6 +357,7 @@ fn spawn_scenario_preset(
         ScenarioPreset::AlphaCentauriTriple => {
             Some(spawn_alpha_centauri_triple_scenario(commands, disk_params))
         }
+        ScenarioPreset::DyingSunExodus => Some(spawn_dying_sun_exodus(commands, disk_params)),
     }
 }
 
@@ -753,7 +766,8 @@ pub fn handle_load_scenario_events(
         | ScenarioPreset::SagittariusAStar
         | ScenarioPreset::GalacticCollision
         | ScenarioPreset::TidalDisruptionEvent
-        | ScenarioPreset::AlphaCentauriTriple => {
+        | ScenarioPreset::AlphaCentauriTriple
+        | ScenarioPreset::DyingSunExodus => {
             disk_params.gas_disk_lifetime_yr = 0.0;
             0.0
         }

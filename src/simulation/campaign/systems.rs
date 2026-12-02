@@ -39,6 +39,7 @@ pub struct CampaignLaunchReset<'w, 's> {
     theia_state: Option<ResMut<'w, crate::simulation::accretion::TheiaImpactState>>,
     particle_swarm: Option<ResMut<'w, crate::rendering::particle_swarm::ParticleSwarmData>>,
     event_log: Option<ResMut<'w, crate::game::ui::types::CosmicEventLog>>,
+    scenario_state: Option<ResMut<'w, crate::simulation::scenarios::ActiveScenarioState>>,
 }
 
 fn clear_campaign_world_and_pools(
@@ -105,9 +106,16 @@ fn sync_campaign_swarm_and_camera(
     }
     let frame_r = match mission_id {
         CampaignMissionId::Exodus => 32.0,
-        CampaignMissionId::TheGrandTour => 18.0,
+        CampaignMissionId::TheGrandTour | CampaignMissionId::SolarTwilight => 18.0,
         CampaignMissionId::TheStellarForge | CampaignMissionId::GenesisWorld => 8.0,
     };
+    if let Some(scenario) = reset.scenario_state.as_deref_mut() {
+        scenario.scenario_time_years = 0.0;
+        scenario.migration_active = false;
+        if mission_id == CampaignMissionId::SolarTwilight {
+            scenario.current_preset = crate::simulation::scenarios::ScenarioPreset::DyingSunExodus;
+        }
+    }
     if let Some(mut cam) = reset.camera_query.iter_mut().next() {
         cam.surface_horizon_mode = false;
         cam.set_focus_au(bevy::math::DVec3::ZERO);
@@ -194,7 +202,15 @@ pub fn evaluate_campaign_objectives(
     mut science_data: ResMut<ScienceData>,
     sim_time: Res<SimTime>,
     time_warp: Res<TimeWarp>,
-    stars_query: Query<(&Mass, &IgnitionState, Option<&StellarEvolutionState>), With<CentralStar>>,
+    stars_query: Query<
+        (
+            &Mass,
+            &IgnitionState,
+            &Luminosity,
+            Option<&StellarEvolutionState>,
+        ),
+        With<CentralStar>,
+    >,
     bodies_query: Query<(
         Entity,
         &CelestialBody,
@@ -202,6 +218,11 @@ pub fn evaluate_campaign_objectives(
         Option<&PlanetaryClimate>,
         Option<&Temperature>,
         Option<&VolatileInventory>,
+    )>,
+    civ_query: Query<(
+        &SimPosition,
+        Option<&crate::simulation::biology::types::CivilizationState>,
+        Option<&BiosphereState>,
     )>,
     probes_query: Query<(Entity, &CelestialBody, &SimPosition, &SpaceProbe)>,
     mut complete_events: MessageWriter<CampaignMissionCompletedEvent>,
@@ -230,6 +251,9 @@ pub fn evaluate_campaign_objectives(
         CampaignMissionId::Exodus => {
             eval_exodus(&mut campaign_state, &stars_query, &probes_query);
         }
+        CampaignMissionId::SolarTwilight => {
+            eval_solar_twilight(&mut campaign_state, &stars_query, &civ_query);
+        }
     }
 
     check_mission_completion(
@@ -243,7 +267,15 @@ pub fn evaluate_campaign_objectives(
 
 fn eval_stellar_forge(
     state: &mut CampaignState,
-    stars_query: &Query<(&Mass, &IgnitionState, Option<&StellarEvolutionState>), With<CentralStar>>,
+    stars_query: &Query<
+        (
+            &Mass,
+            &IgnitionState,
+            &Luminosity,
+            Option<&StellarEvolutionState>,
+        ),
+        With<CentralStar>,
+    >,
     bodies_query: &Query<(
         Entity,
         &CelestialBody,
@@ -254,7 +286,7 @@ fn eval_stellar_forge(
     )>,
 ) {
     // 1. Check central star mass and ignition
-    if let Some((star_mass, ignition, _)) = stars_query.iter().next() {
+    if let Some((star_mass, ignition, _, _)) = stars_query.iter().next() {
         if let Some(obj) = state.objectives.iter_mut().find(|o| o.id == "forge_mass") {
             obj.current_value = star_mass.0;
             if star_mass.0 >= obj.target_value {
@@ -439,7 +471,15 @@ fn eval_grand_tour(
 
 fn eval_exodus(
     state: &mut CampaignState,
-    stars_query: &Query<(&Mass, &IgnitionState, Option<&StellarEvolutionState>), With<CentralStar>>,
+    stars_query: &Query<
+        (
+            &Mass,
+            &IgnitionState,
+            &Luminosity,
+            Option<&StellarEvolutionState>,
+        ),
+        With<CentralStar>,
+    >,
     probes_query: &Query<(Entity, &CelestialBody, &SimPosition, &SpaceProbe)>,
 ) {
     // 1. Count escaped spacecraft (> 200 AU), including both pre-spawned Ark Colony Ships
@@ -462,7 +502,7 @@ fn eval_exodus(
     }
 
     // 2. Check if supernova occurred before evacuation completed
-    let is_supernova = stars_query.iter().any(|(_, _, opt_evo)| {
+    let is_supernova = stars_query.iter().any(|(_, _, _, opt_evo)| {
         opt_evo.is_some_and(|e| {
             matches!(
                 e.phase,
@@ -491,6 +531,86 @@ fn eval_exodus(
                     .to_string(),
             );
         } else if evacuation_done {
+            obj.current_value = 1.0;
+            obj.is_completed = true;
+        }
+    }
+}
+
+fn eval_solar_twilight(
+    state: &mut CampaignState,
+    stars_query: &Query<
+        (
+            &Mass,
+            &IgnitionState,
+            &Luminosity,
+            Option<&StellarEvolutionState>,
+        ),
+        With<CentralStar>,
+    >,
+    civ_query: &Query<(
+        &SimPosition,
+        Option<&crate::simulation::biology::types::CivilizationState>,
+        Option<&BiosphereState>,
+    )>,
+) {
+    let star_lum = stars_query
+        .iter()
+        .next()
+        .map_or(0.0, |(_, _, lum, _)| lum.0);
+    if let Some(obj) = state
+        .objectives
+        .iter_mut()
+        .find(|o| o.id == "twilight_hz_shift")
+    {
+        obj.current_value = star_lum;
+        if star_lum >= obj.target_value {
+            obj.is_completed = true;
+        }
+    }
+
+    let outer_colonies = civ_query
+        .iter()
+        .filter(|(pos, opt_civ, _)| pos.0.length() >= 4.5 && opt_civ.is_some_and(|c| c.is_colony))
+        .count();
+    if let Some(obj) = state
+        .objectives
+        .iter_mut()
+        .find(|o| o.id == "twilight_relocate")
+    {
+        obj.current_value = outer_colonies as f64;
+        if outer_colonies >= obj.target_value as usize {
+            obj.is_completed = true;
+        }
+    }
+
+    let living_outer_sanctuaries = civ_query
+        .iter()
+        .filter(|(pos, opt_civ, opt_bio)| {
+            pos.0.length() >= 4.5
+                && (opt_civ.is_some_and(|c| c.is_colony)
+                    || opt_bio.is_some_and(|b| {
+                        b.biomass_coverage_frac > 0.05 || b.hydrothermal_biomass > 0.05
+                    }))
+        })
+        .count();
+    let any_living_civ = civ_query.iter().any(|(_, opt_civ, opt_bio)| {
+        opt_civ.is_some()
+            || opt_bio
+                .is_some_and(|b| b.biomass_coverage_frac > 0.05 || b.hydrothermal_biomass > 0.05)
+    });
+
+    if let Some(obj) = state
+        .objectives
+        .iter_mut()
+        .find(|o| o.id == "twilight_survive")
+    {
+        if !any_living_civ {
+            obj.is_failed = true;
+            state.failure_reason = Some(
+                "All biospheres and colonies perished during the Red Giant ascent!".to_string(),
+            );
+        } else if star_lum >= 50.0 && living_outer_sanctuaries >= 1 {
             obj.current_value = 1.0;
             obj.is_completed = true;
         }

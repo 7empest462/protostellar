@@ -38,6 +38,8 @@ mod comets;
 mod cosmic_hazards_tests;
 #[path = "simulation_tests/cross_scenario_smoke.rs"]
 mod cross_scenario_smoke;
+#[path = "simulation_tests/dying_sun_exodus.rs"]
+mod dying_sun_exodus;
 #[path = "simulation_tests/economy_tests.rs"]
 mod economy_tests;
 #[path = "simulation_tests/elemental_chemistry.rs"]
