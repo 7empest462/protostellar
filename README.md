@@ -44,7 +44,7 @@
 3. [🌌 Sandbox Scenario Library](#-sandbox-scenario-library)
 4. [⌨️ Master Controls & Shortcuts Reference Card](#️-master-controls--shortcuts-reference-card)
 5. [🏗️ Project Architecture](#️-project-architecture)
-6. [🧪 Automated Test Suite (767 Tests)](#-automated-test-suite-767-tests)
+6. [🧪 Automated Test Suite (896 Tests)](#-automated-test-suite-896-tests)
 7. [⚡ Getting Started](#-getting-started)
 8. [📜 License](#-license)
 
@@ -133,6 +133,14 @@ Protostellar has evolved far beyond an N-body gravity toy into a comprehensive a
 - **12-Node Technology Tree & Progression Mode**: Unlock astrophysics, terraforming, and megastructure tiers via Science Data (`[Shift + T]`), or toggle freely in Sandbox Mode.
 - **Proportional 3D Metallic Megastructures**: Custom PBR Cook-Torrance GGX shader (`megastructure.wesl`) and geodesic hexagonal shield shader (`planetary_shield.wesl`) driving host-hugging **Orbital Habitat Rings** (`1.22..1.30 × R`), free-flying JWST-style hexagonal **Orbital Solar Mirrors** (`1.54 × R`), **Planetary Shields** (`1.12 × R`), **Dyson Swarms**, and **Shkadov Stellar Engines**. Both the Orbital Ring and Solar Mirrors remain visible arching overhead when exploring in **Surface View (`[Shift + V]`)**!
 - **GPU Disk Nucleation & Procedural Soundscape**: Real-time GPU protoplanetary disk nucleation compute pass (`particle_nucleate.wgsl`) and procedural multi-track cosmic & surface ambience audio (`src/game/audio/`, toggle **`[M]`**).
+
+### 14. Elemental Chemistry, Subsurface Ocean Biospheres, Ballistic Probes, Colony Arks & Shkadov Steering (Milestones 5–11)
+- **12-Species Elemental & Chemical Inventory**: Every star, planet, moon, and minor body tracks exact mass-conserving fractions across 12 astrophysical species ($\text{H}_2, \text{He}, \text{N}_2, \text{CH}_4, \text{NH}_3, \text{CO}_2, \text{H}_2\text{O}$, organics, silicates, $\text{Fe}, \text{Ni}$, trace metals) with snow-line condensation fronts, preferential light-gas photoevaporation, exact merger mixing, Inspector breakdowns, and CSV export.
+- **Tidal Subsurface Ocean Biospheres**: Icy moons far outside the stellar Habitable Zone (e.g., Europa, Enceladus, procedural exomoons) maintain tidally heated liquid subsurface oceans and evolve hydrothermal biospheres visualized in **Cutaway View (`[Shift + X]`)** and sampled by landed Rovers.
+- **Ballistic Hohmann & Gravity-Assist Probes**: Choose between `FastKinematic` and `BallisticTransfer` guidance for `SpaceProbe` missions riding real N-body trajectories with mid-course corrections, giant-planet slingshot $\Delta v$ boosts, and sphere-of-influence capture burns.
+- **Autonomous Interplanetary Colony Arks**: Kardashev Type I+ civilizations autonomously design and launch rotating-habitat `ColonyArk` vessels to colonize neighboring worlds and thawing icy moons.
+- **Interactive Shkadov Stellar Engine**: Steer entire star systems through space with radiation-pressure thrust ($F = \eta L_\star / c$) on Dyson-equipped stars while bound planets and moons co-accelerate gravitationally.
+- **Canonical Solar System Moons, Captured Moonlets & Disk Overhaul**: All 8 canonical moons (**Phobos, Deimos, Io, Europa, Ganymede, Callisto, Enceladus, Titan**) spawn on both startup and `SolarNebulaMmsn` load with authentic Cassini/Galileo shaders, lumpy physically-rotating meshes for Phobos & Deimos, post-ignition asteroid belt & captured moonlet coalescence, and a vivid spiral protoplanetary disk visible from above, edge-on, and **Surface Horizon Mode (`[Shift + V]`)**.
 
 ## 🎮 Flight Manual & How to Access Everything In-Game
 
@@ -570,6 +578,18 @@ Switch scenarios instantly via the top Scenarios Bar or hotkeys (`F1`–`F11`):
 | **Sagittarius A\* (Galactic Center)** | `[HUD]` | $4.3 \times 10^6\ M_\odot$ supermassive black hole at true Schwarzschild scale ($0.085\text{ AU}$) orbited by relativistic S-stars (S2, S4714, S62, S0-102) and G2 gas cloud. |
 | **Giant Molecular Cloud (GMC)** | `[HUD]` | Volumetric 3D raymarched star-forming nebula with GPU Eulerian hydrodynamics, Jeans collapse, Pop-III primordial hypergiants ($75 - 280\ M_\odot$), direct-collapse IMBH seeds, dynamic galactic nucleus handover, and Bondi-Hoyle super-Eddington accretion into supermassive black holes. |
 | **Milky Way & Andromeda Collision** | `[HUD]` | GPU N-body spiral galaxies bound in NFW dark matter halos with 4-arm Lin-Shu spiral density waves and tidal tail mergers. |
+| **Tidal Disruption Spaghetti (TDE)** | `[HUD]` | A doomed red giant plunges inside a Supermassive Black Hole's Roche limit, tearing into a glowing accretion stream and flare. |
+| **Stellar Flyby Disk Theft** | `[HUD]` | An inclined hyperbolic $4.2\ M_\odot$ B-star sweeps past a young solar disk, tearing tidal spiral arms, detaching Sedna-like orbits, and capturing stolen disk material. |
+| **PDS 70 Moon Factory** | `[HUD]` | ALMA-imaged K7 T-Tauri star with an $18\text{–}42\text{ AU}$ resonant cavity carved by PDS 70b & 70c, hosting active circumplanetary moon-forming sub-disks. |
+| **Alpha Centauri AB + Proxima Triple** | `[HUD]` | Eccentric G2V/K1V binary Alpha Centauri AB ($23.4\text{ AU}$, $e=0.518$, $79.9\text{ yr}$) with S-type habitable worlds and distant M5.5V flare star Proxima Centauri hosting Proxima b & d. |
+| **Dying Sun: Billion-Year Exodus** | `[HUD]` | Mature $10.5\text{ Gyr}$ Solar System orbiting an aging $1.0\ M_\odot$ subgiant ascending the Red Giant Branch ($2.2 \to 180\ L_\odot$), boiling Earth while thawing Europa and Titan into temperate ocean worlds. |
+
+### 🎯 Campaign Missions (`[Shift + M]`)
+1. **The Stellar Forge** — Accrete mass into a brown dwarf until core hydrogen fusion ignites ($M \ge 0.080\ M_\odot$) while protecting inner rocky embryos.
+2. **Genesis World** — Warm and hydrate a frozen airless world into a sustained $50\text{ Myr}$ ocean biosphere.
+3. **The Grand Tour** — Pilot Voyager III across 4 distinct major planets via gravitational slingshot flybys.
+4. **Exodus: Supernova** — Evacuate 2+ vessels beyond $200\text{ AU}$ before $20\ M_\odot$ Betelgeuse Secundus detonates at $2,000\text{ yr}$.
+5. **Solar Twilight: Red Giant Exodus** — Relocate humanity via Colony Arks to an outer world or thawing icy moon ($\ge 4.5\text{ AU}$) and preserve civilization as the Dying Sun climbs past $50\ L_\odot$.
 
 ---
 
@@ -689,7 +709,7 @@ protostellar/
 │   │   ├── predictor.rs          # Real-time Keplerian trajectory predictor & encounter forecaster
 │   │   ├── probes/               # Autonomous Orbiters, geodesic surface Rovers, 3D meshes & Raman assays
 │   │   ├── relativity/           # 1PN precession, GW Peters orbital decay, relativistic jets & TDEs
-│   │   ├── scenarios/            # 16 scenario presets (Solar, Genesis, TRAPPIST, Kepler-16, Sag A*, Galaxy, etc.)
+│   │   ├── scenarios/            # 19 scenario presets (Solar, Genesis, TRAPPIST, Alpha Cen, Dying Sun, etc.)
 │   │   ├── serialization/        # System JSON save/load serializer & round-trip state restoration
 │   │   ├── space_weather/        # CMEs, stellar flares, magnetospheric stand-off & auroral ovals
 │   │   ├── telemetry.rs          # Symplectic energy auditing, metrics history & CSV export
@@ -711,17 +731,22 @@ protostellar/
 │   │   └── time_control.rs       # Time warp, pause, speed stepping
 │   └── utils/                    # Astronomical constants, Kepler solvers, DVec3 conic evaluators
 └── tests/
-    ├── simulation_tests.rs       # Master integration test harness (708 tests)
+    ├── simulation_tests.rs       # Master integration test harness (771 tests)
+    ├── e2e_audit_suite.rs        # Cross-subsystem E2E audit & regression suite (52 tests)
     ├── e2e_gmc_tests.rs          # End-to-end GMC fluid & promotion tests (50 tests)
     ├── challenge_m1_tests.rs     # M1 challenge physics & orbital verification (9 tests)
-    └── simulation_tests/         # 86 specialized test suites covering 767 total automated tests
+    ├── pop3_retention_tests.rs   # Pop-III hypergiant & remnant retention tests (7 tests)
+    ├── subsystem_audit_fixes_tests.rs # UI, predictor, probe & serialization audit tests (7 tests)
+    └── simulation_tests/         # Specialized test suites totaling 896 automated tests
 ```
 
 ---
 
-## 🧪 Automated Test Suite (767 Tests)
+## 🧪 Automated Test Suite (896 Tests)
 
-Protostellar enforces rigorous physical and visual validity through **767 comprehensive integration tests** (`708` in `simulation_tests`, `50` in `e2e_gmc_tests`, and `9` in `challenge_m1_tests`):
+Protostellar enforces rigorous physical and visual validity through **896 comprehensive automated tests** (`771` in `simulation_tests`, `52` in `e2e_audit_suite`, `50` in `e2e_gmc_tests`, `9` in `challenge_m1_tests`, `7` in `pop3_retention_tests`, and `7` in `subsystem_audit_fixes_tests`):
+
+- **Milestones 5–11 & Planetary Physics Hardening**: Verifies 12-species `ElementalComposition` mass conservation and preferential photoevaporation, Alpha Centauri AB + Proxima multi-star habitability, tidal subsurface ocean biospheres, ballistic Hohmann/gravity-assist probes, autonomous `ColonyArk` expansion, interactive Shkadov Thruster acceleration, `DyingSunExodus` Red Giant ascent + `SolarTwilight` campaign victory/serialization, post-ignition asteroid belt & captured moonlet nucleation, and 150-year `100x`-warp survival of all 8 canonical Solar System moons.
 
 - **True 1:1 Scale, Floating Origin & Proportional Megastructures**: Verifies zoom-invariant linear physical radii across stars, planets, moons, comets, and remnants; `RenderOrigin` centering and Earth–Moon separation precision; host-hugging planetary megastructures, free-flying JWST mirrors, and Surface View overhead visibility.
 - **Universal Civilizations, Crises, 12-Node Tech Tree & "Black Marble" Shaders**: Verifies open-biosphere vs. pressurized domed colony bootstrapping (Earth, Mars, Moon), explicit Ring/Mirror/Shield toggles, Great Filter crisis lifecycles, save/load round-trips, and Naga WESL validation of Black Marble city webs, cloud underglow, phytoplankton blooms, and `557.7 nm` airglow.
