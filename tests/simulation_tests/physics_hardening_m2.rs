@@ -308,11 +308,9 @@ fn test_m2_multi_star_xuv_escape_factor_of_4_age_offset_and_exponential_clamp() 
     );
 }
 
-/// M#6 & M#7: Earth GOE/oxygen/vegetation curves stay gated to Earth only (never Mars/Venus),
-/// and technosignature requires a mature biosphere + evolutionary dwell time.
+/// M#6: Earth GOE/oxygen/vegetation curves stay gated to Earth only (never Mars/Venus).
 #[test]
-fn test_m2_geology_earth_only_goe_and_mature_biosphere_technosignature() {
-    // 1. Geology archetype gating
+fn test_m2_geology_earth_only_goe() {
     let mut geo_app = App::new();
     geo_app.insert_resource(SimTime {
         elapsed_years: 4.5e9,
@@ -395,8 +393,11 @@ fn test_m2_geology_earth_only_goe_and_mature_biosphere_technosignature() {
         venus_geo.ocean_oxidation_progress, 0.0,
         "Venus must not inherit Earth's ocean oxidation curve"
     );
+}
 
-    // 2. Mature biosphere + evolutionary dwell gating for technosignature
+/// M#7: Technosignature requires a mature biosphere + evolutionary dwell time.
+#[test]
+fn test_m2_mature_biosphere_technosignature() {
     let mut bio_app = App::new();
     bio_app.insert_resource(SimTime {
         elapsed_years: 2_000_000.0,

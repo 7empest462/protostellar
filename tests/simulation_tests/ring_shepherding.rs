@@ -170,3 +170,28 @@ fn volumetric_ring_boulder_planet_umbra_shadow_and_local_pos() {
     assert!((pos.x - 1.80).abs() < 1e-4);
     assert!(pos.y.abs() < 1e-4);
 }
+
+#[test]
+fn volumetric_ring_particles_and_shepherd_systems_have_no_bevy_query_conflicts() {
+    use bevy::prelude::*;
+    use protostellar::rendering::bodies::setup_visual_assets;
+    use protostellar::rendering::effects::ring_particles::sync_volumetric_ring_particles;
+    use protostellar::simulation::accretion::ring_shepherding::update_shepherd_moon_ring_gaps;
+    use protostellar::simulation::resources::TimeWarp;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.add_plugins(bevy::asset::AssetPlugin::default());
+    app.init_asset::<Mesh>();
+    app.init_asset::<StandardMaterial>();
+    app.init_resource::<TimeWarp>();
+    app.add_systems(Startup, setup_visual_assets);
+    app.add_systems(
+        Update,
+        (
+            update_shepherd_moon_ring_gaps,
+            sync_volumetric_ring_particles,
+        ),
+    );
+    app.update();
+}

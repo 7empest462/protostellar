@@ -19,11 +19,12 @@ use crate::simulation::components::*;
 use crate::simulation::resources::SimTime;
 
 /// Number of reusable 3D ice-boulder entities in the volumetric ring pool.
-pub const VOLUMETRIC_RING_PARTICLE_COUNT: usize = 160;
+pub const VOLUMETRIC_RING_PARTICLE_COUNT: usize = 220;
 
-/// Camera distance threshold (in multiples of `ring_outer_vis`) below which the
-/// 3D ring boulder field activates.
-pub const RING_PARTICLE_ACTIVATION_MULT: f32 = 6.5;
+/// Distance from the camera to the ring disk surface (in multiples of `ring_outer_vis`)
+/// below which the 3D ice-boulder field resolves. Keeps full-planet views crisp and
+/// activates only when skimming or flying into the ring plane.
+pub const RING_PARTICLE_ACTIVATION_MULT: f32 = 0.42;
 
 /// Marker and deterministic orbital seed for a pooled 3D ring boulder.
 #[derive(Component, Debug, Clone, Copy)]
@@ -170,7 +171,7 @@ fn ensure_boulder_pool(
         let radial_u = 0.03 + raw_u * 0.96;
         let angle_seed = hash_seed(i, 2) * TAU;
         let height_seed = hash_seed(i, 3) * 2.0 - 1.0;
-        let size_seed = 0.45 + hash_seed(i, 4).powi(2) * 1.35;
+        let size_seed = 0.25 + hash_seed(i, 4).powi(3) * 1.10;
         let axis = Vec3::new(
             hash_seed(i, 5) * 2.0 - 1.0,
             hash_seed(i, 6) * 2.0 - 1.0,
@@ -240,28 +241,26 @@ fn find_closest_ring_host(
             resolve_effective_ring_ratios_for_body(ring_sys, radius.0, &body.name);
         let inner_vis = planet_vis_r * inner_ratio;
         let outer_vis = planet_vis_r * outer_ratio;
-        let cam_dist = cam_pos.distance(tf.translation);
-        let max_dist = if surface_horizon_mode {
-            outer_vis * (RING_PARTICLE_ACTIVATION_MULT * 1.4)
-        } else {
-            outer_vis * RING_PARTICLE_ACTIVATION_MULT
-        };
-        if cam_dist > max_dist {
-            continue;
-        }
-        let ratio = cam_dist / outer_vis.max(1e-6);
+        let cam_local = tf.rotation.inverse() * (cam_pos - tf.translation);
+        let cam_r = cam_local.x.hypot(cam_local.z);
+        let radial_gap = (cam_r - cam_r.clamp(inner_vis, outer_vis)).abs();
+        let dist_to_ring = radial_gap.hypot(cam_local.y);
         let fade_hi = if surface_horizon_mode {
-            RING_PARTICLE_ACTIVATION_MULT * 1.4
+            RING_PARTICLE_ACTIVATION_MULT * 1.35
         } else {
             RING_PARTICLE_ACTIVATION_MULT
         };
-        let fade_lo = fade_hi * 0.58;
-        let t = ((fade_hi - ratio) / (fade_hi - fade_lo).max(0.1)).clamp(0.0, 1.0);
+        let ratio = dist_to_ring / outer_vis.max(1e-6);
+        if ratio > fade_hi {
+            continue;
+        }
+        let fade_lo = fade_hi * 0.38;
+        let t = ((fade_hi - ratio) / (fade_hi - fade_lo).max(0.05)).clamp(0.0, 1.0);
         let proximity_alpha = t * t * (3.0 - 2.0 * t);
 
-        if best.as_ref().is_none_or(|(d, _)| cam_dist < *d) {
+        if best.as_ref().is_none_or(|(d, _)| dist_to_ring < *d) {
             best = Some((
-                cam_dist,
+                dist_to_ring,
                 ActiveRingHost {
                     transform: *tf,
                     planet_vis_r,
@@ -289,8 +288,14 @@ pub fn sync_volumetric_ring_particles(
     mut pool: Local<VolumetricRingParticlePool>,
     (time, sim_time, visual_assets): (Res<Time>, Option<Res<SimTime>>, Res<VisualAssets>),
     mut materials: ResMut<Assets<StandardMaterial>>,
-    camera_query: Query<(&Transform, Option<&PanOrbitCamera>), With<Camera3d>>,
-    stars_query: Query<(&Transform, &CelestialBody), With<VisualBody>>,
+    camera_query: Query<
+        (&Transform, Option<&PanOrbitCamera>),
+        (With<Camera3d>, Without<VolumetricRingBoulder>),
+    >,
+    stars_query: Query<
+        (&Transform, &CelestialBody),
+        (With<VisualBody>, Without<VolumetricRingBoulder>),
+    >,
     ring_hosts_query: Query<
         (&CelestialBody, &PlanetaryRingSystem, &Radius, &Transform),
         (With<VisualBody>, Without<VolumetricRingBoulder>),
@@ -302,7 +307,7 @@ pub fn sync_volumetric_ring_particles(
             &mut Visibility,
             &mut MeshMaterial3d<StandardMaterial>,
         ),
-        Without<VisualBody>,
+        (Without<VisualBody>, Without<Camera3d>),
     >,
 ) {
     let Some((cam_tf, opt_cam)) = camera_query.iter().next() else {
@@ -363,7 +368,7 @@ pub fn sync_volumetric_ring_particles(
     // Camera azimuth in planet-local equatorial plane for dense near-camera sector clustering
     let cam_local = inv_rot * (cam_tf.translation - host.transform.translation);
     let cam_theta = cam_local.z.atan2(cam_local.x);
-    let base_boulder_scale = (host.outer_vis * 0.0042).max(1e-5) * host.proximity_alpha;
+    let base_boulder_scale = (host.outer_vis * 0.00055).max(1e-6) * host.proximity_alpha;
 
     for (boulder, mut tf, mut vis, mut mat_handle) in boulders_query.iter_mut() {
         if host.proximity_alpha <= 0.01
@@ -378,8 +383,8 @@ pub fn sync_volumetric_ring_particles(
         let raw_theta =
             compute_ring_boulder_orbit_angle(boulder.angle_seed, boulder.radial_u, elapsed);
         let theta = if boulder.near_camera_sector {
-            // Wrap Keplerian motion smoothly inside a ±0.85 rad arc around the camera
-            let arc_half = 0.85_f32;
+            // Wrap Keplerian motion smoothly inside a tight ±0.30 rad arc around the camera
+            let arc_half = 0.30_f32;
             let wrapped = (raw_theta.rem_euclid(arc_half * 2.0)) - arc_half;
             cam_theta + wrapped
         } else {
