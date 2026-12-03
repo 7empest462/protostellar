@@ -152,10 +152,13 @@ fn evaluate_canonical_terrestrial_elevation(p_surf: vec3<f32>, sub: f32) -> f32 
         let aphrodite = 0.18 * smoothstep(0.44, 0.12, d_aphro);
         return 0.40 + ishtar + aphrodite + fbm(p * 6.0) * 0.16 + ridge_noise(p * 12.0) * 0.10;
     } else if (sub == 6.0) {
-        // GANYMEDE (Grooved Tectonic Sulci vs Dark Cratered Regiones)
+        // GANYMEDE (Directional Grooved Tectonic Sulci vs Heavily Cratered Dark Regiones)
         let regio_mask = smoothstep(0.42, 0.58, fbm(p * 2.8 + vec3<f32>(0.4, 1.1, -0.7)));
-        let sulci_grooves = ridge_noise(p * 28.0) * 0.055 * (1.0 - regio_mask);
-        return 0.42 + sulci_grooves + fbm(p * 12.0) * 0.08;
+        let groove = sin(dot(p, vec3<f32>(16.0, 28.0, -12.0)) + fbm(p * 5.0) * 5.2) * 0.028 * (1.0 - regio_mask);
+        let v_reg = voronoi3(p * 10.5, 0.0);
+        let reg_craters = (-0.052 * smoothstep(0.22, 0.05, v_reg.x)
+            + 0.032 * exp(-pow((v_reg.x - 0.23) / 0.045, 2.0))) * regio_mask;
+        return 0.42 + groove + reg_craters + (fbm(p * 12.0) - 0.5) * 0.07;
     } else if (sub == 7.0) {
         // CALLISTO (Ancient Saturated Multi-Scale Craters + Valhalla & Asgard Multi-Ring Basins)
         let warp_vec = vec3<f32>(

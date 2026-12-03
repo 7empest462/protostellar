@@ -1518,6 +1518,36 @@ fn evaluate_volcanic_calderas(
     let cal_cell = ridge_noise(p_surf * 18.0);
     let cal_mask = smoothstep(0.68, 0.92, cal_noise) * smoothstep(0.38, 0.76, cal_cell);
 
+    if (is_sulfur_world) {
+        // Io-class global mottled sulfur-yellow, chartreuse-gold, and chalky white SO2 frost plains
+        let p_io = normalize(p_surf);
+        let mottle = fbm(p_io * 5.5);
+        let fine_s = fbm(p_io * 16.0);
+        let so2_frost = vec3<f32>(0.93, 0.94, 0.89);
+        let sulfur_yellow = vec3<f32>(0.90, 0.80, 0.24);
+        let sulfur_ochre = vec3<f32>(0.76, 0.56, 0.16);
+        let polar_umber = vec3<f32>(0.48, 0.34, 0.14);
+        var io_base = mix(sulfur_ochre, sulfur_yellow, smoothstep(0.25, 0.75, mottle));
+        io_base = mix(io_base, so2_frost, smoothstep(0.62, 0.86, fine_s) * 0.55);
+        io_base = mix(io_base, polar_umber, smoothstep(0.68, 0.92, abs(p_io.y)) * 0.55);
+
+        // Iconic Pele crimson-orange pyroclastic fallout ring (~1,200 km diameter)
+        let d_pele = length(p_io - vec3<f32>(0.72, -0.32, 0.61));
+        let pele_ring = exp(-pow((d_pele - 0.22) / 0.065, 2.0)) * (0.75 + 0.25 * fine_s);
+        let pele_vent = smoothstep(0.045, 0.012, d_pele);
+        io_base = mix(io_base, vec3<f32>(0.78, 0.20, 0.06), pele_ring * 0.82);
+        io_base = mix(io_base, vec3<f32>(0.05, 0.04, 0.05), pele_vent * 0.95);
+
+        // Iconic Loki Patera dark basaltic horseshoe lava lake with glowing shoreline
+        let d_loki = length(p_io - vec3<f32>(-0.62, 0.22, 0.75));
+        let loki_lake = smoothstep(0.11, 0.04, d_loki) * smoothstep(0.015, 0.045, length(p_io - vec3<f32>(-0.58, 0.24, 0.77)));
+        let loki_rim_glow = exp(-pow((d_loki - 0.09) / 0.018, 2.0));
+        io_base = mix(io_base, vec3<f32>(0.04, 0.04, 0.05), loki_lake * 0.95);
+        res.color = mix(res.color, io_base, 0.85);
+        let landmark_glow = (pele_vent * 0.9 + loki_rim_glow * 0.7) * (2.2 + sin(time * 3.2) * 0.4);
+        res.emissive += vec3<f32>(1.45, 0.48, 0.06) * landmark_glow;
+    }
+
     if (cal_mask > 0.005) {
         let caldera_active = clamp(cal_mask * (lava_frac * 3.5 + select(0.0, 0.25, is_sulfur_world)), 0.0, 1.0);
 
@@ -1616,14 +1646,30 @@ fn evaluate_cryotectonic_fractures(
     let fine_line = pow(ridge_noise(arc_coord_1 * 2.1 + vec3<f32>(3.7, -1.2, 2.4)), 8.0);
     let micro_cracks = fine_line * smoothstep(0.18, 0.65, chaos_belt);
 
-    let salt_stain_color = vec3<f32>(0.56, 0.29, 0.16);
-    let dark_tholin_vein = vec3<f32>(0.38, 0.16, 0.09);
+    let salt_stain_color = vec3<f32>(0.58, 0.30, 0.16);
+    let dark_tholin_vein = vec3<f32>(0.36, 0.15, 0.08);
+    let bright_median_ice = vec3<f32>(0.93, 0.95, 0.98);
 
-    let fracture_intensity = clamp(double_ridge * 0.92 + micro_cracks * 0.38, 0.0, 1.0);
+    // Europa Conamara Chaos terrain & hydrated-salt reddish lenticulae domes (Galileo mosaic)
+    let v_lent = voronoi3(p_stress * 14.5, 0.0);
+    let chaos_patch = smoothstep(0.56, 0.80, fbm(p_surf * 4.2 + vec3<f32>(2.1, -1.4, 0.7)));
+    let lenticulae = smoothstep(0.22, 0.05, v_lent.x) * chaos_patch;
+    if (lenticulae > 0.01) {
+        res.color = mix(res.color, salt_stain_color * 0.92, lenticulae * 0.62);
+        res.roughness = mix(res.roughness, 0.78, lenticulae * 0.6);
+    }
+
+    let fracture_intensity = clamp(double_ridge * 0.94 + micro_cracks * 0.42, 0.0, 1.0);
     if (fracture_intensity > 0.01) {
-        let vein_blend = mix(salt_stain_color, dark_tholin_vein, clamp(double_ridge * 0.7 + micro_cracks, 0.0, 1.0));
-        res.color = mix(res.color, vein_blend, fracture_intensity * 0.72);
-        res.roughness = mix(res.roughness, 0.86, fracture_intensity);
+        // Double-ridge profile: reddish-ochre hydrated-salt margins flanking a crisp bright icy central ridge
+        let median_ridge = smoothstep(0.76, 0.94, double_ridge);
+        let vein_blend = mix(
+            mix(salt_stain_color, dark_tholin_vein, clamp(double_ridge * 0.75 + micro_cracks, 0.0, 1.0)),
+            bright_median_ice,
+            median_ridge * 0.55
+        );
+        res.color = mix(res.color, vein_blend, fracture_intensity * 0.76);
+        res.roughness = mix(res.roughness, 0.84, fracture_intensity * (1.0 - median_ridge * 0.5));
     }
 
     // 2. South Polar Tiger Stripes & Hydrothermal Cryo-Vent Glow (Enceladus style)
@@ -2435,26 +2481,40 @@ fn evaluate_outer_moon_landmarks(
     var c_alpha = 0.0;
 
     if (t_sub == 6.0) {
-        // GANYMEDE (Dark Galileo/Marius Regio Polygons vs Bright Woven Uruk/Tiamat Sulci & Polar Frost Caps)
+        // GANYMEDE (Dark Cratered Galileo/Marius Regio Polygons vs Directional Grooved Uruk/Tiamat Sulci,
+        // Magnetospheric Polar Frost Caps & Feathery Tros/Osiris Water-Ice Ray Craters)
         let d_galileo = length(p - vec3<f32>(-0.62, 0.42, 0.66));
         let d_marius = length(p - vec3<f32>(0.74, 0.14, -0.66));
-        let regio_poly = smoothstep(0.46, 0.60, fbm_lod(p * 2.8 + vec3<f32>(0.4, 1.1, -0.7))
-            + smoothstep(0.45, 0.15, d_galileo) * 0.35 + smoothstep(0.38, 0.12, d_marius) * 0.30);
-        let dark_regio = vec3<f32>(0.26, 0.22, 0.19) * (0.86 + micro * 0.28);
-        let sulci_lanes = ridge_noise(p * 28.0) * 0.5 + 0.5;
-        let bright_sulci = mix(vec3<f32>(0.58, 0.55, 0.50), vec3<f32>(0.76, 0.74, 0.70), sulci_lanes);
+        let regio_poly = smoothstep(0.45, 0.59, fbm_lod(p * 2.8 + vec3<f32>(0.4, 1.1, -0.7))
+            + smoothstep(0.46, 0.14, d_galileo) * 0.38 + smoothstep(0.38, 0.12, d_marius) * 0.32);
+
+        // Ancient dark cocoa-brown cratered Regiones with bright icy fresh crater spots
+        let v_reg_lg = voronoi3(p * 10.5, 0.0);
+        let v_reg_sm = voronoi3(p * 24.0 + vec3<f32>(1.6, -2.1, 0.9), 0.0);
+        let reg_bowl = smoothstep(0.20, 0.04, v_reg_lg.x) * 0.6 + smoothstep(0.18, 0.03, v_reg_sm.x) * 0.4;
+        let reg_sparkle = smoothstep(0.16, 0.02, v_reg_sm.x) * smoothstep(0.50, 0.76, fbm_lod(p * 14.0));
+        var dark_regio = vec3<f32>(0.24, 0.195, 0.16) * (0.84 + micro * 0.32);
+        dark_regio = mix(dark_regio, dark_regio * 0.58, reg_bowl * 0.65);
+        dark_regio = mix(dark_regio, vec3<f32>(0.80, 0.84, 0.88), reg_sparkle * 0.72);
+
+        // Directional parallel-grooved bright icy-tan Uruk & Tiamat Sulci tectonic bands
+        let groove_wave = 0.5 + 0.5 * sin(dot(p, vec3<f32>(16.0, 28.0, -12.0)) + fbm_lod(p * 5.0) * 5.2);
+        let cross_groove = 0.5 + 0.5 * sin(dot(p, vec3<f32>(-14.0, 22.0, 18.0)) + fbm_lod(p * 6.5) * 4.0);
+        let sulci_lanes = mix(groove_wave, cross_groove, smoothstep(0.35, 0.65, fbm_lod(p * 3.2)));
+        let bright_sulci = mix(vec3<f32>(0.54, 0.50, 0.44), vec3<f32>(0.80, 0.77, 0.72), sulci_lanes);
         col = mix(bright_sulci, dark_regio, regio_poly);
 
         // Magnetospheric open-field-line Polar Frost Caps (above +-40 deg latitude)
         let polar_frost = smoothstep(0.58, 0.76, abs(p_tilted.y) + (fbm_lod(p * 8.0) - 0.5) * 0.08);
-        col = mix(col, vec3<f32>(0.80, 0.88, 0.95), polar_frost * 0.58);
+        col = mix(col, vec3<f32>(0.82, 0.90, 0.96), polar_frost * 0.60);
 
-        // Tros & Osiris gleaming water-ice ray craters
+        // Tros & Osiris gleaming water-ice ray craters with feathery radial ejecta
         let d_tros = length(p - vec3<f32>(0.84, 0.20, 0.50));
         let d_osiris = length(p - vec3<f32>(-0.48, -0.62, -0.62));
-        let ice_rays = smoothstep(0.18, 0.015, d_tros) + smoothstep(0.20, 0.015, d_osiris);
-        col = mix(col, vec3<f32>(0.94, 0.97, 1.0), clamp(ice_rays * 0.75, 0.0, 0.88));
-        rough = mix(0.42, 0.78, regio_poly);
+        let ray_feather = 0.55 + 0.45 * ridge_noise(p * 24.0);
+        let ice_rays = smoothstep(0.20, 0.015, d_tros) * ray_feather + smoothstep(0.22, 0.015, d_osiris) * ray_feather;
+        col = mix(col, vec3<f32>(0.95, 0.98, 1.0), clamp(ice_rays * 0.85, 0.0, 0.92));
+        rough = mix(0.40, 0.80, regio_poly * (1.0 - reg_sparkle * 0.6));
     } else if (t_sub == 7.0) {
         // CALLISTO (Ancient Dark Carbonaceous-Ice Crust, Saturated Multi-Scale Craters,
         // Bright Icy-White Impact Sparkles, and Valhalla & Asgard Multi-Ring Basins)
@@ -3284,10 +3344,19 @@ fn fragment(
             c3 = mix(c_belt_light, c_zone, t_ramp);
         }
 
-        // Equatorial festoons
+        // Equatorial festoons & Jovian Kelvin-Helmholtz turbulent belt-edge billows + brown barges
         if (festoon_mask > 0.01) {
-            let f_int = select(0.85, 0.12, is_saturn);
+            let f_int = select(0.88, 0.12, is_saturn);
             c3 = mix(c3, c_festoon, festoon_mask * f_int);
+        }
+        if (!is_saturn && !hide_clouds) {
+            let kh_billows = fbm_lod(p_gas * 22.0 + vec3<f32>(kh_shear * 2.4, warp_lat * 3.0, t * 0.015));
+            let belt_edge = smoothstep(0.28, 0.50, band_composite) * (1.0 - smoothstep(0.50, 0.72, band_composite));
+            c3 = mix(c3, mix(c_belt_dark, c_zone, kh_billows), belt_edge * 0.42 * band_lod);
+            // Compact dark reddish-brown cyclonic barges along the North Equatorial Belt (~16 deg N)
+            let neb_lat = exp(-pow((lat - 0.28) / 0.045, 2.0));
+            let barge_cell = smoothstep(0.74, 0.90, fbm_lod(vec3<f32>(p_gas.x * 16.0, lat * 42.0, p_gas.z * 16.0)));
+            c3 = mix(c3, vec3<f32>(0.24, 0.11, 0.06), neb_lat * barge_cell * 0.65 * band_lod);
         }
 
         // Polar hood transitions and circumpolar vortices
@@ -3409,23 +3478,36 @@ fn fragment(
         let ice_band_lod = 1.0 - smoothstep(0.35, 1.10, ice_band_deriv);
         let band = mix(0.5, sin(lat * 8.0 + swirl * (1.2 * ice_band_lod)) * 0.5 + 0.5, ice_band_lod);
         
-        let deep_cyan = vec3<f32>(0.08, 0.42, 0.75);
-        let bright_azure = vec3<f32>(0.32, 0.72, 0.96);
-        let methane_veil = mix(deep_cyan, bright_azure, band);
-        
+        // Differentiate Uranus (smooth pale robin's-egg cyan methane haze + bright seasonal polar hood)
+        // from Neptune (deep royal-azure / cobalt methane bands + bright cirrus streaks & Great Dark Spot).
+        let is_uranus_like = planet.storm_features.z <= 0.01 && planet.color_seed.g > 0.68;
+        let deep_col = select(vec3<f32>(0.05, 0.22, 0.64), vec3<f32>(0.50, 0.80, 0.86), is_uranus_like);
+        let bright_col = select(vec3<f32>(0.18, 0.48, 0.90), vec3<f32>(0.68, 0.90, 0.94), is_uranus_like);
+        let band_strength = select(1.0, 0.35, is_uranus_like);
+        var methane_veil = mix(deep_col, bright_col, mix(0.5, band, band_strength));
+        if (is_uranus_like) {
+            // Uranus creamy-cyan high-latitude photochemical polar hood (Voyager 2 / JWST)
+            let uranus_hood = smoothstep(0.48, 0.86, abs(lat) + (swirl - 0.5) * 0.08);
+            methane_veil = mix(methane_veil, vec3<f32>(0.84, 0.95, 0.96), uranus_hood * 0.52);
+        } else {
+            // Neptune subtle dark equatorial trough & bright polar cap
+            let nep_polar = smoothstep(0.72, 0.94, abs(lat));
+            methane_veil = mix(methane_veil, vec3<f32>(0.36, 0.66, 0.96), nep_polar * 0.35);
+        }
+
         // High-altitude methane cirrus clouds with fast prograde drift & Voyager-2 drop shadows onto lower deck
-        let ice_cloud_vis = select(1.0, 0.0, hide_clouds);
+        let ice_cloud_vis = select(1.0, 0.0, hide_clouds) * select(1.0, 0.22, is_uranus_like);
         let cirrus_coord = rotate_y(p_tilted, planet.spin_angle + t * 0.008 + jet_stream * 1.5);
         let cirrus = fbm_lod(cirrus_coord * 14.0);
-        let white_clouds = smoothstep(0.65, 0.85, cirrus) * ice_band_lod * ice_cloud_vis;
+        let white_clouds = smoothstep(0.64, 0.84, cirrus) * ice_band_lod * ice_cloud_vis;
 
         let ice_ndotl = dot(p_tilted, star_tilted);
         let ice_sun_tangent = (star_tilted - p_tilted * ice_ndotl) / clamp(ice_ndotl + 0.10, 0.18, 1.0);
         let cirrus_sh_coord = rotate_y(normalize(p_tilted + ice_sun_tangent * 0.011), planet.spin_angle + t * 0.008 + jet_stream * 1.5);
-        let cirrus_sh = smoothstep(0.63, 0.84, fbm_lod(cirrus_sh_coord * 14.0)) * ice_band_lod * smoothstep(-0.04, 0.16, ice_ndotl) * ice_cloud_vis;
+        let cirrus_sh = smoothstep(0.62, 0.83, fbm_lod(cirrus_sh_coord * 14.0)) * ice_band_lod * smoothstep(-0.04, 0.16, ice_ndotl) * ice_cloud_vis;
         let shadowed_methane_veil = methane_veil * (1.0 - cirrus_sh * (1.0 - white_clouds) * 0.42);
         
-        var base_ice = mix(shadowed_methane_veil, vec3<f32>(0.94, 0.97, 1.0), white_clouds * 0.62);
+        var base_ice = mix(shadowed_methane_veil, vec3<f32>(0.94, 0.97, 1.0), white_clouds * 0.68);
 
         // Neptune's Great Dark Spot and companion cirrus "Scooter"
         let spot_size = planet.storm_features.z;
@@ -3436,15 +3518,19 @@ fn fragment(
             );
             if (dark_spot.is_active) {
                 // Deep royal-indigo / navy vortex
-                let dark_spot_col = vec3<f32>(0.02, 0.08, 0.24);
-                base_ice = mix(base_ice, dark_spot_col, dark_spot.spot_mask * 0.88);
+                let dark_spot_col = vec3<f32>(0.02, 0.08, 0.26);
+                base_ice = mix(base_ice, dark_spot_col, dark_spot.spot_mask * 0.90);
                 // Companion bright white methane cirrus clouds ("Scooter")
                 let scooter_clouds = dark_spot.collar_mask * fbm(p_ice_gas * 28.0 + vec3<f32>(t * 0.2, 0.0, 0.0)) * ice_cloud_vis;
-                base_ice = mix(base_ice, vec3<f32>(0.98, 0.99, 1.0), smoothstep(0.40, 0.80, scooter_clouds) * 0.92 * ice_cloud_vis);
+                base_ice = mix(base_ice, vec3<f32>(0.98, 0.99, 1.0), smoothstep(0.38, 0.78, scooter_clouds) * 0.94 * ice_cloud_vis);
             }
         }
 
-        color = base_ice;
+        // Crisp methane Rayleigh limb glow (ethereal cyan on Uranus, cobalt-azure on Neptune)
+        let ice_ndotv = max(dot(norm, pbr_input.V), 0.0);
+        let ice_limb = pow(1.0 - ice_ndotv, 3.4);
+        let ice_limb_col = select(vec3<f32>(0.32, 0.66, 1.00), vec3<f32>(0.72, 0.95, 0.98), is_uranus_like);
+        color = mix(base_ice, ice_limb_col, ice_limb * 0.42);
     }
 }
 @if(!BODY_CLASS_GIANT && !BODY_CLASS_MINOR) {

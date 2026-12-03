@@ -244,6 +244,7 @@ fn fragment(
     let zoom_contrast = clamp(gas.camera_params.w, 0.12, 1.0);
     let cam_vec = pos_world - gas.camera_params.xyz;
     let cam_dist = length(cam_vec);
+    let view_dir = cam_vec / max(cam_dist, 1e-4);
     let cam_center_dist = max(length(gas.camera_params.xyz), 1.0);
     // Subtle near-edge vs far-edge perspective density gradient when tilted off face-on (sells 3D volume)
     let near_far_bias = select(
@@ -251,8 +252,16 @@ fn fragment(
         1.0,
         is_massive
     );
+    // Edge-on / Surface Horizon Mode forward-scattered starlight glow through dusty disk haze
+    let edge_on = 1.0 - smoothstep(0.08, 0.48, abs(view_dir.y));
+    let cam_to_star = -gas.camera_params.xyz / cam_center_dist;
+    let forward_scatter = select(
+        pow(max(dot(view_dir, cam_to_star), 0.0), 4.0) * edge_on * 0.85,
+        0.0,
+        is_massive
+    );
     let near_cam_softness = smoothstep(0.06, select(1.2, 10.0, is_massive), cam_dist);
-    let alpha = clamp(base_density * alpha_mul * near_far_bias * zoom_contrast * near_cam_softness, 0.0, alpha_cap);
+    let alpha = clamp(base_density * alpha_mul * near_far_bias * zoom_contrast * near_cam_softness * (1.0 + forward_scatter * 0.35), 0.0, alpha_cap);
 
     if (alpha < 0.003) {
         discard;
@@ -263,7 +272,8 @@ fn fragment(
     let doppler = select(1.0, 1.0 + 0.18 * (p_rot.x / max(r_cyl, 1.0)), is_massive);
     let inner_radiance = select(1.0 + 1.15 * exp(-r_cyl / max(outer_r * 0.14, 0.5)), 1.0, is_massive);
     let emissive_boost = select(1.12, 1.30, is_massive);
-    let emissive_glow = color * (emissive_boost + wisps * 0.62) * inner_radiance * doppler;
+    let scatter_tint = vec3<f32>(1.0, 0.72, 0.38) * forward_scatter * 0.65;
+    let emissive_glow = (color * (emissive_boost + wisps * 0.62) * inner_radiance + scatter_tint) * doppler;
     out.color = vec4<f32>(emissive_glow, alpha);
     return out;
 }
