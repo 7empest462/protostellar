@@ -12,6 +12,7 @@ pub mod particle_swarm;
 pub mod post_processing;
 pub mod shaders;
 pub mod skybox;
+pub mod surface_bases;
 pub mod surface_camera;
 pub mod surface_terrain;
 pub mod surface_vegetation;
@@ -57,6 +58,7 @@ fn register_rendering_plugins_and_resources(app: &mut App) {
         .init_resource::<TidalDisruptionPool>()
         .init_resource::<RenderOrigin>()
         .init_resource::<surface_terrain::SurfaceTerrainState>()
+        .init_resource::<surface_bases::SurfaceColonyBaseState>()
         .add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
             RenderOrigin,
         >::default())
@@ -119,6 +121,8 @@ fn register_rendering_update_systems(app: &mut App) {
             crate::simulation::probes::snap_landed_probes_to_adaptive_surface
                 .after(sync_camera_adaptive_body_scales),
             surface_terrain::sync_surface_terrain_system.after(sync_camera_adaptive_body_scales),
+            surface_bases::sync_surface_colony_bases
+                .after(surface_terrain::sync_surface_terrain_system),
             (sync_skybox_to_camera, update_skybox_uniforms)
                 .after(surface_camera::update_surface_horizon_camera),
             sync_planetary_atmospheres.after(sync_camera_adaptive_body_scales),
@@ -161,6 +165,7 @@ fn register_rendering_update_systems(app: &mut App) {
             draw_crisis_defense_gizmos.after(update_pan_orbit_camera),
             crate::simulation::probes::draw_probe_navigation_gizmos
                 .after(surface_camera::update_surface_horizon_camera),
+            draw_atmospheric_reentry_trails.after(surface_camera::update_surface_horizon_camera),
             surface_camera::draw_surface_horizon_environment_gizmos
                 .after(surface_camera::update_surface_horizon_camera),
         ),

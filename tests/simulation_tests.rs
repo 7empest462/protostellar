@@ -170,6 +170,8 @@ mod supernova_enrichment;
 mod supernova_explosion;
 #[path = "simulation_tests/surface_camera.rs"]
 mod surface_camera;
+#[path = "simulation_tests/surface_colony_reentry.rs"]
+mod surface_colony_reentry;
 #[path = "simulation_tests/telemetry.rs"]
 mod telemetry;
 #[path = "simulation_tests/terraforming.rs"]
