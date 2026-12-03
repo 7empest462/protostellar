@@ -126,6 +126,8 @@ mod pulsar_magnetar;
 mod relativistic_jets;
 #[path = "simulation_tests/relativity.rs"]
 mod relativity;
+#[path = "simulation_tests/ring_shepherding.rs"]
+mod ring_shepherding;
 #[path = "simulation_tests/save_load.rs"]
 mod save_load;
 #[path = "simulation_tests/save_load_phase5.rs"]

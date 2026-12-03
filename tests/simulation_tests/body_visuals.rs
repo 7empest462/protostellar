@@ -702,6 +702,7 @@ fn test_saturn_ring_system_scales_with_accretion_growth() {
                 optical_depth: 0.88,
                 ice_fraction: 0.96,
                 silicate_fraction: 0.04,
+                ..Default::default()
             },
         ))
         .id();
@@ -741,6 +742,7 @@ fn test_legacy_shrunken_saturn_rings_and_cassini_material_properties() {
         optical_depth: 0.88,
         ice_fraction: 0.96,
         silicate_fraction: 0.04,
+        ..Default::default()
     };
 
     let (inner_ratio, outer_ratio) = resolve_effective_ring_ratios(&stale_rings, grown_r_au);

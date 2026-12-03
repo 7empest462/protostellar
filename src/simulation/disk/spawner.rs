@@ -452,6 +452,7 @@ fn spawn_seed_body(
             optical_depth: 0.88,
             ice_fraction: 0.96,
             silicate_fraction: 0.04,
+            ..default()
         });
         entity_cmds.insert(AtmosphericStormState::saturn());
     } else if name.contains("Jupiter") {

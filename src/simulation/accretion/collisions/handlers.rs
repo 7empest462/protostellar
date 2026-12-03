@@ -76,6 +76,7 @@ pub fn handle_roche_disruption(
                 optical_depth: ((ring_mass_earth / 0.0001).clamp(0.40, 0.95)) as f32,
                 ice_fraction: s_ice_frac,
                 silicate_fraction: s_silicate_frac,
+                ..default()
             });
     }
 

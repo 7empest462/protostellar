@@ -158,6 +158,8 @@ fn update_existing_ring_children(
                         geom.star_dir_world.z,
                         geom.planet_oblateness,
                     ),
+                    shepherd_gap_radii: Vec4::from_array(ring_sys.shepherd_gap_radii_norm),
+                    shepherd_gap_widths: Vec4::from_array(ring_sys.shepherd_gap_widths_norm),
                 };
                 if let Some(mat) = ring_materials.get(&mat_handle.0)
                     && mat.uniforms != target_uniforms
@@ -201,6 +203,8 @@ fn spawn_planetary_ring_child(
                 geom.star_dir_world.z,
                 geom.planet_oblateness,
             ),
+            shepherd_gap_radii: Vec4::from_array(ring_sys.shepherd_gap_radii_norm),
+            shepherd_gap_widths: Vec4::from_array(ring_sys.shepherd_gap_widths_norm),
         },
     });
 

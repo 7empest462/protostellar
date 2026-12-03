@@ -296,6 +296,7 @@ fn test_phase6_rings_multi_remnants_and_world_list() {
         optical_depth: 0.7,
         ice_fraction: 0.9,
         silicate_fraction: 0.1,
+        ..Default::default()
     };
     let rp = compute_ring_shadow_params(Some(&wide), 1.0e-4);
     assert!((rp.x - 1.5).abs() < 1e-3);

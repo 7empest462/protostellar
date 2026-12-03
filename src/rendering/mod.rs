@@ -121,6 +121,9 @@ impl Plugin for RenderingPlugin {
                 (
                     sync_circumstellar_environments.after(sync_camera_adaptive_body_scales),
                     sync_planetary_rings.after(sync_camera_adaptive_body_scales),
+                    sync_volumetric_ring_particles
+                        .after(sync_planetary_rings)
+                        .after(surface_camera::update_surface_horizon_camera),
                     sync_black_hole_accretion_disks.after(sync_camera_adaptive_body_scales),
                     sync_cometary_tails.after(sync_camera_adaptive_body_scales),
                     sync_quasar_beams.after(sync_camera_adaptive_body_scales),

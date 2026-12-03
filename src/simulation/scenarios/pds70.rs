@@ -121,6 +121,7 @@ fn spawn_pds70_giant(
                 optical_depth: ring_optical_depth,
                 ice_fraction: 0.65,
                 silicate_fraction: 0.35,
+                ..default()
             },
         ))
         .id();

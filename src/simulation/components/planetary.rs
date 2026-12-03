@@ -139,6 +139,13 @@ pub struct PlanetaryRingSystem {
     pub optical_depth: f32,
     pub ice_fraction: f32,
     pub silicate_fraction: f32,
+    /// Up to 4 dynamic shepherd-moon / 2:1 Lindblad resonance gap centers in normalized ring coordinates `(0.0..1.0)`.
+    /// `0.0` indicates an inactive slot.
+    #[serde(default)]
+    pub shepherd_gap_radii_norm: [f32; 4],
+    /// Normalized half-widths (`0.0..0.10`) corresponding to each active gap in `shepherd_gap_radii_norm`.
+    #[serde(default)]
+    pub shepherd_gap_widths_norm: [f32; 4],
 }
 
 impl Default for PlanetaryRingSystem {
@@ -150,6 +157,8 @@ impl Default for PlanetaryRingSystem {
             optical_depth: 0.85,
             ice_fraction: 0.95,
             silicate_fraction: 0.05,
+            shepherd_gap_radii_norm: [0.0; 4],
+            shepherd_gap_widths_norm: [0.0; 4],
         }
     }
 }
@@ -169,6 +178,8 @@ impl PlanetaryRingSystem {
             optical_depth: 0.88,
             ice_fraction: 0.95,
             silicate_fraction: 0.05,
+            shepherd_gap_radii_norm: [0.0; 4],
+            shepherd_gap_widths_norm: [0.0; 4],
         }
     }
 

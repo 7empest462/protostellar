@@ -370,6 +370,7 @@ pub fn spawn_dying_sun_exodus(commands: &mut Commands, disk_params: &mut DiskPar
                 ice_fraction: 0.97,
                 silicate_fraction: 0.03,
                 optical_depth: 0.85,
+                ..default()
             });
         }
 

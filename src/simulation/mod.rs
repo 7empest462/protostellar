@@ -257,6 +257,8 @@ impl Plugin for SimulationPlugin {
             .add_systems(
                 Update,
                 (
+                    crate::simulation::accretion::ring_shepherding::update_shepherd_moon_ring_gaps
+                        .after(cryovolcanic_ring_feeding_system),
                     crate::simulation::biology::systems::update_subsurface_ocean_biospheres
                         .after(update_tidal_evolution)
                         .after(update_thermodynamics),

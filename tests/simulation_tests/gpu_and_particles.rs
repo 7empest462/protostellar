@@ -107,6 +107,7 @@ fn test_dynamic_roche_disruption_ring_parameters() {
         optical_depth: ((ring_mass_earth / 0.0001).clamp(0.40, 0.95)) as f32,
         ice_fraction: s_comp.ice_frac as f32,
         silicate_fraction: (s_comp.silicate_frac + s_comp.metal_frac) as f32,
+        ..Default::default()
     };
 
     assert!((ring_sys.ring_mass_earth - 0.002).abs() < 1e-6);

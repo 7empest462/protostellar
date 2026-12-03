@@ -269,6 +269,10 @@ pub struct RingUniforms {
     pub shadow_params: Vec4,
     /// xyz: unit vector towards nearest star in world space, w: host rotational oblateness (0.0..0.15)
     pub star_dir_world_and_oblateness: Vec4,
+    /// Up to 4 dynamic shepherd-moon / Lindblad resonance gap centers in normalized ring u (0 = unused)
+    pub shepherd_gap_radii: Vec4,
+    /// Matching normalized half-widths for each active shepherd-moon gap slot
+    pub shepherd_gap_widths: Vec4,
 }
 
 impl Default for RingUniforms {
@@ -282,6 +286,8 @@ impl Default for RingUniforms {
             star_dir_local: Vec4::new(0.0, 1.0, 0.0, 0.35),
             shadow_params: Vec4::new(0.03, 0.025, 0.97, 0.0),
             star_dir_world_and_oblateness: Vec4::new(0.0, 1.0, 0.0, 0.0),
+            shepherd_gap_radii: Vec4::ZERO,
+            shepherd_gap_widths: Vec4::ZERO,
         }
     }
 }

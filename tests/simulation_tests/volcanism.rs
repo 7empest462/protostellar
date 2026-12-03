@@ -177,6 +177,7 @@ fn test_cryovolcanic_ring_feeding_system_updates_parent_ring() {
                 optical_depth: 0.50,
                 ice_fraction: 0.90,
                 silicate_fraction: 0.10,
+                ..Default::default()
             },
         ))
         .id();

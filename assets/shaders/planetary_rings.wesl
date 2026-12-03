@@ -12,6 +12,8 @@ struct RingUniforms {
     star_dir_local: vec4<f32>,
     shadow_params: vec4<f32>, // x = ambient_floor, y = penumbra_width, z = shadow_depth, w = elapsed_secs
     star_dir_world_and_oblateness: vec4<f32>, // xyz = unit star dir in world space, w = planet oblateness
+    shepherd_gap_radii: vec4<f32>, // Dynamic shepherd-moon / 2:1 Lindblad gap centers in normalized u
+    shepherd_gap_widths: vec4<f32>, // Matching normalized half-widths for each active gap slot
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
@@ -192,6 +194,43 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         base_density = f_core * 0.34 * (0.65 + fine_tracks * 0.35) * braid;
         ring_tone = vec3<f32>(0.84, 0.74, 0.52);
         fine_dust_fraction = 0.92;
+    }
+
+    // Dynamic Shepherd-Moon & 2:1 Lindblad Resonance Gap Carving with Daphnis-style Edge Wakes
+    let gap_centers = array<f32, 4>(
+        ring.shepherd_gap_radii.x,
+        ring.shepherd_gap_radii.y,
+        ring.shepherd_gap_radii.z,
+        ring.shepherd_gap_radii.w,
+    );
+    let gap_half_widths = array<f32, 4>(
+        ring.shepherd_gap_widths.x,
+        ring.shepherd_gap_widths.y,
+        ring.shepherd_gap_widths.z,
+        ring.shepherd_gap_widths.w,
+    );
+    for (var g = 0; g < 4; g++) {
+        let g_center = gap_centers[g];
+        let g_hw = gap_half_widths[g];
+        if (g_center > 0.02 && g_center < 0.98 && g_hw > 0.001) {
+            let phase_freq = 14.0 + f32(g) * 5.0;
+            let wake_amp = min(g_hw * 0.22, 0.0022) * micro_lod;
+            let wake_shift = sin(theta * phase_freq - time * (0.45 + 0.12 * f32(g))) * wake_amp;
+            let du = abs((u + wake_shift) - g_center);
+            if (du < g_hw * 2.6) {
+                // Sharp cleared gap core
+                let cleared = 1.0 - smoothstep(g_hw * 0.68, g_hw * 1.05, du);
+                base_density *= (1.0 - cleared * 0.96);
+                fine_dust_fraction = mix(fine_dust_fraction, 0.72, cleared * 0.65);
+
+                // Compressed flanking spiral density-wave ridges outside the gap edges
+                let ridge_dist = abs(du - g_hw * 1.38) / max(g_hw * 0.55, 0.004);
+                let ridge_env = exp(-ridge_dist * ridge_dist);
+                let ridge_ripple = 0.65 + 0.35 * sin(theta * (phase_freq * 0.5) - du * 180.0 - time * 0.4);
+                base_density *= 1.0 + ridge_env * (0.20 + 0.14 * ridge_ripple * graze_lod);
+                ring_tone = mix(ring_tone, vec3<f32>(0.98, 0.92, 0.76), ridge_env * 0.18);
+            }
+        }
     }
 
     // Blend composition: Water Ice (warm champagne-ivory pearl) vs Silicate/Metal (amber dust)

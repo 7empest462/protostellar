@@ -116,6 +116,7 @@ fn spawn_kepler_16_planets(
                 optical_depth: 0.75,
                 ice_fraction: 0.95,
                 silicate_fraction: 0.05,
+                ..default()
             },
         ))
         .id();
