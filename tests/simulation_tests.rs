@@ -92,6 +92,8 @@ mod molecular_cloud_adversarial;
 mod moon_probes;
 #[path = "simulation_tests/neutron_stars.rs"]
 mod neutron_stars;
+#[path = "simulation_tests/observatory.rs"]
+mod observatory;
 #[path = "simulation_tests/oort_cloud.rs"]
 mod oort_cloud;
 #[path = "simulation_tests/orbits_and_effects.rs"]

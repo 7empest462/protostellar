@@ -17,6 +17,7 @@ pub mod inspector_telemetry;
 pub mod interactions;
 pub mod modal_manager;
 pub mod navigation_panel;
+pub mod observatory_panel;
 pub mod presets_panel;
 pub mod saves_panel;
 pub mod sci_fi_theme;
@@ -67,6 +68,10 @@ pub use inspector_panel::{format_composition_water_ice, spawn_bottom_left_inspec
 pub use interactions::handle_ui_button_interactions;
 pub use modal_manager::{ActiveModalKind, ModalPanelStates, close_conflicting_modals};
 pub use navigation_panel::spawn_bottom_right_controls_panel;
+pub use observatory_panel::{
+    ObservatoryPanel, handle_observatory_hotkey, spawn_observatory_panel,
+    update_observatory_panel_ui,
+};
 pub use presets_panel::{spawn_scenario_presets_panel, spawn_scenario_presets_pill};
 pub use saves_panel::{SavesPanelElement, SavesPanelState, spawn_saves_panel, update_saves_panel};
 pub use sci_fi_theme::{SciFiPanelMaterial, SciFiUiThemePlugin};

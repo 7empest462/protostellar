@@ -535,6 +535,7 @@ pub enum UiButtonAction {
     ToggleClouds,
     ToggleHrDiagram,
     ToggleMinimizeHrDiagram,
+    ToggleObservatoryPanel,
     ToggleTrophiesPanel,
     ToggleTechTreePanel,
     ToggleCampaignPanel,

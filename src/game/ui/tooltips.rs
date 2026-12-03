@@ -290,6 +290,9 @@ impl UiButtonAction {
             UiButtonAction::ToggleMinimizeHrDiagram => {
                 "Minimize or restore the Hertzsprung–Russell Stellar Evolution panel."
             }
+            UiButtonAction::ToggleObservatoryPanel => {
+                "[Shift-B]: Open or close the Exoplanet Transit & Spectroscopy Observatory (live light curve & 0.6–14 µm transmission spectrum)."
+            }
             UiButtonAction::IncreaseMass => "[U / Shift+=]: Accrete +25% mass into selected body.",
             UiButtonAction::DecreaseMass => {
                 "[J / Shift+-]: Strip -20% outer envelope mass from selected body."

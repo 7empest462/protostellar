@@ -202,6 +202,13 @@ fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
     );
     create_compact_button(
         col,
+        UiButtonAction::ToggleObservatoryPanel,
+        "🔭 Observatory [Shift-B]",
+        Color::srgba(0.04, 0.16, 0.24, 0.90),
+        Color::srgb(0.40, 0.90, 1.0),
+    );
+    create_compact_button(
+        col,
         UiButtonAction::ToggleTrophiesPanel,
         "🏆 Trophies",
         Color::srgba(0.20, 0.15, 0.05, 0.90),

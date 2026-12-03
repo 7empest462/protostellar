@@ -13,6 +13,7 @@ pub mod geology;
 pub mod kozai_lidov;
 pub mod naming;
 pub mod neutron_stars;
+pub mod observatory;
 pub mod oort;
 pub mod pebble_accretion;
 pub mod physics;
@@ -128,6 +129,7 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<HabitableZoneConfig>()
         .init_resource::<LagrangeOverlayConfig>()
         .init_resource::<GmcClusterDiskManager>()
+        .init_resource::<crate::simulation::observatory::ObservatoryState>()
         .add_message::<AccretionMergeEvent>()
         .add_message::<MoonFormationEvent>()
         .add_message::<CollisionBounceEvent>()
@@ -257,6 +259,9 @@ impl Plugin for SimulationPlugin {
             .add_systems(
                 Update,
                 (
+                    crate::simulation::observatory::update_observatory_system
+                        .after(step_physics_simulation)
+                        .after(update_thermodynamics),
                     crate::simulation::accretion::ring_shepherding::update_shepherd_moon_ring_gaps
                         .after(cryovolcanic_ring_feeding_system),
                     crate::simulation::biology::systems::update_subsurface_ocean_biospheres

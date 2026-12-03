@@ -58,6 +58,7 @@ pub struct UiOptionalState<'w> {
     pub saves_panel: Option<ResMut<'w, crate::game::ui::SavesPanelState>>,
     pub audio_state: Option<ResMut<'w, crate::game::audio::CosmicAudioState>>,
     pub audio_handles: Option<Res<'w, crate::game::audio::CosmicAudioHandles>>,
+    pub observatory: Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
 }
 
 /// Campaign state and mission event writer bundle.
@@ -802,6 +803,18 @@ pub fn handle_ui_button_interactions(
             }
             core.toast.message = "📡 Cosmic Event Feed Cleared".to_string();
             core.toast.timer = 2.0;
+            continue;
+        }
+        if action == UiButtonAction::ToggleObservatoryPanel {
+            if let Some(ref mut obs) = optional.observatory {
+                obs.is_open = !obs.is_open;
+                core.toast.message = if obs.is_open {
+                    "🔭 Exoplanet Transit & Spectroscopy Observatory Opened [Shift-B]".to_string()
+                } else {
+                    "🔭 Observatory Closed [Shift-B]".to_string()
+                };
+                core.toast.timer = 2.5;
+            }
             continue;
         }
         dispatch_pressed_button_action(

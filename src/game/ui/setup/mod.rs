@@ -415,6 +415,7 @@ fn spawn_hud_modal_drawers(root: &mut ChildSpawnerCommands) {
     super::crisis_banner::spawn_crisis_alert_banner(root);
     super::epoch_scrubber::spawn_epoch_scrubber_panel(root);
     super::hr_diagram_panel::spawn_hr_diagram_panel(root);
+    super::observatory_panel::spawn_observatory_panel(root);
     super::hover_card::spawn_hover_card(root);
     super::cutaway_hud::spawn_cutaway_hud(root);
 }
