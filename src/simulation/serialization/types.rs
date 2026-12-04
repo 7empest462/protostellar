@@ -332,6 +332,12 @@ pub struct CelestialBodySave {
     #[serde(default)]
     pub shkadov_thruster: Option<crate::simulation::economy::ShkadovThruster>,
     #[serde(default)]
+    pub space_elevator: Option<crate::simulation::economy::SpaceElevator>,
+    #[serde(default)]
+    pub ringworld_segments: Option<crate::simulation::economy::RingworldSegments>,
+    #[serde(default)]
+    pub dyson_power_beam: Option<crate::simulation::economy::DysonPowerBeam>,
+    #[serde(default)]
     pub roche_lobe_overflow: Option<RocheLobeOverflowSave>,
     #[serde(default)]
     pub lhb_impactor: Option<LhbImpactorSave>,
@@ -408,6 +414,9 @@ impl Default for CelestialBodySave {
             relativistic_jet: None,
             dyson_swarm: None,
             shkadov_thruster: None,
+            space_elevator: None,
+            ringworld_segments: None,
+            dyson_power_beam: None,
             roche_lobe_overflow: None,
             lhb_impactor: None,
             bombardment_projectile: None,

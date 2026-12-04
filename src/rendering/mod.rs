@@ -162,6 +162,7 @@ fn register_rendering_update_systems(app: &mut App) {
             draw_tde_gizmos.after(update_pan_orbit_camera),
             crate::rendering::effects::draw_impact_ejecta_system.after(update_pan_orbit_camera),
             draw_dyson_swarms.after(update_pan_orbit_camera),
+            draw_megastructure_upgrades_gizmos.after(surface_camera::update_surface_horizon_camera),
             draw_crisis_defense_gizmos.after(update_pan_orbit_camera),
             crate::simulation::probes::draw_probe_navigation_gizmos
                 .after(surface_camera::update_surface_horizon_camera),

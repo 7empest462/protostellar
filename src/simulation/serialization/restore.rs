@@ -242,6 +242,15 @@ fn insert_extra_body_components(cmd: &mut EntityCommands, save: &CelestialBodySa
     if let Some(thruster) = save.shkadov_thruster {
         cmd.insert(thruster);
     }
+    if let Some(elev) = save.space_elevator {
+        cmd.insert(elev);
+    }
+    if let Some(rw) = save.ringworld_segments {
+        cmd.insert(rw);
+    }
+    if let Some(beam) = save.dyson_power_beam.clone() {
+        cmd.insert(beam);
+    }
     if let Some(tail) = save.atmospheric_escape_tail {
         cmd.insert(tail);
     }

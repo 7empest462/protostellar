@@ -84,6 +84,8 @@ mod magma_and_crust;
 mod magnetospheres;
 #[path = "simulation_tests/mechanics.rs"]
 mod mechanics;
+#[path = "simulation_tests/megastructure_upgrades.rs"]
+mod megastructure_upgrades;
 #[path = "simulation_tests/molecular_cloud.rs"]
 mod molecular_cloud;
 #[path = "simulation_tests/molecular_cloud_adversarial.rs"]
