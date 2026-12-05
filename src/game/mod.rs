@@ -49,6 +49,8 @@ impl Plugin for GamePlugin {
                     handle_player_tools.before(crate::rendering::camera::update_pan_orbit_camera),
                     handle_planet_builder_click_spawn,
                     handle_slingshot_input,
+                    ui::interstellar_controls::handle_megastructure_and_interstellar_buttons
+                        .before(handle_ui_button_interactions),
                     handle_ui_button_interactions
                         .before(crate::rendering::camera::update_pan_orbit_camera),
                     update_quick_body_selector_bar.after(handle_ui_button_interactions),

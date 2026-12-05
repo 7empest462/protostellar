@@ -990,8 +990,8 @@ fn spawn_colony_expansion_directives_row(section: &mut ChildSpawnerCommands) {
                 create_compact_button(row, act, label, bg, border);
             }
         });
+    super::interstellar_controls::spawn_megastructures_and_interstellar_rows(section);
 }
-
 pub use super::inspector_telemetry::{
     append_circumstellar_disk_telemetry, append_relativistic_jet_telemetry,
     append_space_weather_telemetry, format_composition_water_ice,

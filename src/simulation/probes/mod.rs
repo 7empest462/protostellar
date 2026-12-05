@@ -32,6 +32,8 @@ pub enum ProbeType {
     ColonyArk,
     /// Orbital Terraformer Vanguard carrying atmospheric processors and solar mirror arrays.
     TerraformerShip,
+    /// Interstellar Generation / Laser-Sail Ark capable of multi-system jumps with persistent lineage.
+    InterstellarArk,
 }
 
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,6 +393,7 @@ fn process_launch_requests(
 
         let (probe_type, probe_label) = match req.requested_type {
             Some(ProbeType::ColonyArk) => (ProbeType::ColonyArk, "Colony Ark"),
+            Some(ProbeType::InterstellarArk) => (ProbeType::InterstellarArk, "Interstellar Ark"),
             Some(ProbeType::TerraformerShip) => (ProbeType::TerraformerShip, "Terraformer"),
             Some(ProbeType::Orbiter) => (ProbeType::Orbiter, "Orbiter"),
             Some(ProbeType::Rover) if !is_gas_giant_or_star => (ProbeType::Rover, "Rover"),

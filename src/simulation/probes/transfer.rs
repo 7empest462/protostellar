@@ -447,7 +447,7 @@ pub fn synthesize_probe_assay(
             ProbeType::Orbiter => format!(
                 "Pass #{sample_index}: Red-edge reflectance & O2/CH4 disequilibrium ({pigment_str})"
             ),
-            ProbeType::ColonyArk => format!(
+            ProbeType::ColonyArk | ProbeType::InterstellarArk => format!(
                 "Colony established: thriving {pigment_str} biosphere integrated (O2: {:.1}%)",
                 bio.oxygen_fraction * 100.0
             ),
@@ -469,7 +469,7 @@ pub fn synthesize_probe_assay(
                 "Pass #{sample_index}: Subsurface ocean plume spectroscopy! Molecular H2, silica nanoparticles & hydrothermal biosignatures (Habitability: {:.0}%)",
                 bio.subsurface_ocean_habitability * 100.0
             ),
-            ProbeType::ColonyArk => format!(
+            ProbeType::ColonyArk | ProbeType::InterstellarArk => format!(
                 "Ice-crust domed colony established above liquid hydrothermal ocean (Habitability: {:.0}%)",
                 bio.subsurface_ocean_habitability * 100.0
             ),
@@ -509,7 +509,7 @@ pub fn synthesize_probe_assay(
                 )
             }
         }
-        ProbeType::ColonyArk => {
+        ProbeType::ColonyArk | ProbeType::InterstellarArk => {
             format!("Colony Ark habitat modules deployed & pressurized ({temp_k:.0} K)")
         }
         ProbeType::TerraformerShip => {

@@ -562,6 +562,7 @@ pub fn build_system_save_data(
         alfven_waves,
         progression: None,
         campaign_state: None,
+        interstellar_lineage: None,
     }
 }
 

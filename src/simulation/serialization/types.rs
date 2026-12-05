@@ -51,6 +51,9 @@ pub struct SystemSaveData {
     /// Active campaign mission state and objective progress.
     #[serde(default)]
     pub campaign_state: Option<CampaignSave>,
+    /// Persistent multi-system interstellar lineage across star-system jumps.
+    #[serde(default)]
+    pub interstellar_lineage: Option<crate::simulation::interstellar::InterstellarLineage>,
 }
 
 /// Serializable snapshot of active campaign mission progress and persistent visited-world IDs.

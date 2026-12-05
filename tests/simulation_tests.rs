@@ -72,6 +72,8 @@ mod habitable_zone_and_lagrange;
 mod impact_debris;
 #[path = "simulation_tests/inspector_and_minimization.rs"]
 mod inspector_and_minimization;
+#[path = "simulation_tests/interstellar_jump.rs"]
+mod interstellar_jump;
 #[path = "simulation_tests/kozai_lidov.rs"]
 mod kozai_lidov;
 #[path = "simulation_tests/late_heavy_bombardment.rs"]

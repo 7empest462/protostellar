@@ -15,6 +15,7 @@ pub mod hr_diagram_panel;
 pub mod inspector_panel;
 pub mod inspector_telemetry;
 pub mod interactions;
+pub mod interstellar_controls;
 pub mod modal_manager;
 pub mod navigation_panel;
 pub mod observatory_panel;

@@ -47,7 +47,7 @@ pub fn compute_reentry_plasma_intensity(
             let high_fade = (1.0 - ((alt - 0.22) / 0.12).clamp(0.0, 0.5)).clamp(0.5, 1.0);
             (low_fade * high_fade * pressure_scale).clamp(0.0, 1.0)
         }
-        ProbeType::ColonyArk => {
+        ProbeType::ColonyArk | ProbeType::InterstellarArk => {
             if probe.landing_altitude_frac > 0.005 {
                 let low_fade = ((probe.landing_altitude_frac - 0.005) / 0.045).clamp(0.0, 1.0);
                 return (low_fade * pressure_scale).clamp(0.0, 1.0);

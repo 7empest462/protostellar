@@ -491,6 +491,10 @@ fn populate_probes(
                 Color::srgba(0.06, 0.26, 0.28, 0.92),
                 Color::srgb(0.35, 0.95, 0.85),
             ),
+            ProbeType::InterstellarArk => (
+                Color::srgba(0.32, 0.24, 0.04, 0.94),
+                Color::srgb(1.0, 0.88, 0.35),
+            ),
         };
         let label = if *probe_status == ProbeStatus::Landed {
             probe_name.replacen("🚀", "🛬", 1)

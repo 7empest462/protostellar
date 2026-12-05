@@ -64,7 +64,10 @@ pub(super) fn handle_probe_arrival(
     };
 
     match probe.probe_type {
-        ProbeType::Orbiter | ProbeType::TerraformerShip | ProbeType::ColonyArk => {
+        ProbeType::Orbiter
+        | ProbeType::TerraformerShip
+        | ProbeType::ColonyArk
+        | ProbeType::InterstellarArk => {
             handle_orbiter_arrival(
                 probe,
                 computer,
@@ -160,7 +163,11 @@ fn finalize_special_orbital_vessel_arrival(
             );
             t.timer = 6.0;
         }
-    } else if probe.probe_type == ProbeType::ColonyArk && !is_giant_world {
+    } else if matches!(
+        probe.probe_type,
+        ProbeType::ColonyArk | ProbeType::InterstellarArk
+    ) && !is_giant_world
+    {
         let surface_temp = opt_climate.map_or(280.0_f64, |c| f64::from(c.surface_temperature_k));
         let has_water = opt_vol.is_some_and(|v| v.ocean_coverage_frac > 0.05);
         crate::simulation::biology::establish_colony_from_ark(

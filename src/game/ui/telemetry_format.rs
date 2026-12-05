@@ -796,6 +796,7 @@ pub fn append_probe_telemetry(
         crate::simulation::probes::ProbeType::Rover => "SURFACE EXPLORATION ROVER",
         crate::simulation::probes::ProbeType::ColonyArk => "INTERPLANETARY COLONY ARK",
         crate::simulation::probes::ProbeType::TerraformerShip => "TERRAFORMER VANGUARD",
+        crate::simulation::probes::ProbeType::InterstellarArk => "INTERSTELLAR LASER-SAIL ARK",
     };
     let guidance_label = match probe.guidance_mode {
         crate::simulation::probes::ProbeGuidanceMode::FastKinematic => "FAST KINEMATIC ION",

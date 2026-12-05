@@ -73,6 +73,10 @@ pub fn draw_probe_navigation_gizmos(
                 Color::srgb(0.35, 0.95, 0.85),
                 Color::srgba(0.35, 0.95, 0.85, 0.50),
             ),
+            ProbeType::InterstellarArk => (
+                Color::srgb(1.0, 0.88, 0.35),
+                Color::srgba(1.0, 0.88, 0.35, 0.65),
+            ),
         };
 
         let pulse = (visual_time * 4.0).sin() * 0.15 + 1.0;

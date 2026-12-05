@@ -10,6 +10,7 @@ pub mod disk_migration;
 pub mod economy;
 pub mod events;
 pub mod geology;
+pub mod interstellar;
 pub mod kozai_lidov;
 pub mod naming;
 pub mod neutron_stars;
@@ -130,6 +131,8 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<LagrangeOverlayConfig>()
         .init_resource::<GmcClusterDiskManager>()
         .init_resource::<crate::simulation::observatory::ObservatoryState>()
+        .init_resource::<crate::simulation::interstellar::InterstellarLineage>()
+        .add_message::<crate::simulation::interstellar::LaunchInterstellarArkEvent>()
         .add_message::<AccretionMergeEvent>()
         .add_message::<MoonFormationEvent>()
         .add_message::<CollisionBounceEvent>()
@@ -167,6 +170,7 @@ impl Plugin for SimulationPlugin {
                 Update,
                 (
                     handle_load_scenario_events,
+                    crate::simulation::interstellar::process_pending_interstellar_arrival,
                     handle_save_system_events,
                     handle_load_system_events,
                     handle_clipboard_seed_export_events,
@@ -262,6 +266,10 @@ impl Plugin for SimulationPlugin {
                     crate::simulation::observatory::update_observatory_system
                         .after(step_physics_simulation)
                         .after(update_thermodynamics),
+                    crate::simulation::interstellar::handle_launch_interstellar_ark_events
+                        .after(step_physics_simulation),
+                    crate::simulation::interstellar::monitor_outbound_interstellar_ark_jump
+                        .after(crate::simulation::probes::navigation::probe_navigation_system),
                     crate::simulation::accretion::ring_shepherding::update_shepherd_moon_ring_gaps
                         .after(cryovolcanic_ring_feeding_system),
                     crate::simulation::biology::systems::update_subsurface_ocean_biospheres

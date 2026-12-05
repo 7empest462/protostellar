@@ -502,6 +502,12 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
                 "Switch to Fields & Relativity tab (magnetic fields, general relativity, and high-energy physics)."
             }
         },
+        _ => return civilization_and_probe_tooltip(action),
+    })
+}
+
+fn civilization_and_probe_tooltip(action: &UiButtonAction) -> Option<&'static str> {
+    Some(match action {
         UiButtonAction::AdvanceCivilization => {
             "Advance civilization: uplifts the world step-by-step through Kardashev tiers, growing orbital rings and defense readiness."
         }
@@ -513,6 +519,18 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
         }
         UiButtonAction::LaunchColonyArk => {
             "Launch Colony Ark: dispatches an O'Neill rotating-habitat Colony Ark from your homeworld to settle the selected world."
+        }
+        UiButtonAction::ToggleSpaceElevator => {
+            "Build or decommission an equatorial Space Elevator (visible in orbit & Surface View [Shift-V], cuts launch cooldowns by 60%)."
+        }
+        UiButtonAction::BuildRingworldSegment => {
+            "Assemble another sunlit 30° Ringworld habitat arc (up to 12/12) with shadow squares around the central star."
+        }
+        UiButtonAction::ToggleDysonPowerBeam => {
+            "Lock a collimated Dyson Power Beam from the star onto the selected frozen planet or icy moon to warm it into a habitable world."
+        }
+        UiButtonAction::LaunchInterstellarArk(_) => {
+            "Launch an Interstellar Laser-Sail Ark: once it accelerates past 18 AU, jump to the destination star system preserving your tech, Science Data & lineage!"
         }
         UiButtonAction::DirectiveTerraformThenColonize => {
             "Terraform -> Colonize Directive: dispatches a Terraformer Vanguard to engineer atmosphere, climate & oceans, then automatically launches a Colony Ark at 100%."

@@ -317,6 +317,10 @@ pub(super) fn spawn_probe_mesh_hierarchy(
             Color::srgb(0.35, 0.95, 0.85),
             LinearRgba::new(1.5, 9.5, 8.5, 1.0),
         ),
+        super::ProbeType::InterstellarArk => (
+            Color::srgb(1.0, 0.88, 0.35),
+            LinearRgba::new(9.5, 7.2, 2.2, 1.0),
+        ),
     };
     let mat_metal = materials.add(StandardMaterial {
         base_color: Color::srgb(0.84, 0.66, 0.24),
@@ -356,7 +360,9 @@ pub(super) fn spawn_probe_mesh_hierarchy(
     entity_cmds.with_children(|parent| match probe_type {
         super::ProbeType::Orbiter => spawn_orbiter_meshes(parent, meshes, &mats),
         super::ProbeType::Rover => spawn_rover_meshes(parent, meshes, &mats),
-        super::ProbeType::ColonyArk => spawn_colony_ark_meshes(parent, meshes, &mats),
+        super::ProbeType::ColonyArk | super::ProbeType::InterstellarArk => {
+            spawn_colony_ark_meshes(parent, meshes, &mats);
+        }
         super::ProbeType::TerraformerShip => spawn_terraformer_ship_meshes(parent, meshes, &mats),
     });
 }
