@@ -3,7 +3,9 @@
 
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use protostellar::rendering::effects::megastructure_upgrades::draw_megastructure_upgrades_gizmos;
+use protostellar::rendering::effects::megastructure_upgrades::{
+    SpaceElevatorVisualRoot, sync_megastructure_upgrades_visuals,
+};
 use protostellar::rendering::effects::megastructures::DysonSwarm;
 use protostellar::simulation::biology::CivilizationState;
 use protostellar::simulation::components::celestial::{
@@ -92,7 +94,8 @@ fn orbital_megastructures_ecs_system_and_gizmo_run_cleanly() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins);
     app.add_plugins(bevy::asset::AssetPlugin::default());
-    app.add_plugins(bevy::gizmos::GizmoPlugin);
+    app.init_asset::<Mesh>();
+    app.init_asset::<StandardMaterial>();
     app.init_resource::<SimulationConfig>();
     app.init_resource::<PlayerInteractionState>();
     app.insert_resource(SimTime {
@@ -172,13 +175,15 @@ fn orbital_megastructures_ecs_system_and_gizmo_run_cleanly() {
     let mut sched = Schedule::default();
     sched.add_systems((
         update_orbital_megastructures_system,
-        draw_megastructure_upgrades_gizmos.after(update_orbital_megastructures_system),
+        sync_megastructure_upgrades_visuals.after(update_orbital_megastructures_system),
     ));
     sched.run(app.world_mut());
     sched.run(app.world_mut());
 
-    // Earth auto-constructed a Space Elevator; Sun auto-started Ringworld Segments & resolved Europa beam
+    // Earth auto-constructed a Space Elevator + 3D PBR visual tower; Sun auto-started Ringworld & Europa beam
     assert!(app.world().get::<SpaceElevator>(earth).is_some());
+    let mut elev_vis = app.world_mut().query::<&SpaceElevatorVisualRoot>();
+    assert_eq!(elev_vis.iter(app.world()).count(), 1);
     assert!(app.world().get::<RingworldSegments>(star).is_some());
     let beam = app.world().get::<DysonPowerBeam>(star).unwrap();
     assert_eq!(beam.target_entity, Some(europa));
