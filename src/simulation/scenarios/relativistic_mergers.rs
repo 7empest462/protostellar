@@ -127,14 +127,14 @@ pub fn spawn_ns_bh_merger_scenario(
 ) -> (Entity, Entity) {
     disk_params.central_star_mass = 7.5;
     disk_params.inner_radius_au = 2.0e-7;
-    disk_params.outer_radius_au = 1.2e-4;
+    disk_params.outer_radius_au = 4.0e-4;
     disk_params.disk_mass = 0.0;
 
     let m_bh = 7.5; // Spinning Kerr Black Hole (M_sun)
     let m_ns = 1.45; // Magnetized Neutron Star (M_sun)
     let r_bh = calculate_schwarzschild_radius(m_bh).max(1e-8); // ~22.15 km (~1.48e-7 AU)
     let r_ns = 12.0 * 1000.0 / AU_TO_METERS; // 12 km (~8.02e-8 AU)
-    let a_au = 3.6e-5; // ~5,385 km: rapid GW chirp (f_GW ~ 0.55 Hz climbing toward ~1 kHz)
+    let a_au = 1.2e-4; // ~18,000 km: smooth 13.9 s orbit at Real-Time (tau_merge ~ 222 d)
     let ecc = 0.14;
 
     let r_p = a_au * (1.0 - ecc);
@@ -142,7 +142,7 @@ pub fn spawn_ns_bh_merger_scenario(
     let v_p = (mu * (2.0 / r_p - 1.0 / a_au)).sqrt();
 
     let mut bh_jet = RelativisticJetState::black_hole(m_bh);
-    bh_jet.jet_length_au = 1.8e-4;
+    bh_jet.jet_length_au = 3.5e-4;
 
     let bh_ent = commands
         .spawn((

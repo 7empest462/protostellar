@@ -295,6 +295,74 @@ fn gw_chirp_frequency_monotonicity_and_live_synth_schedule() {
 }
 
 #[test]
+fn m18_scenarios_survive_real_time_orbits_without_instant_collision_merger() {
+    use protostellar::simulation::accretion::{
+        CollisionBounceEvent, MoonFormationEvent, RocheDisruptionEvent, TidalDisruptionEvent,
+        events::AccretionMergeEvent, process_accretion_and_collisions,
+    };
+    use protostellar::simulation::resources::{PlayerInteractionState, TimeWarp};
+
+    for is_ns_bh in [false, true] {
+        let mut app = App::new();
+        let tw = TimeWarp {
+            multiplier: TimeWarp::SPEED_REAL_TIME,
+            ..default()
+        };
+        let st = SimTime {
+            current_dt_yr: 1.0 / (60.0 * TimeWarp::SECONDS_PER_YEAR),
+            ..default()
+        };
+
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(st)
+            .insert_resource(tw)
+            .init_resource::<SimulationConfig>()
+            .init_resource::<RelativityConfig>()
+            .init_resource::<PlayerInteractionState>()
+            .add_message::<AccretionMergeEvent>()
+            .add_message::<MoonFormationEvent>()
+            .add_message::<CollisionBounceEvent>()
+            .add_message::<RocheDisruptionEvent>()
+            .add_message::<TidalDisruptionEvent>()
+            .add_message::<GravitationalWaveMergerEvent>()
+            .add_message::<SupernovaEvent>()
+            .add_systems(
+                Update,
+                (
+                    process_accretion_and_collisions,
+                    update_relativity_evolution,
+                )
+                    .chain(),
+            );
+
+        let mut disk = DiskParameters::default();
+        let (primary_ent, companion_ent) = {
+            let mut cmds = app.world_mut().commands();
+            if is_ns_bh {
+                spawn_ns_bh_merger_scenario(&mut cmds, &mut disk)
+            } else {
+                spawn_binary_white_dwarf_type_ia_scenario(&mut cmds, &mut disk)
+            }
+        };
+        app.world_mut().flush();
+
+        // Advance 60 frames (~1 real-time second): neither binary may merge instantaneously!
+        for _ in 0..60 {
+            app.update();
+        }
+
+        assert!(
+            app.world().get_entity(primary_ent).is_ok(),
+            "Primary compact body must remain alive after 60 real-time frames"
+        );
+        assert!(
+            app.world().get_entity(companion_ent).is_ok(),
+            "Companion compact body must remain alive and orbiting after 60 real-time frames"
+        );
+    }
+}
+
+#[test]
 fn m18_scenario_presets_expose_metadata_and_camera_poses() {
     for preset in [
         ScenarioPreset::BinaryWhiteDwarfTypeIa,

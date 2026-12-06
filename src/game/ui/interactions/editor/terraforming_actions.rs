@@ -683,9 +683,18 @@ pub fn handle_accelerate_inspiral_with_satellite(
         return;
     };
 
+    let selected_is_star = selected_query
+        .get(ent)
+        .is_ok_and(|(_, _, _, _, _, _, _, is_star, ..)| is_star.is_some());
+
     let mut host_pos = DVec3::ZERO;
     let mut host_vel = DVec3::ZERO;
-    if let Some(p_ent) = sat_parent_ent
+    if selected_is_star {
+        if let Ok((_, _, _, s_pos, s_vel, ..)) = selected_query.get(ent) {
+            host_pos = s_pos.0;
+            host_vel = s_vel.0;
+        }
+    } else if let Some(p_ent) = sat_parent_ent
         && let Ok((_, _, _, p_pos, p_vel, ..)) = selected_query.get(p_ent)
     {
         host_pos = p_pos.0;
@@ -702,20 +711,46 @@ pub fn handle_accelerate_inspiral_with_satellite(
         }
     }
 
-    if let Ok((_, _, _, pos, mut vel, _, body, is_star, ..)) = selected_query.get_mut(ent) {
-        if is_star.is_some() {
-            toast.message = "⚠️ Central star selected; select an orbiting companion.".to_string();
+    let target_ent = if selected_is_star {
+        // When the central star/BH is selected, automatically kick its closest compact companion.
+        let mut best_companion: Option<(Entity, f64)> = None;
+        for (c_ent, _, _, c_pos, _, _, c_body, c_is_star, ..) in selected_query.iter() {
+            if c_ent == ent || c_is_star.is_some() {
+                continue;
+            }
+            let d = (c_pos.0 - host_pos).length();
+            let priority_dist = if c_body.body_type.is_remnant() {
+                d * 0.01
+            } else {
+                d
+            };
+            if best_companion.is_none_or(|(_, best_d)| priority_dist < best_d) {
+                best_companion = Some((c_ent, priority_dist));
+            }
+        }
+        let Some((c_ent, _)) = best_companion else {
+            toast.message = "⚠️ Central star selected; no orbiting companion found.".to_string();
             toast.timer = 3.5;
             return;
-        }
+        };
+        c_ent
+    } else {
+        ent
+    };
 
-        // Dampen host-relative orbital speed by 10% so moving stars & moons inspiral cleanly
+    if let Ok((_, _, _, pos, mut vel, _, body, ..)) = selected_query.get_mut(target_ent) {
+        // Dampen host-relative orbital speed by 10% so compact binaries & moons inspiral cleanly
         let rel_vel = vel.0 - host_vel;
         vel.0 = host_vel + rel_vel * 0.90;
         let r_au = (pos.0 - host_pos).length();
+        let dist_str = if r_au < 0.01 {
+            format!("{r_au:.2e} AU")
+        } else {
+            format!("{r_au:.3} AU")
+        };
         toast.message = format!(
-            "⚡ Accelerated GW inspiral decay for \"{}\" (r = {:.3} AU, Δv = -10%)",
-            body.name, r_au
+            "⚡ Accelerated GW inspiral decay for \"{}\" (r = {dist_str}, Δv = -10%)",
+            body.name
         );
         toast.timer = 4.0;
     }

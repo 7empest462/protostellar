@@ -570,6 +570,13 @@ fn process_body_pair(
     b1: &mut BodySnapshot,
     b2: &mut BodySnapshot,
 ) {
+    // Stellar-mass compact remnant pairs (WD-WD, NS-NS, NS-BH, stellar BBH) are governed by
+    // General Relativistic Peters GW inspiral & coalescence in `update_relativity_evolution`
+    // rather than Newtonian swept-chord accretion (SMBH galaxy mergers >= 1000 M_sun remain here).
+    if b1.body_type.is_remnant() && b2.body_type.is_remnant() && b1.mass.max(b2.mass) < 1_000.0 {
+        return;
+    }
+
     let r_rel = b1.pos - b2.pos;
     let dist = r_rel.length();
 

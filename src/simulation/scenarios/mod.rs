@@ -312,7 +312,7 @@ pub fn scenario_preset_camera_pose(preset: ScenarioPreset) -> (f32, f32, f32) {
         ScenarioPreset::AlphaCentauriTriple => (48.0, 0.72, 0.62),
         ScenarioPreset::DyingSunExodus => (18.0, 0.785, 0.62),
         ScenarioPreset::BinaryWhiteDwarfTypeIa => (0.00055, 0.785, 0.65),
-        ScenarioPreset::NeutronStarBlackHoleMerger => (0.00014, 0.785, 0.65),
+        ScenarioPreset::NeutronStarBlackHoleMerger => (0.00042, 0.785, 0.65),
     }
 }
 
@@ -770,6 +770,15 @@ pub fn handle_load_scenario_events(
         &mut lhb_state,
         &mut player_state,
     );
+    if matches!(
+        preset,
+        ScenarioPreset::BinaryWhiteDwarfTypeIa | ScenarioPreset::NeutronStarBlackHoleMerger
+    ) {
+        // Start ultra-tight compact binary merger scenarios at Real-Time (1s = 1s) so orbits
+        // are calm, inspectable, and never coalesce before the user can pause or watch the chirp.
+        time_warp.multiplier = TimeWarp::SPEED_REAL_TIME;
+        sim_time.current_dt_yr = 1.0 / (60.0 * TimeWarp::SECONDS_PER_YEAR);
+    }
 
     update_scenario_system_phase(preset, &mut phase_mgr, &mut next_phase);
 
