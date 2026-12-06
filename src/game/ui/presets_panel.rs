@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 19] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 21] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -137,6 +137,20 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 19] = [
         "Aging 1.0 M☉ subgiant swells into a Red Giant (2.2 → 180 L☉), boiling Earth while thawing Europa & Titan.",
         Color::srgba(0.26, 0.08, 0.04, 0.90),
         Color::srgb(1.00, 0.55, 0.25),
+    ),
+    (
+        UiButtonAction::LoadScenarioBinaryWhiteDwarfTypeIa,
+        "Binary White Dwarf (Type Ia)",
+        "0.85 + 0.72 M☉ CO white dwarfs inspiraling via Peters GW decay & Roche stream into a zero-remnant Type Ia supernova.",
+        Color::srgba(0.08, 0.16, 0.30, 0.90),
+        Color::srgb(0.62, 0.90, 1.00),
+    ),
+    (
+        UiButtonAction::LoadScenarioNeutronStarBlackHoleMerger,
+        "NS–BH Tidal Merger (Kilonova)",
+        "Magnetized 1.45 M☉ neutron star spirals into a spinning 7.5 M☉ Kerr BH with live GW chirp, short-GRB jets & kilonova.",
+        Color::srgba(0.22, 0.06, 0.28, 0.90),
+        Color::srgb(1.00, 0.48, 0.88),
     ),
 ];
 

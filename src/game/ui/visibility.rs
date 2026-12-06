@@ -433,6 +433,17 @@ fn flex_or_none(visible: bool) -> Display {
     }
 }
 
+const fn is_relativistic_merger_preset(
+    preset: crate::simulation::scenarios::ScenarioPreset,
+) -> bool {
+    matches!(
+        preset,
+        crate::simulation::scenarios::ScenarioPreset::RelativisticBinary
+            | crate::simulation::scenarios::ScenarioPreset::BinaryWhiteDwarfTypeIa
+            | crate::simulation::scenarios::ScenarioPreset::NeutronStarBlackHoleMerger
+    )
+}
+
 /// Synchronizes visibility of scenario-contextual buttons and inspector action rows.
 #[allow(
     clippy::type_complexity,
@@ -520,10 +531,10 @@ pub fn update_scenario_contextual_ui(
     // 2. Synchronize individual buttons according to their scenario correlation
     for (action, mut node) in button_nodes.iter_mut() {
         let target_display = match action {
-            // Relativistic Binary Scenario actions
-            UiButtonAction::AccelerateInspiral => flex_or_none(
-                preset == crate::simulation::scenarios::ScenarioPreset::RelativisticBinary,
-            ),
+            // Relativistic Binary & Compact Merger Scenario actions
+            UiButtonAction::AccelerateInspiral => {
+                flex_or_none(is_relativistic_merger_preset(preset))
+            }
             // Solar Nebula MMSN Scenario actions
             UiButtonAction::InjectEmbryo | UiButtonAction::TriggerLhb => flex_or_none(
                 preset == crate::simulation::scenarios::ScenarioPreset::SolarNebulaMmsn,

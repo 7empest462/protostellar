@@ -157,7 +157,7 @@ fn compute_roche_stream_pose(
 ) -> Option<(Vec3, Quat, f32, f32)> {
     let to_accretor = p_accretor - p_donor;
     let dist = to_accretor.length();
-    if dist < 1e-4 {
+    if dist < 1e-8 {
         return None;
     }
     let y_axis = to_accretor / dist;

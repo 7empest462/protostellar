@@ -76,13 +76,13 @@ impl KilonovaShellKind {
     }
 
     fn target_scale(self, inst: &KilonovaInstance) -> Vec3 {
-        let r = inst.current_radius_au.max(0.25);
+        let r = inst.current_radius_au.max(1e-6);
         let p = (inst.timer / inst.max_timer.max(0.1)).clamp(0.0, 1.0);
         match self {
             Self::LanthanideFireball => Vec3::splat(r * 0.72),
             Self::QnmRingdownCore => {
                 let qnm_pulse = 1.0 + 0.14 * (inst.timer * 18.0).sin() * (1.0 - p);
-                Vec3::splat((r * 0.32 * qnm_pulse).max(0.8))
+                Vec3::splat((r * 0.32 * qnm_pulse).max(r * 0.25))
             }
             Self::EquatorialWaveDisk => {
                 let eq_r = if inst.is_ns_merger {
@@ -90,13 +90,13 @@ impl KilonovaShellKind {
                 } else {
                     r * 1.25
                 };
-                let eq_h = (r * 0.14).max(0.35);
+                let eq_h = (r * 0.14).max(1e-7);
                 Vec3::new(eq_r, eq_h, eq_r)
             }
             Self::GrbJetCones => {
                 let punch = (inst.timer * 1.8).clamp(0.0, 1.0);
-                let jet_w = (r * 0.28).max(0.45);
-                let jet_h = (r * (1.45 + 0.65 * punch)).max(2.0);
+                let jet_w = (r * 0.28).max(1e-7);
+                let jet_h = (r * (1.45 + 0.65 * punch)).max(1e-6);
                 Vec3::new(jet_w, jet_h, jet_w)
             }
         }
@@ -160,24 +160,36 @@ pub struct KilonovaLight {
 pub fn update_kilonova_effects(
     mut pool: ResMut<KilonovaPool>,
     mut merger_events: MessageReader<GravitationalWaveMergerEvent>,
+    scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
     time: Res<Time>,
 ) {
     let dt = time.delta_secs();
+    let is_compact_closeup = scenario_state.as_deref().is_some_and(|s| {
+        s.current_preset == crate::simulation::scenarios::ScenarioPreset::NeutronStarBlackHoleMerger
+    });
 
     // 1. Ingest newly triggered merger events
     for ev in merger_events.read() {
+        // Double-degenerate Type Ia detonations render via SupernovaDebrisPool (SupernovaType::TypeIa).
+        if ev.is_type_ia_detonation() {
+            continue;
+        }
         let pos = Vec3::new(
             ev.position.x as f32,
             ev.position.y as f32,
             ev.position.z as f32,
         );
 
-        let is_bbh = ev.remnant_type == BodyType::BlackHole && ev.radiated_gw_mass_solar > 0.20;
-        let is_ns = !is_bbh;
+        let is_ns = ev.produces_kilonova();
+        let is_bbh = !is_ns;
 
-        let max_r = if is_ns { 160.0 } else { 220.0 };
-        let speed = if is_ns { 45.0 } else { 65.0 };
-        let max_t = if is_ns { 8.5 } else { 6.0 };
+        let (init_r, max_r, speed, max_t) = if is_compact_closeup {
+            (8.0e-6_f32, 4.5e-4_f32, 1.2e-4_f32, 9.0_f32)
+        } else if is_ns {
+            (0.5_f32, 160.0_f32, 45.0_f32, 8.5_f32)
+        } else {
+            (0.5_f32, 220.0_f32, 65.0_f32, 6.0_f32)
+        };
 
         pool.instances.push(KilonovaInstance {
             primary_entity: ev.primary_entity,
@@ -185,7 +197,7 @@ pub fn update_kilonova_effects(
             position: pos,
             timer: 0.0,
             max_timer: max_t,
-            current_radius_au: 0.5,
+            current_radius_au: init_r,
             max_radius_au: max_r,
             ejecta_speed_au_s: speed,
             is_ns_merger: is_ns,
@@ -207,7 +219,12 @@ pub fn update_kilonova_effects(
 
         // Expanding blast wave (r ~ t^0.7)
         let blast_progress = p.powf(0.70);
-        inst.current_radius_au = 0.5 + (inst.max_radius_au - 0.5) * blast_progress;
+        let r0 = if inst.max_radius_au < 0.01 {
+            8.0e-6
+        } else {
+            0.5
+        };
+        inst.current_radius_au = r0 + (inst.max_radius_au - r0) * blast_progress;
     }
 
     // 3. Retain active instances

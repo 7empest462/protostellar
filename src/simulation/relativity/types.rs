@@ -152,23 +152,58 @@ impl Default for RelativityConfig {
     }
 }
 
-/// Event emitted when two compact bodies inspiral past ISCO or contact radius and merge.
+/// Physical astrophysical channel of a compact binary gravitational-wave merger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Reflect, Serialize, Deserialize)]
+pub enum CompactMergerKind {
+    /// Binary Black Hole merger (pure spacetime curvature ringdown, no baryonic kilonova).
+    BinaryBlackHole,
+    /// Binary Neutron Star merger (r-process kilonova + short-GRB jets).
+    #[default]
+    BinaryNeutronStar,
+    /// Neutron Star tidally disrupted by a spinning Kerr Black Hole (kilonova + short-GRB jets + BH growth).
+    NeutronStarBlackHole,
+    /// Double-degenerate White Dwarf merger exceeding Chandrasekhar mass (complete zero-remnant Type Ia supernova).
+    BinaryWhiteDwarfTypeIa,
+    /// Sub-Chandrasekhar White Dwarf merger leaving a massive White Dwarf remnant.
+    BinaryWhiteDwarfRemnant,
+}
+
+/// Event emitted when two compact bodies inspiral past ISCO, tidal disruption, or contact radius and merge.
 #[derive(Event, Message, Debug, Clone)]
 pub struct GravitationalWaveMergerEvent {
     /// Entity ID of the primary compact body.
     pub primary_entity: Entity,
     /// Entity ID of the companion compact body that was coalesced.
     pub companion_entity: Entity,
-    /// Resulting entity of the merged remnant body.
+    /// Resulting entity of the merged remnant body (or primary entity for zero-remnant Type Ia detonations).
     pub merged_entity: Entity,
     /// Spatial position of the merger event in AU.
     pub position: DVec3,
-    /// Total final mass of the merged remnant in Solar Masses (accounting for ~5% radiated GW energy).
+    /// Total final mass of the merged remnant in Solar Masses (`0.0` for zero-remnant Type Ia detonations).
     pub remnant_mass_solar: f64,
     /// Total equivalent mass radiated away as gravitational waves ($E = \Delta M c^2$) in Solar Masses.
     pub radiated_gw_mass_solar: f64,
-    /// Peak gravitational wave chirp frequency at ISCO in Hertz.
+    /// Peak gravitational wave chirp frequency at coalescence in Hertz.
     pub peak_gw_frequency_hz: f64,
     /// Classified body type of the resulting remnant (e.g. `BlackHole`, `Magnetar`).
     pub remnant_type: BodyType,
+    /// Astrophysical merger channel distinguishing BBH, BNS, NS-BH, and Type Ia WD-WD detonations.
+    pub merger_kind: CompactMergerKind,
+}
+
+impl GravitationalWaveMergerEvent {
+    /// Returns `true` when this merger ejects neutron-rich r-process debris powering a kilonova & short-GRB jets.
+    #[must_use]
+    pub const fn produces_kilonova(&self) -> bool {
+        matches!(
+            self.merger_kind,
+            CompactMergerKind::BinaryNeutronStar | CompactMergerKind::NeutronStarBlackHole
+        )
+    }
+
+    /// Returns `true` when this merger is a complete zero-remnant double-degenerate Type Ia detonation.
+    #[must_use]
+    pub const fn is_type_ia_detonation(&self) -> bool {
+        matches!(self.merger_kind, CompactMergerKind::BinaryWhiteDwarfTypeIa)
+    }
 }

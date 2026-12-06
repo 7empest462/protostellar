@@ -242,6 +242,7 @@ fn test_track4_event_cues_route_distinct_handles_and_filter_dust_merges() {
         radiated_gw_mass_solar: 0.08,
         peak_gw_frequency_hz: 1200.0,
         remnant_type: BodyType::NeutronStar,
+        merger_kind: protostellar::simulation::relativity::CompactMergerKind::BinaryNeutronStar,
     });
     app.update();
     assert_eq!(latest_one_shot_cue(&mut app), vec![(kn_h, 1.0)]);
@@ -257,6 +258,7 @@ fn test_track4_event_cues_route_distinct_handles_and_filter_dust_merges() {
         radiated_gw_mass_solar: 3.1,
         peak_gw_frequency_hz: 240.0,
         remnant_type: BodyType::BlackHole,
+        merger_kind: protostellar::simulation::relativity::CompactMergerKind::BinaryBlackHole,
     });
     app.update();
     assert_eq!(latest_one_shot_cue(&mut app), vec![(gw_h, 0.90)]);

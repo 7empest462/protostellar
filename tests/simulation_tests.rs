@@ -130,6 +130,8 @@ mod predictor;
 mod pulsar_magnetar;
 #[path = "simulation_tests/relativistic_jets.rs"]
 mod relativistic_jets;
+#[path = "simulation_tests/relativistic_mergers_m18.rs"]
+mod relativistic_mergers_m18;
 #[path = "simulation_tests/relativity.rs"]
 mod relativity;
 #[path = "simulation_tests/ring_shepherding.rs"]

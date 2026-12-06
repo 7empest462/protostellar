@@ -637,6 +637,8 @@ pub enum UiButtonAction {
     LoadScenarioPds70MoonFactory,
     LoadScenarioAlphaCentauriTriple,
     LoadScenarioDyingSunExodus,
+    LoadScenarioBinaryWhiteDwarfTypeIa,
+    LoadScenarioNeutronStarBlackHoleMerger,
     // JWST Little Red Dot / Quasi-Star Experiments
     ToggleSuperEddington,
     TriggerBlowoutCocoon,

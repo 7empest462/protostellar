@@ -330,6 +330,7 @@ fn test_kilonova_fireball_and_bbh_ringdown_events() {
             radiated_gw_mass_solar: 0.15,
             peak_gw_frequency_hz: 1560.0,
             remnant_type: BodyType::NeutronStar,
+            merger_kind: protostellar::simulation::relativity::CompactMergerKind::BinaryNeutronStar,
         });
     }
 
@@ -362,6 +363,7 @@ fn test_kilonova_fireball_and_bbh_ringdown_events() {
             radiated_gw_mass_solar: 3.0,
             peak_gw_frequency_hz: 250.0,
             remnant_type: BodyType::BlackHole,
+            merger_kind: protostellar::simulation::relativity::CompactMergerKind::BinaryBlackHole,
         });
     }
 

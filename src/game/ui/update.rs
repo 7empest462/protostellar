@@ -83,6 +83,65 @@ pub struct CosmicEventsReaders<'w, 's> {
     >,
 }
 
+fn format_gw_merger_toast(
+    ev: &crate::simulation::relativity::GravitationalWaveMergerEvent,
+) -> (&'static str, String, Option<Entity>) {
+    use crate::simulation::relativity::CompactMergerKind;
+    match ev.merger_kind {
+        CompactMergerKind::BinaryWhiteDwarfTypeIa => (
+            "💥",
+            format!(
+                "💥 TYPE Ia THERMONUCLEAR DETONATION! Double-degenerate WD merger unbound (0 remnant core, ΔE_GW={:.4} M☉c², {:.1} Hz)!",
+                ev.radiated_gw_mass_solar, ev.peak_gw_frequency_hz
+            ),
+            None,
+        ),
+        CompactMergerKind::NeutronStarBlackHole => (
+            "🌊",
+            format!(
+                "🌊 NS–BH TIDAL MERGER & KILONOVA! Kerr BH grew to {:.2} M☉ + short-GRB jets (ΔE_GW={:.3} M☉c², {:.0} Hz)!",
+                ev.remnant_mass_solar, ev.radiated_gw_mass_solar, ev.peak_gw_frequency_hz
+            ),
+            Some(ev.merged_entity),
+        ),
+        _ => {
+            let label = format_body_inspector_type(ev.remnant_type, ev.remnant_mass_solar);
+            (
+                "🌊",
+                format!(
+                    "🌊 GRAVITATIONAL-WAVE MERGER! {:.2} M☉ {} formed (ΔE_GW={:.3} M☉c², {:.0} Hz)!",
+                    ev.remnant_mass_solar,
+                    label,
+                    ev.radiated_gw_mass_solar,
+                    ev.peak_gw_frequency_hz
+                ),
+                Some(ev.merged_entity),
+            )
+        }
+    }
+}
+
+fn format_supernova_toast(ev: &SupernovaEvent) -> (String, Option<Entity>) {
+    if ev.remnant_mass_solar <= 1e-6 {
+        (
+            format!(
+                "🌟 TYPE Ia SUPERNOVA! \"{}\" completely disrupted (0 remnant core, {:.0} km/s shock)!",
+                ev.star_name, ev.shockwave_velocity_km_s
+            ),
+            None,
+        )
+    } else {
+        let label = format_body_inspector_type(ev.remnant_type, ev.remnant_mass_solar);
+        (
+            format!(
+                "🌟 SUPERNOVA DETONATION! \"{}\" collapsed to {:.2} M☉ {} ({:.0} km/s shock)!",
+                ev.star_name, ev.remnant_mass_solar, label, ev.shockwave_velocity_km_s
+            ),
+            Some(ev.star_entity),
+        )
+    }
+}
+
 /// Surfaces major astrophysical simulation events to the HUD toast banner and bounded event log.
 pub fn handle_cosmic_event_toasts(
     mut readers: CosmicEventsReaders,
@@ -140,37 +199,26 @@ pub fn handle_cosmic_event_toasts(
     }
 
     for ev in readers.gw_merger.read() {
-        let remnant_label = format_body_inspector_type(ev.remnant_type, ev.remnant_mass_solar);
-        let msg = format!(
-            "🌊 GRAVITATIONAL-WAVE MERGER! {:.2} M☉ {} formed (ΔE_GW={:.3} M☉c², {:.0} Hz)!",
-            ev.remnant_mass_solar,
-            remnant_label,
-            ev.radiated_gw_mass_solar,
-            ev.peak_gw_frequency_hz
-        );
+        let (icon, msg, focus_ent) = format_gw_merger_toast(ev);
         push_cosmic_toast(
             &mut toast,
             &mut event_log,
             timestamp_yr,
-            "🌊",
+            icon,
             msg,
-            Some(ev.merged_entity),
+            focus_ent,
         );
     }
 
     for ev in readers.supernova.read() {
-        let remnant_label = format_body_inspector_type(ev.remnant_type, ev.remnant_mass_solar);
-        let msg = format!(
-            "🌟 SUPERNOVA DETONATION! \"{}\" collapsed to {:.2} M☉ {} ({:.0} km/s shock)!",
-            ev.star_name, ev.remnant_mass_solar, remnant_label, ev.shockwave_velocity_km_s
-        );
+        let (msg, focus_ent) = format_supernova_toast(ev);
         push_cosmic_toast(
             &mut toast,
             &mut event_log,
             timestamp_yr,
             "🌟",
             msg,
-            Some(ev.star_entity),
+            focus_ent,
         );
     }
 

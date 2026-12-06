@@ -1,6 +1,7 @@
 //! Real-time procedural astrophysical audio synthesizer, surface biome ambience, and HUD waveform.
 
 pub mod cues;
+pub mod gw_chirp;
 pub mod sonification;
 pub mod synth;
 
@@ -23,6 +24,11 @@ use crate::simulation::space_weather::{AuroralOvalState, CmeShockwaveEvent};
 
 pub use cues::AmbientAudioSinks;
 use cues::{dispatch_cosmic_audio_cues, sync_ambient_and_surface_sinks};
+pub use gw_chirp::{
+    GW_LOOP_BASE_FREQ_HZ, GwChirpLoopPlayer, GwChirpSynthState, advance_gw_chirp_state,
+    build_gw_coalescence_ringdown_wav, build_gw_inspiral_loop_wav, compute_ringdown_qnm_freq_hz,
+    map_gw_frequency_to_audible_hz, update_live_gw_chirp_audio_system,
+};
 pub use sonification::{
     ProximityAudioCue, SurfaceAmbienceProfile, compute_body_sonification_snapshot,
     compute_camera_proximity_cue, compute_surface_ambience_profile, compute_time_warp_pitch_factor,
@@ -113,6 +119,7 @@ pub struct CosmicAudioHandles {
     pub probe_launch_cue: Option<Handle<AudioSource>>,
     pub surface_wind_loop: Option<Handle<AudioSource>>,
     pub surface_ocean_loop: Option<Handle<AudioSource>>,
+    pub gw_inspiral_loop: Option<Handle<AudioSource>>,
 }
 
 /// Marker component attached to the active looping ambient sonification player.
@@ -213,6 +220,10 @@ pub fn setup_cosmic_audio_assets(
     handles.surface_ocean_loop = Some(add_wav_handle(
         &mut assets,
         build_surface_ocean_loop_wav(sample_rate),
+    ));
+    handles.gw_inspiral_loop = Some(add_wav_handle(
+        &mut assets,
+        build_gw_inspiral_loop_wav(sample_rate),
     ));
 
     let mut ambient_settings = PlaybackSettings::LOOP.with_volume(Volume::Linear(0.14));

@@ -86,6 +86,7 @@ fn test_track1a_kilonova_and_bbh_volumetric_shells_and_post_fx() {
         radiated_gw_mass_solar: 0.08,
         remnant_type: BodyType::BlackHole,
         remnant_mass_solar: 2.7,
+        merger_kind: protostellar::simulation::relativity::CompactMergerKind::BinaryNeutronStar,
     });
 
     app.update();
@@ -136,6 +137,7 @@ fn test_track1a_kilonova_and_bbh_volumetric_shells_and_post_fx() {
         radiated_gw_mass_solar: 3.1,
         remnant_type: BodyType::BlackHole,
         remnant_mass_solar: 62.0,
+        merger_kind: protostellar::simulation::relativity::CompactMergerKind::BinaryBlackHole,
     });
     app.update();
     assert_eq!(

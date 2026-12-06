@@ -83,6 +83,15 @@ pub fn infer_scenario_preset(
         ScenarioPreset::AlphaCentauriTriple
     } else if bodies.iter().any(|b| b.name.contains("Dying Sun")) {
         ScenarioPreset::DyingSunExodus
+    } else if bodies.iter().any(|b| {
+        b.name.contains("CO White Dwarf Primary") || b.name.contains("CO White Dwarf Donor")
+    }) {
+        ScenarioPreset::BinaryWhiteDwarfTypeIa
+    } else if bodies.iter().any(|b| {
+        b.name.contains("Kerr Black Hole Primary (7.5")
+            || b.name.contains("Magnetized Neutron Star (1.45")
+    }) {
+        ScenarioPreset::NeutronStarBlackHoleMerger
     } else if star_count > 3
         || bodies
             .iter()

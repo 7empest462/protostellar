@@ -32,152 +32,132 @@ pub fn handle_scenario_action(
     )
 }
 
+fn scenario_preset_from_action(
+    action: &UiButtonAction,
+) -> Option<(ScenarioPreset, &'static str, f32)> {
+    let entry = match action {
+        UiButtonAction::LoadScenarioSolar => (
+            ScenarioPreset::SolarNebulaMmsn,
+            "🪐 Loaded Scenario: Hayashi Solar Nebula (MMSN)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioGenesis => (
+            ScenarioPreset::AccretionDiskGenesis,
+            "🌌 Loaded Scenario: Protoplanetary Disk Genesis (Zero Planets, SPH Gas Drag & Organic Accretion)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioTrappist => (
+            ScenarioPreset::Trappist1System,
+            "🔴 Loaded Scenario: TRAPPIST-1 (7 Resonant Earths, 3 Habitable)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioKepler16 => (
+            ScenarioPreset::Kepler16Circumbinary,
+            "☀️ Loaded Scenario: Kepler-16 'Tatooine' Circumbinary System",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioHotJupiter => (
+            ScenarioPreset::HotJupiterMigration,
+            "🌀 Loaded Scenario: Hot Jupiter Type II Inward Migration",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioRoguePlanet => (
+            ScenarioPreset::RoguePlanetFlyby,
+            "☄️ Loaded Scenario: Interstellar Rogue Planet Flyby Perturbation",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioLittleRedDot => (
+            ScenarioPreset::LittleRedDot,
+            "🔴 Loaded Scenario: JWST Little Red Dot (100,000 M☉ Black Hole Star)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioPulsar => (
+            ScenarioPreset::PulsarSystem,
+            "⚡ Loaded Scenario: PSR B1257+12 (Lich & 3 Zombie Exoplanets)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioMagnetar => (
+            ScenarioPreset::MagnetarOutburst,
+            "🧲 Loaded Scenario: SGR 1806-20 (10¹⁵ G Magnetar & Giant Flare)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioRelativisticBinary => (
+            ScenarioPreset::RelativisticBinary,
+            "⚡ Loaded Scenario: PSR B1913+16 (Relativistic Binary & Gravitational Waves)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioKozaiTriple => (
+            ScenarioPreset::KozaiLidovTriple,
+            "🪐 Loaded Scenario: HD 80606 (Kozai-Lidov Resonance & Secular Migration)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioSagittariusAStar => (
+            ScenarioPreset::SagittariusAStar,
+            "🌌 Loaded Scenario: Sagittarius A* & Relativistic S-Stars (Galactic Center)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioMolecularCloud => (
+            ScenarioPreset::MolecularCloudCluster,
+            "☁️ Loaded Scenario: Giant Molecular Cloud & Jeans Instability Cluster Collapse",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioGalacticCollision => (
+            ScenarioPreset::GalacticCollision,
+            "✨ Loaded Scenario: Milkomeda Galactic Collision (N-Body)",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioTidalDisruption => (
+            ScenarioPreset::TidalDisruptionEvent,
+            "🌌 Loaded Scenario: Tidal Disruption Event",
+            5.0,
+        ),
+        UiButtonAction::LoadScenarioStellarFlybyTheft => (
+            ScenarioPreset::StellarFlybyDiskTheft,
+            "🌠 Loaded Scenario: Stellar Flyby Disk Theft (4.2 M☉ B-Star Hyperbolic Encounter)",
+            5.5,
+        ),
+        UiButtonAction::LoadScenarioPds70MoonFactory => (
+            ScenarioPreset::Pds70MoonFactory,
+            "🌙 Loaded Scenario: PDS 70 — Protoplanets & Circumplanetary Moon-Forming Disks",
+            5.5,
+        ),
+        UiButtonAction::LoadScenarioAlphaCentauriTriple => (
+            ScenarioPreset::AlphaCentauriTriple,
+            "✨ Loaded Scenario: Alpha Centauri AB + Proxima Triple (Multi-Star Habitability)",
+            5.5,
+        ),
+        UiButtonAction::LoadScenarioDyingSunExodus => (
+            ScenarioPreset::DyingSunExodus,
+            "🌅 Loaded Scenario: Dying Sun — Red Giant Ascent & Outer-System Exodus",
+            5.5,
+        ),
+        UiButtonAction::LoadScenarioBinaryWhiteDwarfTypeIa => (
+            ScenarioPreset::BinaryWhiteDwarfTypeIa,
+            "💥 Loaded Scenario: Binary White Dwarf Type Ia (0.85 + 0.72 M☉ GW Inspiral & Roche Stream)",
+            5.5,
+        ),
+        UiButtonAction::LoadScenarioNeutronStarBlackHoleMerger => (
+            ScenarioPreset::NeutronStarBlackHoleMerger,
+            "🌊 Loaded Scenario: NS–BH Tidal Merger (1.45 M☉ NS + 7.5 M☉ Kerr BH, Live GW Chirp & Kilonova)",
+            5.5,
+        ),
+        _ => return None,
+    };
+    Some(entry)
+}
+
 fn handle_scenario_preset_load(
     action: &UiButtonAction,
     scenario_events: &mut MessageWriter<LoadScenarioEvent>,
     toast: &mut NotificationToast,
 ) -> bool {
-    match action {
-        UiButtonAction::LoadScenarioSolar => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::SolarNebulaMmsn));
-            toast.message = "🪐 Loaded Scenario: Hayashi Solar Nebula (MMSN)".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioGenesis => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::AccretionDiskGenesis));
-            toast.message =
-                "🌌 Loaded Scenario: Protoplanetary Disk Genesis (Zero Planets, SPH Gas Drag & Organic Accretion)"
-                    .to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioTrappist => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::Trappist1System));
-            toast.message =
-                "🔴 Loaded Scenario: TRAPPIST-1 (7 Resonant Earths, 3 Habitable)".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioKepler16 => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::Kepler16Circumbinary));
-            toast.message =
-                "☀️ Loaded Scenario: Kepler-16 'Tatooine' Circumbinary System".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioHotJupiter => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::HotJupiterMigration));
-            toast.message = "🌀 Loaded Scenario: Hot Jupiter Type II Inward Migration".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioRoguePlanet => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::RoguePlanetFlyby));
-            toast.message =
-                "☄️ Loaded Scenario: Interstellar Rogue Planet Flyby Perturbation".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioLittleRedDot => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::LittleRedDot));
-            toast.message =
-                "🔴 Loaded Scenario: JWST Little Red Dot (100,000 M☉ Black Hole Star)".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioPulsar => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::PulsarSystem));
-            toast.message =
-                "⚡ Loaded Scenario: PSR B1257+12 (Lich & 3 Zombie Exoplanets)".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioMagnetar => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::MagnetarOutburst));
-            toast.message =
-                "🧲 Loaded Scenario: SGR 1806-20 (10¹⁵ G Magnetar & Giant Flare)".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioRelativisticBinary => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::RelativisticBinary));
-            toast.message =
-                "⚡ Loaded Scenario: PSR B1913+16 (Relativistic Binary & Gravitational Waves)"
-                    .to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioKozaiTriple => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::KozaiLidovTriple));
-            toast.message =
-                "🪐 Loaded Scenario: HD 80606 (Kozai-Lidov Resonance & Secular Migration)"
-                    .to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioSagittariusAStar => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::SagittariusAStar));
-            toast.message =
-                "🌌 Loaded Scenario: Sagittarius A* & Relativistic S-Stars (Galactic Center)"
-                    .to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioMolecularCloud => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::MolecularCloudCluster));
-            toast.message =
-                "☁️ Loaded Scenario: Giant Molecular Cloud & Jeans Instability Cluster Collapse"
-                    .to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioGalacticCollision => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::GalacticCollision));
-            toast.message = "✨ Loaded Scenario: Milkomeda Galactic Collision (N-Body)".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioTidalDisruption => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::TidalDisruptionEvent));
-            toast.message = "🌌 Loaded Scenario: Tidal Disruption Event".to_string();
-            toast.timer = 5.0;
-            true
-        }
-        UiButtonAction::LoadScenarioStellarFlybyTheft => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::StellarFlybyDiskTheft));
-            toast.message =
-                "🌠 Loaded Scenario: Stellar Flyby Disk Theft (4.2 M☉ B-Star Hyperbolic Encounter)"
-                    .to_string();
-            toast.timer = 5.5;
-            true
-        }
-        UiButtonAction::LoadScenarioPds70MoonFactory => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::Pds70MoonFactory));
-            toast.message =
-                "🌙 Loaded Scenario: PDS 70 — Protoplanets & Circumplanetary Moon-Forming Disks"
-                    .to_string();
-            toast.timer = 5.5;
-            true
-        }
-        UiButtonAction::LoadScenarioAlphaCentauriTriple => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::AlphaCentauriTriple));
-            toast.message =
-                "✨ Loaded Scenario: Alpha Centauri AB + Proxima Triple (Multi-Star Habitability)"
-                    .to_string();
-            toast.timer = 5.5;
-            true
-        }
-        UiButtonAction::LoadScenarioDyingSunExodus => {
-            scenario_events.write(LoadScenarioEvent(ScenarioPreset::DyingSunExodus));
-            toast.message =
-                "🌅 Loaded Scenario: Dying Sun — Red Giant Ascent & Outer-System Exodus"
-                    .to_string();
-            toast.timer = 5.5;
-            true
-        }
-        _ => false,
-    }
+    let Some((preset, msg, timer)) = scenario_preset_from_action(action) else {
+        return false;
+    };
+    scenario_events.write(LoadScenarioEvent(preset));
+    toast.message = msg.to_string();
+    toast.timer = timer;
+    true
 }
 
 fn handle_little_red_dot_action(

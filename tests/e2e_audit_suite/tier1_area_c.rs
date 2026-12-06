@@ -57,6 +57,7 @@ fn tier1_area_c_campaign_launch_full_reset_and_reload_gen() {
             radiated_gw_mass_solar: 1.5,
             peak_gw_frequency_hz: 150.0,
             position: DVec3::X,
+            merger_kind: protostellar::simulation::relativity::CompactMergerKind::BinaryBlackHole,
         });
     app.update();
 

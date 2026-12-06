@@ -95,7 +95,7 @@ pub fn resolve_relativistic_host_context(
     let rel_vel = body_vel - star_vel;
     let r = rel_pos.length();
     let max_r = if star_mass > 100.0 { 15_000.0 } else { 1_000.0 };
-    if r < 1e-6 || r > max_r {
+    if r < 1e-9 || r > max_r {
         return None;
     }
 
@@ -108,7 +108,7 @@ pub fn resolve_relativistic_host_context(
     }
 
     let a = -mu / (2.0 * specific_energy);
-    if a <= 1e-6 || !a.is_finite() {
+    if a <= 1e-9 || !a.is_finite() {
         return None;
     }
 
@@ -156,7 +156,7 @@ fn apply_gravitational_wave_orbital_decay(
 ) {
     let delta_a = da_dt_au_yr * effective_dt_yr;
     let delta_e = de_dt_per_yr * effective_dt_yr;
-    if delta_a.abs() < 1e-18 || semi_major_axis <= 1e-6 {
+    if delta_a.abs() < 1e-21 || semi_major_axis <= 1e-9 {
         return;
     }
 
@@ -164,7 +164,7 @@ fn apply_gravitational_wave_orbital_decay(
     let e = eccentricity.clamp(0.0, 0.999);
     let one_minus_e2 = (1.0 - e * e).max(1e-4);
 
-    let r = rel_pos.length().max(1e-6);
+    let r = rel_pos.length().max(1e-9);
     let r_hat = rel_pos / r;
     let v_rad_mag = rel_vel.dot(r_hat);
     let v_radial = r_hat * v_rad_mag;
@@ -193,7 +193,68 @@ fn apply_gravitational_wave_orbital_decay(
     vel.0 += delta_v_tan + r_hat * delta_v_rad_mag;
 }
 
-/// Evaluates coalescence between two compact objects and executes a merger if within ISCO or contact.
+#[derive(Debug, Clone, Copy)]
+struct CompactMergerOutcome {
+    remnant_mass: f64,
+    new_radius: f64,
+    remnant_type: BodyType,
+    merger_kind: CompactMergerKind,
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Double-degenerate Type Ia detonation emits both supernova and GW merger events"
+)]
+fn execute_type_ia_detonation(
+    commands: &mut Commands,
+    merger_events: &mut MessageWriter<GravitationalWaveMergerEvent>,
+    supernova_events: &mut Option<ResMut<Messages<SupernovaEvent>>>,
+    primary_entity: Entity,
+    companion_entity: Entity,
+    pos: DVec3,
+    m_total: f64,
+    radiated_gw_mass: f64,
+    peak_f_hz: f64,
+) -> CompactMergerOutcome {
+    if let Ok(mut entity_cmd) = commands.get_entity(companion_entity) {
+        entity_cmd.try_despawn();
+    }
+    if let Ok(mut primary_cmd) = commands.get_entity(primary_entity) {
+        primary_cmd.try_despawn();
+    }
+    if let Some(sn_writer) = supernova_events.as_deref_mut() {
+        sn_writer.write(SupernovaEvent {
+            star_entity: primary_entity,
+            star_name: format!("Binary White Dwarf Type Ia ({m_total:.2} M☉)"),
+            initial_mass_solar: m_total,
+            remnant_mass_solar: 0.0,
+            remnant_type: BodyType::WhiteDwarf,
+            shockwave_velocity_km_s: 15_000.0,
+            ejected_metals_solar: m_total * 0.65,
+            ejected_composition: Composition::supernova_ejecta(),
+        });
+    }
+    merger_events.write(GravitationalWaveMergerEvent {
+        primary_entity,
+        companion_entity,
+        merged_entity: primary_entity,
+        position: pos,
+        remnant_mass_solar: 0.0,
+        radiated_gw_mass_solar: radiated_gw_mass,
+        peak_gw_frequency_hz: peak_f_hz,
+        remnant_type: BodyType::WhiteDwarf,
+        merger_kind: CompactMergerKind::BinaryWhiteDwarfTypeIa,
+    });
+    CompactMergerOutcome {
+        remnant_mass: 0.0,
+        new_radius: 0.0,
+        remnant_type: BodyType::WhiteDwarf,
+        merger_kind: CompactMergerKind::BinaryWhiteDwarfTypeIa,
+    }
+}
+
+/// Evaluates coalescence between two compact objects and executes a merger if within ISCO,
+/// tidal disruption radius (for NS-BH binaries), or physical contact.
 #[allow(
     clippy::too_many_arguments,
     reason = "Compact object merger evaluation is inherently complex, requiring many inputs to determine merger conditions"
@@ -201,6 +262,7 @@ fn apply_gravitational_wave_orbital_decay(
 fn evaluate_compact_coalescence(
     commands: &mut Commands,
     merger_events: &mut MessageWriter<GravitationalWaveMergerEvent>,
+    supernova_events: &mut Option<ResMut<Messages<SupernovaEvent>>>,
     primary_entity: Entity,
     companion_entity: Entity,
     host_mass: f64,
@@ -212,48 +274,94 @@ fn evaluate_compact_coalescence(
     pos: DVec3,
     sep_au: f64,
     opt_kerr_spin: Option<f64>,
-) -> Option<(f64, f64, BodyType)> {
+) -> Option<CompactMergerOutcome> {
     let m_total = host_mass + companion_mass;
     let r_isco = opt_kerr_spin.map_or_else(
         || calculate_isco_radius(m_total),
         |spin| calculate_kerr_isco_radius(m_total, spin),
     );
     let r_contact = host_rad + companion_rad;
-    let threshold = r_isco.max(r_contact);
+    let is_ns_type = |t: BodyType| {
+        matches!(
+            t,
+            BodyType::NeutronStar | BodyType::Pulsar | BodyType::Magnetar
+        )
+    };
+    let is_ns_bh = (host_type == BodyType::BlackHole && is_ns_type(companion_type))
+        || (companion_type == BodyType::BlackHole && is_ns_type(host_type));
+    let is_wd_wd = host_type == BodyType::WhiteDwarf && companion_type == BodyType::WhiteDwarf;
 
+    let r_tidal = if is_ns_bh {
+        let (bh_m, ns_m, ns_r) = if host_type == BodyType::BlackHole {
+            (host_mass, companion_mass, companion_rad)
+        } else {
+            (companion_mass, host_mass, host_rad)
+        };
+        ns_r * (2.0 * bh_m / ns_m.max(0.1)).cbrt() * 1.45
+    } else {
+        0.0
+    };
+    let threshold = r_isco.max(r_contact).max(r_tidal);
     if sep_au > threshold {
         return None;
     }
 
-    // Gravitational wave mass loss scales with symmetric mass ratio eta = (m1 * m2) / (m1 + m2)^2:
-    // ~5% of total rest mass for equal-mass binaries (eta = 0.25 -> 0.20 * eta = 0.05),
-    // and ~20% of the infalling companion mass for extreme-mass-ratio inspirals into an SMBH.
     let radiated_gw_mass = 0.20 * (host_mass * companion_mass) / m_total.max(1e-12);
-    let remnant_mass = m_total - radiated_gw_mass;
+    let (_, peak_f_hz) = calculate_gw_frequency(m_total, threshold);
 
-    let remnant_type = if host_type == BodyType::BlackHole
-        || companion_type == BodyType::BlackHole
-        || remnant_mass > TOV_LIMIT_SOLAR
-    {
-        BodyType::BlackHole
-    } else if host_type == BodyType::Magnetar || companion_type == BodyType::Magnetar {
-        BodyType::Magnetar
-    } else if remnant_mass > CHANDRASEKHAR_LIMIT_SOLAR
-        || matches!(host_type, BodyType::NeutronStar | BodyType::Pulsar)
-        || matches!(companion_type, BodyType::NeutronStar | BodyType::Pulsar)
-    {
-        BodyType::NeutronStar
+    if is_wd_wd && m_total >= CHANDRASEKHAR_LIMIT_SOLAR {
+        return Some(execute_type_ia_detonation(
+            commands,
+            merger_events,
+            supernova_events,
+            primary_entity,
+            companion_entity,
+            pos,
+            m_total,
+            radiated_gw_mass,
+            peak_f_hz,
+        ));
+    }
+
+    let tidal_ejecta_mass = if is_ns_bh && r_tidal > r_isco {
+        let ns_m = if host_type == BodyType::BlackHole {
+            companion_mass
+        } else {
+            host_mass
+        };
+        (ns_m * 0.06).min(0.10)
     } else {
-        BodyType::WhiteDwarf
+        0.0
+    };
+    let remnant_mass = (m_total - radiated_gw_mass - tidal_ejecta_mass).max(host_mass.max(0.1));
+
+    let (remnant_type, merger_kind) = if is_ns_bh {
+        (BodyType::BlackHole, CompactMergerKind::NeutronStarBlackHole)
+    } else if host_type == BodyType::BlackHole && companion_type == BodyType::BlackHole {
+        (BodyType::BlackHole, CompactMergerKind::BinaryBlackHole)
+    } else if is_wd_wd {
+        (
+            BodyType::WhiteDwarf,
+            CompactMergerKind::BinaryWhiteDwarfRemnant,
+        )
+    } else if remnant_mass > TOV_LIMIT_SOLAR {
+        (BodyType::BlackHole, CompactMergerKind::BinaryNeutronStar)
+    } else if host_type == BodyType::Magnetar || companion_type == BodyType::Magnetar {
+        (BodyType::Magnetar, CompactMergerKind::BinaryNeutronStar)
+    } else if is_ns_type(host_type) || is_ns_type(companion_type) {
+        (BodyType::NeutronStar, CompactMergerKind::BinaryNeutronStar)
+    } else {
+        (
+            BodyType::WhiteDwarf,
+            CompactMergerKind::BinaryWhiteDwarfRemnant,
+        )
     };
 
     let new_radius = if remnant_type == BodyType::BlackHole {
-        calculate_schwarzschild_radius(remnant_mass).max(1e-6)
+        calculate_schwarzschild_radius(remnant_mass).max(1e-8)
     } else {
         companion_rad.max(host_rad) * (remnant_mass / m_total.max(1e-6)).cbrt()
     };
-
-    let (_, peak_f_hz) = calculate_gw_frequency(m_total, threshold);
 
     if let Ok(mut entity_cmd) = commands.get_entity(companion_entity) {
         entity_cmd.try_despawn();
@@ -268,9 +376,15 @@ fn evaluate_compact_coalescence(
         radiated_gw_mass_solar: radiated_gw_mass,
         peak_gw_frequency_hz: peak_f_hz,
         remnant_type,
+        merger_kind,
     });
 
-    Some((remnant_mass, new_radius, remnant_type))
+    Some(CompactMergerOutcome {
+        remnant_mass,
+        new_radius,
+        remnant_type,
+        merger_kind,
+    })
 }
 
 #[inline]
@@ -598,6 +712,7 @@ type RelativisticStarQuery<'w, 's> = Query<
 fn try_execute_compact_merger(
     commands: &mut Commands,
     merger_events: &mut MessageWriter<GravitationalWaveMergerEvent>,
+    supernova_events: &mut Option<ResMut<Messages<SupernovaEvent>>>,
     ctx: &RelativisticHostContext,
     entity: Entity,
     body: &CelestialBody,
@@ -622,9 +737,10 @@ fn try_execute_compact_merger(
             a
         }
     });
-    let Some((remnant_mass, new_radius, remnant_type)) = evaluate_compact_coalescence(
+    let Some(outcome) = evaluate_compact_coalescence(
         commands,
         merger_events,
+        supernova_events,
         ctx.host_entity,
         entity,
         ctx.host_mass,
@@ -640,6 +756,15 @@ fn try_execute_compact_merger(
         return false;
     };
 
+    if outcome.merger_kind == CompactMergerKind::BinaryWhiteDwarfTypeIa {
+        if let Some(ps) = player_state
+            && (ps.selected_entity == Some(entity) || ps.selected_entity == Some(ctx.host_entity))
+        {
+            ps.selected_entity = None;
+        }
+        return true;
+    }
+
     apply_relativistic_coalescence_outcome(
         commands,
         ctx.host_entity,
@@ -648,9 +773,9 @@ fn try_execute_compact_merger(
         pos,
         vel,
         m_body,
-        remnant_mass,
-        new_radius,
-        remnant_type,
+        outcome.remnant_mass,
+        outcome.new_radius,
+        outcome.remnant_type,
         star_query,
         player_state,
     );
@@ -689,9 +814,27 @@ fn select_dominant_remnant_host(
     best_host
 }
 
+type RelativisticBodyQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut SimPosition,
+        &'static mut SimVelocity,
+        Option<&'static mut SimAcceleration>,
+        &'static Mass,
+        &'static Radius,
+        &'static CelestialBody,
+        Option<&'static SatelliteOf>,
+        Option<&'static KerrBlackHole>,
+        Option<&'static mut RelativisticState>,
+    ),
+    Without<CentralStar>,
+>;
+
 /// Updates 1PN relativistic periastron precession and Peters (1964) gravitational wave dissipation.
 #[allow(
-    clippy::type_complexity,
+    clippy::too_many_arguments,
     reason = "Relativistic Evolution Query Scheduling"
 )]
 pub fn update_relativity_evolution(
@@ -700,23 +843,10 @@ pub fn update_relativity_evolution(
     time_warp: Option<Res<crate::simulation::resources::TimeWarp>>,
     _config: Res<SimulationConfig>,
     mut merger_events: MessageWriter<GravitationalWaveMergerEvent>,
+    mut supernova_events: Option<ResMut<Messages<SupernovaEvent>>>,
     mut commands: Commands,
     mut star_query: RelativisticStarQuery,
-    mut bodies_query: Query<
-        (
-            Entity,
-            &mut SimPosition,
-            &mut SimVelocity,
-            Option<&mut SimAcceleration>,
-            &Mass,
-            &Radius,
-            &CelestialBody,
-            Option<&SatelliteOf>,
-            Option<&KerrBlackHole>,
-            Option<&mut RelativisticState>,
-        ),
-        Without<CentralStar>,
-    >,
+    mut bodies_query: RelativisticBodyQuery,
     mut player_state: Option<ResMut<PlayerInteractionState>>,
     mut parent_map: Local<rustc_hash::FxHashMap<Entity, PrimaryHostContextTuple>>,
 ) {
@@ -804,6 +934,7 @@ pub fn update_relativity_evolution(
             && try_execute_compact_merger(
                 &mut commands,
                 &mut merger_events,
+                &mut supernova_events,
                 &ctx,
                 entity,
                 body,

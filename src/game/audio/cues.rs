@@ -231,10 +231,14 @@ pub(crate) fn dispatch_cosmic_audio_cues(
     let (mut has_kilonova, mut has_bbh_chirp) = (false, false);
     if let Some(ref mut r) = events.gw_merger {
         for ev in r.read() {
-            if ev.remnant_type == BodyType::BlackHole && ev.radiated_gw_mass_solar > 0.20 {
-                has_bbh_chirp = true;
-            } else {
+            if ev.is_type_ia_detonation() {
+                // Type Ia detonation plays the supernova explosion cue alongside the GW ringdown burst.
+                continue;
+            }
+            if ev.produces_kilonova() {
                 has_kilonova = true;
+            } else {
+                has_bbh_chirp = true;
             }
         }
     }

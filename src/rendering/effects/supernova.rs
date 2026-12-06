@@ -88,8 +88,15 @@ impl SupernovaDebrisPool {
     }
 }
 
-fn determine_supernova_type(initial_mass: f64, remnant_type: BodyType) -> SupernovaType {
-    if remnant_type == BodyType::WhiteDwarf {
+fn determine_supernova_type(
+    initial_mass: f64,
+    remnant_mass: f64,
+    remnant_type: BodyType,
+) -> SupernovaType {
+    if remnant_mass <= 1e-6 {
+        // Complete zero-remnant thermonuclear unbinding (double-degenerate Type Ia supernova).
+        SupernovaType::TypeIa
+    } else if remnant_type == BodyType::WhiteDwarf {
         SupernovaType::PlanetaryNebula
     } else if initial_mass >= 25.0 || remnant_type == BodyType::BlackHole {
         SupernovaType::Hypernova
@@ -235,7 +242,7 @@ pub fn trigger_supernova_explosion(
     remnant_type: BodyType,
     ejected_metals_solar: f64,
 ) {
-    let explosion_type = determine_supernova_type(initial_mass, remnant_type);
+    let explosion_type = determine_supernova_type(initial_mass, remnant_mass, remnant_type);
 
     let (blast_speed_au_s, max_radius_au, max_timer, prompt_breakout_au) = match explosion_type {
         SupernovaType::QuasarBlowout => (48.0, 270.0, 11.0, 1.77),
@@ -272,17 +279,42 @@ pub fn trigger_supernova_explosion(
     pool.handled_entities.insert(star_entity);
 }
 
-fn apply_gmc_explosion_scale(pool: &mut SupernovaDebrisPool, is_gmc: bool) {
-    if is_gmc && let Some(exp) = pool.explosions.last_mut() {
-        let (scaled_blast_speed, scaled_max_r) = match exp.explosion_type {
-            SupernovaType::QuasarBlowout => (28.0, 45.0),
-            SupernovaType::Hypernova => (16.0, 24.0),
-            SupernovaType::TypeII => (12.0, 18.0),
-            SupernovaType::TypeIa => (9.0, 14.0),
-            SupernovaType::PlanetaryNebula => (3.0, 8.0),
-        };
-        exp.blast_speed_au_s = scaled_blast_speed;
-        exp.max_radius_au = scaled_max_r;
+fn apply_scenario_explosion_scale(
+    pool: &mut SupernovaDebrisPool,
+    preset: Option<crate::simulation::scenarios::ScenarioPreset>,
+) {
+    use crate::simulation::scenarios::ScenarioPreset;
+    let Some(exp) = pool.explosions.last_mut() else {
+        return;
+    };
+    match preset {
+        Some(ScenarioPreset::MolecularCloudCluster) => {
+            let (scaled_blast_speed, scaled_max_r) = match exp.explosion_type {
+                SupernovaType::QuasarBlowout => (28.0, 45.0),
+                SupernovaType::Hypernova => (16.0, 24.0),
+                SupernovaType::TypeII => (12.0, 18.0),
+                SupernovaType::TypeIa => (9.0, 14.0),
+                SupernovaType::PlanetaryNebula => (3.0, 8.0),
+            };
+            exp.blast_speed_au_s = scaled_blast_speed;
+            exp.max_radius_au = scaled_max_r;
+        }
+        Some(ScenarioPreset::BinaryWhiteDwarfTypeIa)
+            if exp.explosion_type == SupernovaType::TypeIa =>
+        {
+            // Scale thermonuclear shockwave to compact double-degenerate binary framing (~0.00055 AU)
+            exp.initial_radius_au = 6.0e-5;
+            exp.current_radius_au = 6.0e-5;
+            exp.blast_speed_au_s = 0.00045;
+            exp.max_radius_au = 0.0018;
+            exp.max_timer = 5.0;
+            for frag in &mut exp.fragments {
+                frag.pos = exp.center;
+                frag.vel = frag.vel.normalize_or_zero() * 0.00038;
+                frag.scale = 1.6e-5;
+            }
+        }
+        _ => {}
     }
 }
 
@@ -316,9 +348,9 @@ pub fn update_supernova_explosions(
     scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
 ) {
     let dt = time.delta_secs();
-    let is_gmc = scenario_state.as_deref().is_some_and(|s| {
-        s.current_preset == crate::simulation::scenarios::ScenarioPreset::MolecularCloudCluster
-    });
+    let active_preset = scenario_state.as_deref().map(|s| s.current_preset);
+    let is_gmc =
+        active_preset == Some(crate::simulation::scenarios::ScenarioPreset::MolecularCloudCluster);
 
     // 1. Ingest SupernovaEvents
     for ev in supernova_events.read() {
@@ -337,7 +369,7 @@ pub fn update_supernova_explosions(
             ev.remnant_type,
             ev.ejected_metals_solar,
         );
-        apply_gmc_explosion_scale(&mut pool, is_gmc);
+        apply_scenario_explosion_scale(&mut pool, active_preset);
     }
 
     // 2. Fallback check for stars entering SupernovaExplosion/PlanetaryNebulaEjection or LRD Quasar Blowout
@@ -384,7 +416,7 @@ pub fn update_supernova_explosions(
                 trigger_supernova_explosion(
                     &mut pool, entity, center, mass.0, remnant_m, remnant, metals,
                 );
-                apply_gmc_explosion_scale(&mut pool, is_gmc);
+                apply_scenario_explosion_scale(&mut pool, active_preset);
             }
         }
     }

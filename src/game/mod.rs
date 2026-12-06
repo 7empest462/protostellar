@@ -39,6 +39,7 @@ impl Plugin for GamePlugin {
             .init_resource::<CosmicEventLog>()
             .init_resource::<CosmicAudioState>()
             .init_resource::<CosmicAudioHandles>()
+            .init_resource::<GwChirpSynthState>()
             .add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
             .add_systems(Startup, (setup_hud, setup_cosmic_audio_assets))
             .add_systems(
@@ -81,6 +82,7 @@ impl Plugin for GamePlugin {
                         .after(ui::event_feed::detect_biosphere_emergence_events)
                         .after(ui::event_feed::log_crisis_and_civilization_events),
                     update_cosmic_audio_system,
+                    update_live_gw_chirp_audio_system.after(update_cosmic_audio_system),
                 )
                     .after(handle_ui_button_interactions),
             )

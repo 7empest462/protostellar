@@ -88,6 +88,8 @@ fn scenario_badge_style(entry: &SaveSlotEntry) -> (&'static str, Color) {
         ScenarioPreset::PulsarSystem
         | ScenarioPreset::MagnetarOutburst
         | ScenarioPreset::RelativisticBinary
+        | ScenarioPreset::BinaryWhiteDwarfTypeIa
+        | ScenarioPreset::NeutronStarBlackHoleMerger
         | ScenarioPreset::MolecularCloudCluster
         | ScenarioPreset::GalacticCollision => Color::srgb(0.42, 0.95, 0.72),
     };

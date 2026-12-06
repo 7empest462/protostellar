@@ -16,6 +16,7 @@ pub mod genesis;
 pub mod kepler;
 pub mod molecular_cloud;
 pub mod pds70;
+pub mod relativistic_mergers;
 pub mod sagittarius;
 pub mod solar;
 pub mod trappist;
@@ -29,6 +30,7 @@ pub use genesis::*;
 pub use kepler::*;
 pub use molecular_cloud::*;
 pub use pds70::*;
+pub use relativistic_mergers::*;
 pub use sagittarius::*;
 pub use solar::*;
 pub use trappist::*;
@@ -63,6 +65,8 @@ pub enum ScenarioPreset {
     Pds70MoonFactory,
     AlphaCentauriTriple,
     DyingSunExodus,
+    BinaryWhiteDwarfTypeIa,
+    NeutronStarBlackHoleMerger,
 }
 
 impl ScenarioPreset {
@@ -88,7 +92,9 @@ impl ScenarioPreset {
             | ScenarioPreset::SagittariusAStar
             | ScenarioPreset::GalacticCollision
             | ScenarioPreset::TidalDisruptionEvent
-            | ScenarioPreset::StellarFlybyDiskTheft => 4.5e9,
+            | ScenarioPreset::StellarFlybyDiskTheft
+            | ScenarioPreset::BinaryWhiteDwarfTypeIa
+            | ScenarioPreset::NeutronStarBlackHoleMerger => 4.5e9,
         }
     }
 
@@ -113,6 +119,8 @@ impl ScenarioPreset {
             ScenarioPreset::Pds70MoonFactory => "PDS 70 (Circumplanetary Moon Factory)",
             ScenarioPreset::AlphaCentauriTriple => "Alpha Centauri AB + Proxima Triple",
             ScenarioPreset::DyingSunExodus => "Dying Sun: Billion-Year Exodus",
+            ScenarioPreset::BinaryWhiteDwarfTypeIa => "Binary White Dwarf Merger (Type Ia)",
+            ScenarioPreset::NeutronStarBlackHoleMerger => "NS–BH Tidal Merger (Kilonova + GRB)",
         }
     }
 
@@ -175,6 +183,12 @@ impl ScenarioPreset {
             ScenarioPreset::DyingSunExodus => {
                 "An aging 1.0 M☉ subgiant Sun enters accelerated Red Giant ascent (2.2 → 180 L☉). As Earth's oceans boil and the Habitable Zone sweeps past Jupiter and Saturn, Europa and Titan thaw into temperate ocean worlds for humanity's outward exodus."
             }
+            ScenarioPreset::BinaryWhiteDwarfTypeIa => {
+                "Double-degenerate CO white dwarf binary (0.85 M☉ + 0.72 M☉ > 1.44 M☉ Chandrasekhar limit) inspiraling via Peters GW decay with active Roche-lobe overflow into a complete zero-remnant Type Ia thermonuclear supernova."
+            }
+            ScenarioPreset::NeutronStarBlackHoleMerger => {
+                "Magnetized 1.45 M☉ neutron star inspiraling into a rapidly spinning 7.5 M☉ Kerr black hole (a* = 0.88): live GW chirp, tidal disruption outside ISCO, collimated short-GRB polar jets, and an r-process kilonova fireball."
+            }
         }
     }
 
@@ -200,6 +214,8 @@ impl ScenarioPreset {
             ScenarioPreset::Pds70MoonFactory => "pds70_moon_factory",
             ScenarioPreset::AlphaCentauriTriple => "alpha_centauri_triple",
             ScenarioPreset::DyingSunExodus => "dying_sun",
+            ScenarioPreset::BinaryWhiteDwarfTypeIa => "binary_wd_type_ia",
+            ScenarioPreset::NeutronStarBlackHoleMerger => "ns_bh_merger",
         }
     }
 
@@ -225,6 +241,8 @@ impl ScenarioPreset {
             ScenarioPreset::Pds70MoonFactory => "PDS 70",
             ScenarioPreset::AlphaCentauriTriple => "Alpha Centauri",
             ScenarioPreset::DyingSunExodus => "Dying Sun",
+            ScenarioPreset::BinaryWhiteDwarfTypeIa => "WD Type Ia",
+            ScenarioPreset::NeutronStarBlackHoleMerger => "NS–BH Merger",
         }
     }
 }
@@ -257,6 +275,8 @@ pub fn is_empty_swarm_preset(preset: ScenarioPreset, disk_mass: f64) -> bool {
             | ScenarioPreset::TidalDisruptionEvent
             | ScenarioPreset::AlphaCentauriTriple
             | ScenarioPreset::DyingSunExodus
+            | ScenarioPreset::BinaryWhiteDwarfTypeIa
+            | ScenarioPreset::NeutronStarBlackHoleMerger
     ) || disk_mass <= 0.0
 }
 
@@ -291,6 +311,8 @@ pub fn scenario_preset_camera_pose(preset: ScenarioPreset) -> (f32, f32, f32) {
         ScenarioPreset::Pds70MoonFactory => (95.0, 0.75, 0.65),
         ScenarioPreset::AlphaCentauriTriple => (48.0, 0.72, 0.62),
         ScenarioPreset::DyingSunExodus => (18.0, 0.785, 0.62),
+        ScenarioPreset::BinaryWhiteDwarfTypeIa => (0.00055, 0.785, 0.65),
+        ScenarioPreset::NeutronStarBlackHoleMerger => (0.00014, 0.785, 0.65),
     }
 }
 
@@ -358,6 +380,14 @@ fn spawn_scenario_preset(
             Some(spawn_alpha_centauri_triple_scenario(commands, disk_params))
         }
         ScenarioPreset::DyingSunExodus => Some(spawn_dying_sun_exodus(commands, disk_params)),
+        ScenarioPreset::BinaryWhiteDwarfTypeIa => {
+            let (primary, _) = spawn_binary_white_dwarf_type_ia_scenario(commands, disk_params);
+            Some(primary)
+        }
+        ScenarioPreset::NeutronStarBlackHoleMerger => {
+            let (bh, _) = spawn_ns_bh_merger_scenario(commands, disk_params);
+            Some(bh)
+        }
     }
 }
 
@@ -767,7 +797,9 @@ pub fn handle_load_scenario_events(
         | ScenarioPreset::GalacticCollision
         | ScenarioPreset::TidalDisruptionEvent
         | ScenarioPreset::AlphaCentauriTriple
-        | ScenarioPreset::DyingSunExodus => {
+        | ScenarioPreset::DyingSunExodus
+        | ScenarioPreset::BinaryWhiteDwarfTypeIa
+        | ScenarioPreset::NeutronStarBlackHoleMerger => {
             disk_params.gas_disk_lifetime_yr = 0.0;
             0.0
         }
