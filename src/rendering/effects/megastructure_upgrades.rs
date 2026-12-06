@@ -40,6 +40,12 @@ pub struct SpaceElevatorClimber {
 #[derive(Component, Debug, Clone, Copy)]
 pub struct SpaceElevatorGeoWheel;
 
+/// Marker for the real-time Sun-projected ground shadow cast by a Space Elevator tower.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct SpaceElevatorShadow {
+    pub host_entity: Entity,
+}
+
 /// Root marker for a 3D Ringworld Segments cluster orbiting a star.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct RingworldVisualRoot {
@@ -77,6 +83,7 @@ pub struct MegastructureUpgradeAssets {
     pub mat_shadow_square: Handle<StandardMaterial>,
     pub mat_beam_core: Handle<StandardMaterial>,
     pub mat_beam_sheath: Handle<StandardMaterial>,
+    pub mat_ground_shadow: Handle<StandardMaterial>,
 }
 
 fn ensure_upgrade_assets(
@@ -156,6 +163,12 @@ fn ensure_upgrade_assets(
             unlit: true,
             ..default()
         }),
+        mat_ground_shadow: materials.add(StandardMaterial {
+            base_color: Color::srgba(0.01, 0.015, 0.025, 0.68),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        }),
     };
     commands.insert_resource(assets.clone());
     assets
@@ -178,7 +191,7 @@ fn spawn_space_elevator_hierarchy(
     assets: &MegastructureUpgradeAssets,
     root_tf: Transform,
 ) -> Entity {
-    let tether_h = 1.45_f32;
+    let tether_h = 0.96_f32;
     commands
         .spawn((
             SpaceElevatorVisualRoot { host_entity },
@@ -188,32 +201,38 @@ fn spawn_space_elevator_hierarchy(
             InheritedVisibility::default(),
         ))
         .with_children(|root| {
-            // 1. Equatorial Sea-Port Anchor Platform & 4 Stabilizer Buttress Pylons
+            // 1. Sea-Port Anchor Platform & 4 Symmetrical Inward-Leaning Buttress Pylons
             root.spawn((
                 Mesh3d(assets.unit_cyl.clone()),
                 MeshMaterial3d(assets.mat_titanium.clone()),
-                Transform::from_xyz(0.0, 0.008, 0.0).with_scale(Vec3::new(0.068, 0.016, 0.068)),
-                NotShadowCaster,
-                NotShadowReceiver,
+                Transform::from_xyz(0.0, 0.007, 0.0).with_scale(Vec3::new(0.056, 0.014, 0.056)),
             ));
             root.spawn((
                 Mesh3d(assets.torus_thin.clone()),
                 MeshMaterial3d(assets.mat_gold_glow.clone()),
-                Transform::from_xyz(0.0, 0.016, 0.0).with_scale(Vec3::splat(0.062)),
+                Transform::from_xyz(0.0, 0.014, 0.0).with_scale(Vec3::splat(0.050)),
+                NotShadowCaster,
+            ));
+            // Real-time Sun-projected tower shadow anchored on the ground plane
+            root.spawn((
+                SpaceElevatorShadow { host_entity },
+                Mesh3d(assets.unit_box.clone()),
+                MeshMaterial3d(assets.mat_ground_shadow.clone()),
+                Transform::from_xyz(0.0, 0.003, 0.0).with_scale(Vec3::ZERO),
                 NotShadowCaster,
                 NotShadowReceiver,
             ));
             for i in 0..4 {
-                let a = (i as f32) * TAU * 0.25 + 0.4;
-                let rot = Quat::from_rotation_y(a) * Quat::from_rotation_z(0.58);
+                let a = (i as f32) * TAU * 0.25;
+                // In Bevy Y-up, rotation_y(-a) aligns local +X with radial (cos(a), 0, sin(a))
+                // and positive rotation_z leans the top of every pylon symmetrically inward toward the mast.
+                let rot = Quat::from_rotation_y(-a) * Quat::from_rotation_z(0.46);
                 root.spawn((
                     Mesh3d(assets.unit_box.clone()),
                     MeshMaterial3d(assets.mat_titanium.clone()),
-                    Transform::from_xyz(a.cos() * 0.032, 0.036, a.sin() * 0.032)
+                    Transform::from_xyz(a.cos() * 0.024, 0.032, a.sin() * 0.024)
                         .with_rotation(rot)
-                        .with_scale(Vec3::new(0.010, 0.072, 0.012)),
-                    NotShadowCaster,
-                    NotShadowReceiver,
+                        .with_scale(Vec3::new(0.008, 0.062, 0.009)),
                 ));
             }
 
@@ -222,27 +241,24 @@ fn spawn_space_elevator_hierarchy(
                 Mesh3d(assets.unit_cyl.clone()),
                 MeshMaterial3d(assets.mat_carbon.clone()),
                 Transform::from_xyz(0.0, tether_h * 0.5, 0.0)
-                    .with_scale(Vec3::new(0.0095, tether_h, 0.0095)),
-                NotShadowCaster,
-                NotShadowReceiver,
+                    .with_scale(Vec3::new(0.0085, tether_h, 0.0085)),
             ));
             for r in 0..3 {
                 let a = (r as f32) * TAU / 3.0;
                 root.spawn((
                     Mesh3d(assets.unit_cyl.clone()),
                     MeshMaterial3d(assets.mat_cyan_rail.clone()),
-                    Transform::from_xyz(a.cos() * 0.0145, tether_h * 0.5, a.sin() * 0.0145)
-                        .with_scale(Vec3::new(0.0028, tether_h, 0.0028)),
+                    Transform::from_xyz(a.cos() * 0.0125, tether_h * 0.5, a.sin() * 0.0125)
+                        .with_scale(Vec3::new(0.0022, tether_h, 0.0022)),
                     NotShadowCaster,
-                    NotShadowReceiver,
                 ));
             }
 
-            // 3. Illuminated Stabilizer Collar Rings + LEO Orbital Transfer Waystation
-            for step in 1..=9 {
-                let y = (step as f32) * (tether_h / 10.0);
+            // 3. Illuminated Stabilizer Collar Rings + Mid-Altitude Transfer Waystation
+            for step in 1..=7 {
+                let y = (step as f32) * (tether_h / 8.0);
                 let is_leo_hub = step == 2;
-                let ring_r = if is_leo_hub { 0.046 } else { 0.022 };
+                let ring_r = if is_leo_hub { 0.038 } else { 0.019 };
                 root.spawn((
                     Mesh3d(assets.torus_thin.clone()),
                     MeshMaterial3d(if is_leo_hub {
@@ -251,17 +267,12 @@ fn spawn_space_elevator_hierarchy(
                         assets.mat_titanium.clone()
                     }),
                     Transform::from_xyz(0.0, y, 0.0).with_scale(Vec3::splat(ring_r)),
-                    NotShadowCaster,
-                    NotShadowReceiver,
                 ));
                 if is_leo_hub {
-                    // Twin solar wings on the LEO transfer waystation
                     root.spawn((
                         Mesh3d(assets.unit_box.clone()),
                         MeshMaterial3d(assets.mat_solar.clone()),
-                        Transform::from_xyz(0.0, y, 0.0).with_scale(Vec3::new(0.18, 0.004, 0.032)),
-                        NotShadowCaster,
-                        NotShadowReceiver,
+                        Transform::from_xyz(0.0, y, 0.0).with_scale(Vec3::new(0.14, 0.004, 0.026)),
                     ));
                 }
             }
@@ -272,17 +283,15 @@ fn spawn_space_elevator_hierarchy(
                     SpaceElevatorClimber {
                         phase_offset: phase,
                         speed,
-                        max_height: tether_h - 0.12,
+                        max_height: tether_h - 0.10,
                     },
                     Mesh3d(assets.unit_cyl.clone()),
                     MeshMaterial3d(assets.mat_gold_glow.clone()),
-                    Transform::from_xyz(0.0, 0.15, 0.0).with_scale(Vec3::new(0.022, 0.038, 0.022)),
-                    NotShadowCaster,
-                    NotShadowReceiver,
+                    Transform::from_xyz(0.0, 0.12, 0.0).with_scale(Vec3::new(0.018, 0.032, 0.018)),
                 ));
             }
 
-            // 5. Monumental 3D Geostationary Counterweight & Docking Wheel Hub
+            // 5. Rotating 3D Geostationary Counterweight & Docking Wheel Hub
             spawn_elevator_geo_hub(root, assets, tether_h);
         })
         .id()
@@ -296,23 +305,18 @@ fn spawn_elevator_geo_hub(
     root.spawn((
         Mesh3d(assets.unit_cyl.clone()),
         MeshMaterial3d(assets.mat_titanium.clone()),
-        Transform::from_xyz(0.0, tether_h, 0.0).with_scale(Vec3::new(0.044, 0.16, 0.044)),
-        NotShadowCaster,
-        NotShadowReceiver,
+        Transform::from_xyz(0.0, tether_h, 0.0).with_scale(Vec3::new(0.036, 0.13, 0.036)),
     ));
     root.spawn((
         Mesh3d(assets.unit_box.clone()),
         MeshMaterial3d(assets.mat_solar.clone()),
-        Transform::from_xyz(0.0, tether_h + 0.045, 0.0).with_scale(Vec3::new(0.42, 0.006, 0.072)),
-        NotShadowCaster,
-        NotShadowReceiver,
+        Transform::from_xyz(0.0, tether_h + 0.036, 0.0).with_scale(Vec3::new(0.32, 0.005, 0.056)),
     ));
     root.spawn((
         Mesh3d(assets.sphere.clone()),
         MeshMaterial3d(assets.mat_gold_glow.clone()),
-        Transform::from_xyz(0.0, tether_h + 0.10, 0.0).with_scale(Vec3::splat(0.026)),
+        Transform::from_xyz(0.0, tether_h + 0.082, 0.0).with_scale(Vec3::splat(0.020)),
         NotShadowCaster,
-        NotShadowReceiver,
     ));
     // Rotating O'Neill counterweight docking wheel with radial spokes
     root.spawn((
@@ -325,25 +329,20 @@ fn spawn_elevator_geo_hub(
         wheel.spawn((
             Mesh3d(assets.torus_wheel.clone()),
             MeshMaterial3d(assets.mat_titanium.clone()),
-            Transform::from_scale(Vec3::splat(0.155)),
-            NotShadowCaster,
-            NotShadowReceiver,
+            Transform::from_scale(Vec3::splat(0.125)),
         ));
         wheel.spawn((
             Mesh3d(assets.torus_thin.clone()),
             MeshMaterial3d(assets.mat_cyan_rail.clone()),
-            Transform::from_scale(Vec3::splat(0.132)),
+            Transform::from_scale(Vec3::splat(0.106)),
             NotShadowCaster,
-            NotShadowReceiver,
         ));
         for s in 0..2 {
             let rot = Quat::from_rotation_y((s as f32) * std::f32::consts::FRAC_PI_2);
             wheel.spawn((
                 Mesh3d(assets.unit_box.clone()),
                 MeshMaterial3d(assets.mat_titanium.clone()),
-                Transform::from_rotation(rot).with_scale(Vec3::new(0.28, 0.012, 0.014)),
-                NotShadowCaster,
-                NotShadowReceiver,
+                Transform::from_rotation(rot).with_scale(Vec3::new(0.22, 0.010, 0.012)),
             ));
         }
     });
@@ -445,6 +444,7 @@ type ElevatorHostQuery<'w, 's> = Query<
         Without<SpaceElevatorVisualRoot>,
         Without<SpaceElevatorClimber>,
         Without<SpaceElevatorGeoWheel>,
+        Without<SpaceElevatorShadow>,
         Without<RingworldVisualRoot>,
         Without<DysonBeamVisualRoot>,
         Without<DysonBeamHaloVisual>,
@@ -476,6 +476,7 @@ type BeamTargetQuery<'w, 's> = Query<
         Without<SpaceElevatorVisualRoot>,
         Without<SpaceElevatorClimber>,
         Without<SpaceElevatorGeoWheel>,
+        Without<SpaceElevatorShadow>,
         Without<RingworldVisualRoot>,
         Without<DysonBeamVisualRoot>,
         Without<DysonBeamHaloVisual>,
@@ -493,6 +494,7 @@ type ElevVisQuery<'w, 's> = Query<
     (
         Without<SpaceElevatorClimber>,
         Without<SpaceElevatorGeoWheel>,
+        Without<SpaceElevatorShadow>,
         Without<RingworldVisualRoot>,
         Without<DysonBeamVisualRoot>,
         Without<DysonBeamHaloVisual>,
@@ -506,6 +508,7 @@ type ClimberVisQuery<'w, 's> = Query<
     (
         Without<SpaceElevatorVisualRoot>,
         Without<SpaceElevatorGeoWheel>,
+        Without<SpaceElevatorShadow>,
         Without<RingworldVisualRoot>,
         Without<DysonBeamVisualRoot>,
         Without<DysonBeamHaloVisual>,
@@ -520,6 +523,21 @@ type GeoWheelVisQuery<'w, 's> = Query<
         With<SpaceElevatorGeoWheel>,
         Without<SpaceElevatorVisualRoot>,
         Without<SpaceElevatorClimber>,
+        Without<SpaceElevatorShadow>,
+        Without<RingworldVisualRoot>,
+        Without<DysonBeamVisualRoot>,
+        Without<DysonBeamHaloVisual>,
+    ),
+>;
+
+type ShadowVisQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static SpaceElevatorShadow, &'static mut Transform),
+    (
+        Without<SpaceElevatorVisualRoot>,
+        Without<SpaceElevatorClimber>,
+        Without<SpaceElevatorGeoWheel>,
         Without<RingworldVisualRoot>,
         Without<DysonBeamVisualRoot>,
         Without<DysonBeamHaloVisual>,
@@ -534,6 +552,7 @@ type RingworldVisQuery<'w, 's> = Query<
         Without<SpaceElevatorVisualRoot>,
         Without<SpaceElevatorClimber>,
         Without<SpaceElevatorGeoWheel>,
+        Without<SpaceElevatorShadow>,
         Without<DysonBeamVisualRoot>,
         Without<DysonBeamHaloVisual>,
     ),
@@ -547,6 +566,7 @@ type BeamVisQuery<'w, 's> = Query<
         Without<SpaceElevatorVisualRoot>,
         Without<SpaceElevatorClimber>,
         Without<SpaceElevatorGeoWheel>,
+        Without<SpaceElevatorShadow>,
         Without<RingworldVisualRoot>,
         Without<DysonBeamHaloVisual>,
     ),
@@ -560,15 +580,37 @@ type HaloVisQuery<'w, 's> = Query<
         Without<SpaceElevatorVisualRoot>,
         Without<SpaceElevatorClimber>,
         Without<SpaceElevatorGeoWheel>,
+        Without<SpaceElevatorShadow>,
         Without<RingworldVisualRoot>,
         Without<DysonBeamVisualRoot>,
     ),
 >;
 
+/// Fixed Northern Hemisphere latitude (`+52° N`) keeping the Space Elevator strictly above
+/// the planet's tilted Orbital Habitat Ring (`±14°`) at every angle of axial rotation.
+const ELEVATOR_NORTH_LAT_RAD: f32 = 0.908;
+
 struct CollectedUpgradeTargets {
-    elevators: FxHashMap<Entity, Transform>,
+    elevators: FxHashMap<Entity, (Transform, Transform)>,
     ringworlds: FxHashMap<Entity, (RingworldSegments, Transform)>,
     beams: FxHashMap<Entity, (Transform, Transform)>,
+}
+
+fn compute_elevator_shadow_local_tf(rot: Quat, star_dir_world: Vec3) -> Transform {
+    let star_local = (rot.inverse() * star_dir_world).normalize_or_zero();
+    let sun_elev = star_local.y;
+    let anti_sun_xz = Vec2::new(-star_local.x, -star_local.z);
+    if sun_elev <= 0.04 || anti_sun_xz.length_squared() < 1e-5 {
+        return Transform::from_xyz(0.0, 0.002, 0.0).with_scale(Vec3::ZERO);
+    }
+    let sdir = anti_sun_xz.normalize();
+    let yaw = -sdir.y.atan2(sdir.x);
+    let shadow_len = (0.15 / sun_elev.max(0.22)).clamp(0.08, 0.56);
+    Transform {
+        translation: Vec3::new(sdir.x * shadow_len * 0.5, 0.0025, sdir.y * shadow_len * 0.5),
+        rotation: Quat::from_rotation_y(yaw),
+        scale: Vec3::new(shadow_len, 0.002, 0.022),
+    }
 }
 
 fn collect_upgrade_targets(
@@ -580,6 +622,13 @@ fn collect_upgrade_targets(
     stars_query: &StarUpgradeQuery<'_, '_>,
     targets_query: &BeamTargetQuery<'_, '_>,
 ) -> CollectedUpgradeTargets {
+    let primary_star_world = stars_query
+        .iter()
+        .next()
+        .map_or(origin.to_render(bevy::math::DVec3::ZERO), |(_, p, ..)| {
+            origin.to_render(p.0)
+        });
+
     let mut elevators = FxHashMap::default();
     for (ent, pos, rad, body, opt_spin, opt_tf, elev) in elevators_query.iter() {
         if elev.completion_fraction <= 0.01 {
@@ -591,27 +640,39 @@ fn collect_upgrade_targets(
             .filter(|&r| r > 1e-7)
             .unwrap_or_else(|| config.calc_visual_radius_for_type(rad.0, body.body_type))
             .max(1e-6);
-        let (spin_dir, spin_angle) = compute_planet_spin_frame(opt_spin, elapsed_years);
-        let spin_rot = Quat::from_axis_angle(spin_dir.as_vec3(), spin_angle as f32);
-        let eq_local = Vec3::new(
-            elev.anchor_longitude_rad.cos(),
-            0.0,
-            elev.anchor_longitude_rad.sin(),
-        );
-        let tether_dir = (spin_rot * eq_local).normalize_or_zero();
+        let (spin_dir_d, spin_angle) = compute_planet_spin_frame(opt_spin, elapsed_years);
+        let pole = spin_dir_d.as_vec3().normalize_or_zero();
+        let pole = if pole.length_squared() < 0.5 {
+            Vec3::Y
+        } else {
+            pole
+        };
+        let ref_axis = if pole.x.abs() < 0.85 {
+            Vec3::X
+        } else {
+            Vec3::Z
+        };
+        let eq_x = ref_axis.reject_from(pole).normalize_or_zero();
+        let eq_z = pole.cross(eq_x).normalize_or_zero();
+        let lon = elev.anchor_longitude_rad + spin_angle as f32;
+        let eq_dir = eq_x * lon.cos() + eq_z * lon.sin();
+        let tether_dir = (pole * ELEVATOR_NORTH_LAT_RAD.sin()
+            + eq_dir * ELEVATOR_NORTH_LAT_RAD.cos())
+        .normalize_or_zero();
         if tether_dir.length_squared() < 0.5 {
             continue;
         }
         let rot = Quat::from_rotation_arc(Vec3::Y, tether_dir);
         let height_scale = elev.completion_fraction.clamp(0.15, 1.0);
-        elevators.insert(
-            ent,
-            Transform {
-                translation: planet_pos + tether_dir * (vis_rad * 0.996),
-                rotation: rot,
-                scale: Vec3::new(vis_rad, vis_rad * height_scale, vis_rad),
-            },
-        );
+        let radial_scale = vis_rad * 0.62;
+        let root_tf = Transform {
+            translation: planet_pos + tether_dir * (vis_rad * 0.996),
+            rotation: rot,
+            scale: Vec3::new(radial_scale, vis_rad * 0.72 * height_scale, radial_scale),
+        };
+        let star_dir = (primary_star_world - planet_pos).normalize_or_zero();
+        let shadow_tf = compute_elevator_shadow_local_tf(rot, star_dir);
+        elevators.insert(ent, (root_tf, shadow_tf));
     }
 
     let mut ringworlds = FxHashMap::default();
@@ -764,15 +825,22 @@ pub fn sync_megastructure_upgrades_visuals(
     stars_query: StarUpgradeQuery<'_, '_>,
     targets_query: BeamTargetQuery<'_, '_>,
     mut elev_vis_q: ElevVisQuery<'_, '_>,
-    mut climbers_q: ClimberVisQuery<'_, '_>,
-    mut wheels_q: GeoWheelVisQuery<'_, '_>,
+    (mut climbers_q, mut wheels_q, mut shadows_q): (
+        ClimberVisQuery<'_, '_>,
+        GeoWheelVisQuery<'_, '_>,
+        ShadowVisQuery<'_, '_>,
+    ),
     mut rw_vis_q: RingworldVisQuery<'_, '_>,
     mut beam_vis_q: BeamVisQuery<'_, '_>,
     mut halo_vis_q: HaloVisQuery<'_, '_>,
     children_query: Query<&Children>,
 ) {
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
-    let elapsed = time.elapsed_secs();
+    // Use SimTime::visual_time_secs so climber shuttles, GEO hub spin, and ringworld arcs
+    // freeze cleanly whenever the simulation is paused.
+    let elapsed = sim_time
+        .as_deref()
+        .map_or_else(|| time.elapsed_secs(), |st| st.visual_time_secs);
     let elapsed_years = sim_time.as_deref().map_or(0.0, |st| st.elapsed_years);
 
     let targets = collect_upgrade_targets(
@@ -800,15 +868,20 @@ pub fn sync_megastructure_upgrades_visuals(
 
     let mut seen_elev: FxHashSet<Entity> = FxHashSet::default();
     for (vis_ent, root, mut tf) in elev_vis_q.iter_mut() {
-        if let Some(&next_tf) = targets.elevators.get(&root.host_entity) {
+        if let Some(&(next_tf, _)) = targets.elevators.get(&root.host_entity) {
             seen_elev.insert(root.host_entity);
             *tf = next_tf;
         } else {
             despawn_hierarchy(&mut commands, vis_ent, &children_query);
         }
     }
+    for (shadow, mut tf) in shadows_q.iter_mut() {
+        if let Some(&(_, shadow_tf)) = targets.elevators.get(&shadow.host_entity) {
+            *tf = shadow_tf;
+        }
+    }
     if let Some(ref a) = assets {
-        for (host_ent, tf) in targets.elevators {
+        for (host_ent, (tf, _)) in targets.elevators {
             if !seen_elev.contains(&host_ent) {
                 spawn_space_elevator_hierarchy(&mut commands, host_ent, a, tf);
             }
