@@ -14,6 +14,10 @@ use bevy::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::civilizations::CivilizationVisualMarker;
+pub use super::elevator_shadow::{
+    ELEVATOR_SHADOW_SEGMENTS, compute_spherical_elevator_shadow_transforms,
+    project_elevator_point_onto_unit_sphere,
+};
 use crate::rendering::origin::RenderOrigin;
 use crate::simulation::components::celestial::{
     CelestialBody, CentralStar, Radius, SimPosition, SpinState,
@@ -40,10 +44,12 @@ pub struct SpaceElevatorClimber {
 #[derive(Component, Debug, Clone, Copy)]
 pub struct SpaceElevatorGeoWheel;
 
-/// Marker for the real-time Sun-projected ground shadow cast by a Space Elevator tower.
+/// Marker for a curved spherical surface-hugging shadow piece cast by a Space Elevator
+/// (`segment_idx < ELEVATOR_SHADOW_SEGMENTS` = tower ribbon segments; `== ELEVATOR_SHADOW_SEGMENTS` = GEO hub wheel shadow).
 #[derive(Component, Debug, Clone, Copy)]
 pub struct SpaceElevatorShadow {
     pub host_entity: Entity,
+    pub segment_idx: usize,
 }
 
 /// Root marker for a 3D Ringworld Segments cluster orbiting a star.
@@ -164,7 +170,7 @@ fn ensure_upgrade_assets(
             ..default()
         }),
         mat_ground_shadow: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.01, 0.015, 0.025, 0.68),
+            base_color: Color::srgba(0.005, 0.01, 0.02, 0.46),
             alpha_mode: AlphaMode::Blend,
             unlit: true,
             ..default()
@@ -212,15 +218,6 @@ fn spawn_space_elevator_hierarchy(
                 MeshMaterial3d(assets.mat_gold_glow.clone()),
                 Transform::from_xyz(0.0, 0.014, 0.0).with_scale(Vec3::splat(0.050)),
                 NotShadowCaster,
-            ));
-            // Real-time Sun-projected tower shadow anchored on the ground plane
-            root.spawn((
-                SpaceElevatorShadow { host_entity },
-                Mesh3d(assets.unit_box.clone()),
-                MeshMaterial3d(assets.mat_ground_shadow.clone()),
-                Transform::from_xyz(0.0, 0.003, 0.0).with_scale(Vec3::ZERO),
-                NotShadowCaster,
-                NotShadowReceiver,
             ));
             for i in 0..4 {
                 let a = (i as f32) * TAU * 0.25;
@@ -533,7 +530,7 @@ type GeoWheelVisQuery<'w, 's> = Query<
 type ShadowVisQuery<'w, 's> = Query<
     'w,
     's,
-    (&'static SpaceElevatorShadow, &'static mut Transform),
+    (Entity, &'static SpaceElevatorShadow, &'static mut Transform),
     (
         Without<SpaceElevatorVisualRoot>,
         Without<SpaceElevatorClimber>,
@@ -591,26 +588,9 @@ type HaloVisQuery<'w, 's> = Query<
 const ELEVATOR_NORTH_LAT_RAD: f32 = 0.908;
 
 struct CollectedUpgradeTargets {
-    elevators: FxHashMap<Entity, (Transform, Transform)>,
+    elevators: FxHashMap<Entity, (Transform, [Transform; ELEVATOR_SHADOW_SEGMENTS + 1])>,
     ringworlds: FxHashMap<Entity, (RingworldSegments, Transform)>,
     beams: FxHashMap<Entity, (Transform, Transform)>,
-}
-
-fn compute_elevator_shadow_local_tf(rot: Quat, star_dir_world: Vec3) -> Transform {
-    let star_local = (rot.inverse() * star_dir_world).normalize_or_zero();
-    let sun_elev = star_local.y;
-    let anti_sun_xz = Vec2::new(-star_local.x, -star_local.z);
-    if sun_elev <= 0.04 || anti_sun_xz.length_squared() < 1e-5 {
-        return Transform::from_xyz(0.0, 0.002, 0.0).with_scale(Vec3::ZERO);
-    }
-    let sdir = anti_sun_xz.normalize();
-    let yaw = -sdir.y.atan2(sdir.x);
-    let shadow_len = (0.15 / sun_elev.max(0.22)).clamp(0.08, 0.56);
-    Transform {
-        translation: Vec3::new(sdir.x * shadow_len * 0.5, 0.0025, sdir.y * shadow_len * 0.5),
-        rotation: Quat::from_rotation_y(yaw),
-        scale: Vec3::new(shadow_len, 0.002, 0.022),
-    }
 }
 
 fn collect_upgrade_targets(
@@ -666,13 +646,20 @@ fn collect_upgrade_targets(
         let height_scale = elev.completion_fraction.clamp(0.15, 1.0);
         let radial_scale = vis_rad * 0.62;
         let root_tf = Transform {
-            translation: planet_pos + tether_dir * (vis_rad * 0.996),
+            translation: planet_pos + tether_dir * (vis_rad * 1.001),
             rotation: rot,
             scale: Vec3::new(radial_scale, vis_rad * 0.72 * height_scale, radial_scale),
         };
         let star_dir = (primary_star_world - planet_pos).normalize_or_zero();
-        let shadow_tf = compute_elevator_shadow_local_tf(rot, star_dir);
-        elevators.insert(ent, (root_tf, shadow_tf));
+        let tower_h_ratio = 0.72 * height_scale * 0.96;
+        let shadow_tfs = compute_spherical_elevator_shadow_transforms(
+            planet_pos,
+            vis_rad,
+            tether_dir,
+            star_dir,
+            tower_h_ratio,
+        );
+        elevators.insert(ent, (root_tf, shadow_tfs));
     }
 
     let mut ringworlds = FxHashMap::default();
@@ -805,6 +792,33 @@ fn sync_dyson_beams_and_halos(
     }
 }
 
+fn spawn_elevator_shadow_meshes(
+    commands: &mut Commands,
+    host_entity: Entity,
+    shadow_tfs: &[Transform; ELEVATOR_SHADOW_SEGMENTS + 1],
+    assets: &MegastructureUpgradeAssets,
+) {
+    for (seg_idx, &seg_tf) in shadow_tfs.iter().enumerate() {
+        let mesh = if seg_idx == ELEVATOR_SHADOW_SEGMENTS {
+            assets.torus_wheel.clone()
+        } else {
+            assets.unit_box.clone()
+        };
+        commands.spawn((
+            SpaceElevatorShadow {
+                host_entity,
+                segment_idx: seg_idx,
+            },
+            CivilizationVisualMarker,
+            Mesh3d(mesh),
+            MeshMaterial3d(assets.mat_ground_shadow.clone()),
+            seg_tf,
+            NotShadowCaster,
+            NotShadowReceiver,
+        ));
+    }
+}
+
 /// Synchronizes 3D PBR meshes for Space Elevators, Ringworld Segments, and Dyson Power Beams.
 #[allow(
     clippy::too_many_arguments,
@@ -868,22 +882,31 @@ pub fn sync_megastructure_upgrades_visuals(
 
     let mut seen_elev: FxHashSet<Entity> = FxHashSet::default();
     for (vis_ent, root, mut tf) in elev_vis_q.iter_mut() {
-        if let Some(&(next_tf, _)) = targets.elevators.get(&root.host_entity) {
+        if let Some((next_tf, _)) = targets.elevators.get(&root.host_entity) {
             seen_elev.insert(root.host_entity);
-            *tf = next_tf;
+            *tf = *next_tf;
         } else {
             despawn_hierarchy(&mut commands, vis_ent, &children_query);
         }
     }
-    for (shadow, mut tf) in shadows_q.iter_mut() {
-        if let Some(&(_, shadow_tf)) = targets.elevators.get(&shadow.host_entity) {
-            *tf = shadow_tf;
+    let mut seen_shadow_hosts: FxHashSet<Entity> = FxHashSet::default();
+    for (sh_ent, shadow, mut tf) in shadows_q.iter_mut() {
+        if let Some((_, shadow_tfs)) = targets.elevators.get(&shadow.host_entity) {
+            seen_shadow_hosts.insert(shadow.host_entity);
+            if let Some(&seg_tf) = shadow_tfs.get(shadow.segment_idx) {
+                *tf = seg_tf;
+            }
+        } else {
+            despawn_hierarchy(&mut commands, sh_ent, &children_query);
         }
     }
     if let Some(ref a) = assets {
-        for (host_ent, (tf, _)) in targets.elevators {
+        for (host_ent, (tf, shadow_tfs)) in targets.elevators {
             if !seen_elev.contains(&host_ent) {
                 spawn_space_elevator_hierarchy(&mut commands, host_ent, a, tf);
+            }
+            if !seen_shadow_hosts.contains(&host_ent) {
+                spawn_elevator_shadow_meshes(&mut commands, host_ent, &shadow_tfs, a);
             }
         }
     }

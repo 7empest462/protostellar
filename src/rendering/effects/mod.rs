@@ -1,6 +1,7 @@
 mod body_gizmos;
 pub mod civilizations;
 pub mod dark_matter;
+pub mod elevator_shadow;
 pub mod habitable_zone;
 pub mod impact_debris;
 pub mod kilonova;

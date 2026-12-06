@@ -228,3 +228,39 @@ fn megastructure_upgrades_serialization_round_trip() {
     assert_eq!(restored.ringworld_segments, save.ringworld_segments);
     assert_eq!(restored.dyson_power_beam, save.dyson_power_beam);
 }
+
+#[test]
+fn spherical_elevator_shadow_hugs_dayside_sphere_and_hides_on_nightside() {
+    use protostellar::rendering::effects::megastructure_upgrades::{
+        ELEVATOR_SHADOW_SEGMENTS, compute_spherical_elevator_shadow_transforms,
+        project_elevator_point_onto_unit_sphere,
+    };
+
+    let star_dir = Vec3::X;
+    // Dayside elevator at 45 deg from subsolar point
+    let tether_day = Vec3::new(1.0, 1.0, 0.0).normalize();
+    let q_base = project_elevator_point_onto_unit_sphere(tether_day, star_dir, 0.0)
+        .expect("base on dayside must project to itself");
+    assert!((q_base - tether_day).length() < 1e-4);
+
+    let tfs =
+        compute_spherical_elevator_shadow_transforms(Vec3::ZERO, 1.0, tether_day, star_dir, 0.68);
+    let mut visible_segs = 0;
+    for seg in tfs.iter().take(ELEVATOR_SHADOW_SEGMENTS) {
+        if seg.scale.length_squared() > 0.0 {
+            visible_segs += 1;
+            // Every visible shadow segment must lie strictly on the sunlit hemisphere and hug r ~ 1.004
+            assert!(seg.translation.dot(star_dir) > 0.0);
+            assert!((seg.translation.length() - 1.004).abs() < 0.01);
+        }
+    }
+    assert_eq!(visible_segs, ELEVATOR_SHADOW_SEGMENTS);
+
+    // Nightside elevator -> all shadow segments hidden (scale = ZERO)
+    let tether_night = Vec3::new(-1.0, 1.0, 0.0).normalize();
+    let night_tfs =
+        compute_spherical_elevator_shadow_transforms(Vec3::ZERO, 1.0, tether_night, star_dir, 0.68);
+    for seg in &night_tfs {
+        assert_eq!(seg.scale, Vec3::ZERO);
+    }
+}
