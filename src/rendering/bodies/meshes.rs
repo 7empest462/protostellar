@@ -288,43 +288,7 @@ pub fn generate_pulsar_beam_mesh() -> Mesh {
         }
     }
 
-    let core_steps = 32;
-    let core_subdivisions = 16;
-    for i in 0..=core_steps {
-        let t = i as f32 / core_steps as f32;
-        let y = t * total_length * 0.85;
-        let r = 0.00015 + 0.14 * t;
-        let alpha = (1.0 - t).powi(2) * 0.95;
-
-        for j in 0..=core_subdivisions {
-            let u = j as f32 / core_subdivisions as f32;
-            let theta = u * 2.0 * PI;
-            let x = theta.cos() * r;
-            let z = theta.sin() * r;
-
-            positions.push([x, y, z]);
-            normals.push([theta.cos(), 0.0, theta.sin()]);
-            uvs.push([u, t]);
-            colors.push([1.0, 1.0, 1.0, alpha]);
-        }
-    }
-
-    let core_offset = ((rings + 1) * (sectors + 1)) as u32;
-    for i in 0..core_steps {
-        for j in 0..core_subdivisions {
-            let row1 = core_offset + (i * (core_subdivisions + 1) + j) as u32;
-            let row2 = core_offset + ((i + 1) * (core_subdivisions + 1) + j) as u32;
-
-            indices.push(row1);
-            indices.push(row2);
-            indices.push(row1 + 1);
-
-            indices.push(row1 + 1);
-            indices.push(row2);
-            indices.push(row2 + 1);
-        }
-    }
-
+    // Single clean tapered polar cone (no nested duplicate inner sheath layer)
     let fan_offset = positions.len() as u32;
     positions.push([0.0, 0.0, 0.0]);
     normals.push([0.0, -1.0, 0.0]);

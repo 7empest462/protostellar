@@ -25,7 +25,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 
     let origin = jet.jet_origin_and_doppler.xyz;
     let jet_dir = normalize(jet.jet_dir_and_precession.xyz);
-    let jet_len = max(jet.jet_params.w, 0.01);
+    let jet_len = max(jet.jet_params.w, 1e-7);
     let elapsed = jet.jet_params.x;
     let gamma = max(jet.jet_params.y, 1.0001);
     let opening_angle = max(jet.jet_params.z, 0.005);
@@ -46,10 +46,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let r_vec = d_pos - z * jet_dir;
     let r = length(r_vec);
 
-    // Conical-parabolic envelope radius at distance z
-    let base_r = 0.0008;
-    let envelope_r = base_r + z * tan(opening_angle) * (1.0 + 0.30 * t * t);
-    let rho = r / max(envelope_r, 0.0001);
+    // Conical-parabolic envelope radius at distance z (scaled proportionally for compact binaries)
+    let base_r = min(0.0008, jet_len * 0.003);
+    let envelope_r = base_r + z * tan(opening_angle) * (1.0 + 0.25 * t * t);
+    let rho = r / max(envelope_r, 1e-9);
 
     if (rho > 1.0) {
         out.color = vec4<f32>(0.0, 0.0, 0.0, 0.0);

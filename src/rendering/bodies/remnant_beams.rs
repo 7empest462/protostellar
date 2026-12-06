@@ -338,6 +338,53 @@ pub enum PulsarBeamPart {
     SouthBeam,
 }
 
+#[allow(clippy::too_many_arguments, reason = "Pulsar beam spawn helper")]
+fn spawn_pulsar_beam_hierarchy(
+    commands: &mut Commands,
+    assets: &VisualAssets,
+    materials: &mut Assets<StandardMaterial>,
+    target_entity: Entity,
+    world_pos: Vec3,
+    beam_rot: Quat,
+    pole_start: f32,
+    beam_scale: Vec3,
+) {
+    let beam_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.85, 0.95, 1.0, 0.70),
+        emissive: LinearRgba::new(55.0, 70.0, 95.0, 0.70),
+        alpha_mode: AlphaMode::Add,
+        cull_mode: None,
+        unlit: true,
+        ..default()
+    });
+
+    commands
+        .spawn((
+            PulsarBeamRoot,
+            StructureHostTarget(target_entity),
+            Transform::from_translation(world_pos).with_rotation(beam_rot),
+            Visibility::default(),
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                PulsarBeamPart::NorthBeam,
+                Mesh3d(assets.pulsar_beam_mesh.clone()),
+                MeshMaterial3d(beam_mat.clone()),
+                Transform::from_xyz(0.0, pole_start, 0.0).with_scale(beam_scale),
+                NotShadowCaster,
+            ));
+            parent.spawn((
+                PulsarBeamPart::SouthBeam,
+                Mesh3d(assets.pulsar_beam_mesh.clone()),
+                MeshMaterial3d(beam_mat),
+                Transform::from_xyz(0.0, -pole_start, 0.0)
+                    .with_rotation(Quat::from_rotation_x(std::f32::consts::PI))
+                    .with_scale(beam_scale),
+                NotShadowCaster,
+            ));
+        });
+}
+
 /// Synchronizes 3D volumetric relativistic lighthouse beams for active Pulsars.
 #[allow(
     clippy::type_complexity,
@@ -358,9 +405,14 @@ pub fn sync_pulsar_beams(
             &CelestialBody,
             &Radius,
             Option<&SpinState>,
+            Option<&ElectromagneticFieldState>,
             Option<&Transform>,
         ),
-        (Without<PulsarBeamRoot>, Without<PulsarBeamPart>),
+        (
+            Without<PulsarBeamRoot>,
+            Without<PulsarBeamPart>,
+            Without<RelativisticJetState>,
+        ),
     >,
     mut root_query: Query<
         (
@@ -379,7 +431,7 @@ pub fn sync_pulsar_beams(
     let elapsed = sim_time.as_deref().map_or(0.0, |st| st.visual_time_secs);
     let mut active_targets = Vec::new();
 
-    for (target_entity, pos, body, radius, opt_spin, opt_tf) in pulsar_query.iter() {
+    for (target_entity, pos, body, radius, opt_spin, opt_em, opt_tf) in pulsar_query.iter() {
         if body.body_type != BodyType::Pulsar && !body.name.contains("Pulsar") {
             continue;
         }
@@ -396,6 +448,12 @@ pub fn sync_pulsar_beams(
         let current_visual_radius =
             resolve_beam_host_visual_radius(opt_tf, radius.0, body.body_type, &config);
         let pole_start = (current_visual_radius * 0.92).max(1e-9);
+        let beam_len = opt_em.map_or((current_visual_radius * 28.0).clamp(1e-5, 1.8), |em| {
+            em.jet_length_au.max(current_visual_radius * 12.0)
+        });
+        let y_scale = (beam_len / 50.0).max(1e-8);
+        let xz_scale = (y_scale * 0.35).max(1e-9);
+        let beam_scale = Vec3::new(xz_scale, y_scale, xz_scale);
 
         if let Some((_, _, mut root_trans, opt_children)) = root_query
             .iter_mut()
@@ -416,6 +474,9 @@ pub fn sync_pulsar_beams(
                                 if part_trans.translation != target_translation {
                                     part_trans.translation = target_translation;
                                 }
+                                if part_trans.scale != beam_scale {
+                                    part_trans.scale = beam_scale;
+                                }
                             }
                             PulsarBeamPart::SouthBeam => {
                                 let target_translation = Vec3::new(0.0, -pole_start, 0.0);
@@ -426,45 +487,25 @@ pub fn sync_pulsar_beams(
                                 if part_trans.rotation != target_rot {
                                     part_trans.rotation = target_rot;
                                 }
+                                if part_trans.scale != beam_scale {
+                                    part_trans.scale = beam_scale;
+                                }
                             }
                         }
                     }
                 }
             }
         } else {
-            let beam_mat = materials.add(StandardMaterial {
-                base_color: Color::srgba(0.85, 0.95, 1.0, 0.70),
-                emissive: LinearRgba::new(55.0, 70.0, 95.0, 0.70),
-                alpha_mode: AlphaMode::Add,
-                cull_mode: None,
-                unlit: true,
-                ..default()
-            });
-
-            commands
-                .spawn((
-                    PulsarBeamRoot,
-                    StructureHostTarget(target_entity),
-                    Transform::from_translation(world_pos).with_rotation(beam_rot),
-                    Visibility::default(),
-                ))
-                .with_children(|parent| {
-                    parent.spawn((
-                        PulsarBeamPart::NorthBeam,
-                        Mesh3d(assets.pulsar_beam_mesh.clone()),
-                        MeshMaterial3d(beam_mat.clone()),
-                        Transform::from_xyz(0.0, pole_start, 0.0),
-                        NotShadowCaster,
-                    ));
-                    parent.spawn((
-                        PulsarBeamPart::SouthBeam,
-                        Mesh3d(assets.pulsar_beam_mesh.clone()),
-                        MeshMaterial3d(beam_mat),
-                        Transform::from_xyz(0.0, -pole_start, 0.0)
-                            .with_rotation(Quat::from_rotation_x(std::f32::consts::PI)),
-                        NotShadowCaster,
-                    ));
-                });
+            spawn_pulsar_beam_hierarchy(
+                &mut commands,
+                &assets,
+                &mut materials,
+                target_entity,
+                world_pos,
+                beam_rot,
+                pole_start,
+                beam_scale,
+            );
         }
     }
 

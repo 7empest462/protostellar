@@ -60,11 +60,11 @@ fn compute_jet_pointing_vectors(
 }
 
 fn compute_jet_mesh_scales(jet_state: &RelativisticJetState, visual_radius: f32) -> (f32, f32) {
-    let total_len = jet_state.jet_length_au.max(0.1);
-    let y_scale = total_len / 50.0;
-    let r_base = (visual_radius * 0.35).clamp(0.002, 1.5);
-    let max_r = (r_base + total_len * jet_state.opening_angle_rad.tan() * 1.25).max(r_base * 1.5);
-    let xz_scale = (max_r / 6.5).max(0.0005);
+    let total_len = jet_state.jet_length_au.max(visual_radius * 8.0).max(1e-7);
+    let y_scale = (total_len / 50.0).max(1e-9);
+    let r_base = (visual_radius * 0.35).clamp(1e-9, 1.5);
+    let max_r = (r_base + total_len * jet_state.opening_angle_rad.tan() * 0.55).max(r_base * 1.4);
+    let xz_scale = (max_r / 6.5).max(1e-9);
     (xz_scale, y_scale)
 }
 
@@ -280,14 +280,14 @@ fn spawn_missing_jet_hierarchies(
             true
         };
 
-        if updated_targets.contains(&target) || jet_state.jet_length_au <= 0.01 || !is_jet_visible {
+        if updated_targets.contains(&target) || jet_state.jet_length_au <= 1e-8 || !is_jet_visible {
             continue;
         }
 
         let world_pos = origin.to_render(pos.0);
         let (dir_north, dir_south) = compute_jet_pointing_vectors(opt_spin, jet_state, elapsed);
         let (xz_scale, y_scale) = compute_jet_mesh_scales(jet_state, visual_radius);
-        let total_len = jet_state.jet_length_au.max(0.1);
+        let total_len = jet_state.jet_length_au.max(visual_radius * 8.0).max(1e-7);
 
         spawn_jet_hierarchy(
             commands,
@@ -395,7 +395,7 @@ pub fn sync_relativistic_jets(
                 true
             };
 
-            if jet_state.jet_length_au <= 0.01 || !is_jet_visible {
+            if jet_state.jet_length_au <= 1e-8 || !is_jet_visible {
                 if let Ok(mut cmd) = commands.get_entity(root_entity) {
                     cmd.try_despawn();
                 }
@@ -408,7 +408,7 @@ pub fn sync_relativistic_jets(
             let (dir_north, dir_south) =
                 compute_jet_pointing_vectors(*opt_spin, jet_state, elapsed);
             let (xz_scale, y_scale) = compute_jet_mesh_scales(jet_state, *visual_radius);
-            let total_len = jet_state.jet_length_au.max(0.1);
+            let total_len = jet_state.jet_length_au.max(*visual_radius * 8.0).max(1e-7);
 
             if let Some(children) = opt_children {
                 update_jet_child_parts(

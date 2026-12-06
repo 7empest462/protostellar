@@ -142,7 +142,9 @@ pub fn spawn_ns_bh_merger_scenario(
     let v_p = (mu * (2.0 / r_p - 1.0 / a_au)).sqrt();
 
     let mut bh_jet = RelativisticJetState::black_hole(m_bh);
-    bh_jet.jet_length_au = 3.5e-4;
+    bh_jet.jet_length_au = 2.6e-4;
+    bh_jet.opening_angle_rad = 0.035;
+    bh_jet.is_accreting = true;
 
     let bh_ent = commands
         .spawn((
@@ -194,16 +196,24 @@ pub fn spawn_ns_bh_merger_scenario(
                 magnetic_field_gauss: 2.5e12,
                 rotation_period_sec: 0.028,
                 magnetic_inclination_rad: 0.32,
-                jet_length_au: 2.0e-5,
+                jet_length_au: 4.5e-5,
                 synchrotron_intensity: 1.4,
             },
+            PulsarGlitchState::default(),
+            RelativisticState::compact_binary(m_bh, m_ns, a_au, ecc),
+        ))
+        .insert((
             RocheLobeOverflow {
                 companion: bh_ent,
                 mass_transfer_rate: 8.5e-5,
                 l1_distance_au: a_au * 0.30,
             },
-            PulsarGlitchState::default(),
-            RelativisticState::compact_binary(m_bh, m_ns, a_au, ecc),
+            {
+                let mut ns_jet = RelativisticJetState::pulsar(0.028);
+                ns_jet.jet_length_au = 4.5e-5;
+                ns_jet.opening_angle_rad = 0.038;
+                ns_jet
+            },
         ))
         .id();
 
