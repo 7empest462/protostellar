@@ -15,8 +15,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::civilizations::CivilizationVisualMarker;
 pub use super::elevator_shadow::{
-    ELEVATOR_SHADOW_SEGMENTS, compute_spherical_elevator_shadow_transforms,
-    project_elevator_point_onto_unit_sphere,
+    ELEVATOR_SHADOW_GEO_CORE_IDX, ELEVATOR_SHADOW_GEO_RING_IDX, ELEVATOR_SHADOW_GEO_SOLAR_IDX,
+    ELEVATOR_SHADOW_SEGMENTS, ELEVATOR_SHADOW_TOTAL_PIECES,
+    compute_spherical_elevator_shadow_transforms, project_elevator_point_onto_unit_sphere,
 };
 use crate::rendering::origin::RenderOrigin;
 use crate::simulation::components::celestial::{
@@ -588,7 +589,7 @@ type HaloVisQuery<'w, 's> = Query<
 const ELEVATOR_NORTH_LAT_RAD: f32 = 0.908;
 
 struct CollectedUpgradeTargets {
-    elevators: FxHashMap<Entity, (Transform, [Transform; ELEVATOR_SHADOW_SEGMENTS + 1])>,
+    elevators: FxHashMap<Entity, (Transform, [Transform; ELEVATOR_SHADOW_TOTAL_PIECES])>,
     ringworlds: FxHashMap<Entity, (RingworldSegments, Transform)>,
     beams: FxHashMap<Entity, (Transform, Transform)>,
 }
@@ -795,14 +796,14 @@ fn sync_dyson_beams_and_halos(
 fn spawn_elevator_shadow_meshes(
     commands: &mut Commands,
     host_entity: Entity,
-    shadow_tfs: &[Transform; ELEVATOR_SHADOW_SEGMENTS + 1],
+    shadow_tfs: &[Transform; ELEVATOR_SHADOW_TOTAL_PIECES],
     assets: &MegastructureUpgradeAssets,
 ) {
     for (seg_idx, &seg_tf) in shadow_tfs.iter().enumerate() {
-        let mesh = if seg_idx == ELEVATOR_SHADOW_SEGMENTS {
-            assets.torus_wheel.clone()
-        } else {
-            assets.unit_box.clone()
+        let mesh = match seg_idx {
+            ELEVATOR_SHADOW_GEO_RING_IDX => assets.torus_wheel.clone(),
+            ELEVATOR_SHADOW_GEO_CORE_IDX => assets.unit_cyl.clone(),
+            _ => assets.unit_box.clone(),
         };
         commands.spawn((
             SpaceElevatorShadow {

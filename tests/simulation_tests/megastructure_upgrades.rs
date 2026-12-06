@@ -232,19 +232,20 @@ fn megastructure_upgrades_serialization_round_trip() {
 #[test]
 fn spherical_elevator_shadow_hugs_dayside_sphere_and_hides_on_nightside() {
     use protostellar::rendering::effects::megastructure_upgrades::{
+        ELEVATOR_SHADOW_GEO_CORE_IDX, ELEVATOR_SHADOW_GEO_RING_IDX, ELEVATOR_SHADOW_GEO_SOLAR_IDX,
         ELEVATOR_SHADOW_SEGMENTS, compute_spherical_elevator_shadow_transforms,
         project_elevator_point_onto_unit_sphere,
     };
 
     let star_dir = Vec3::X;
-    // Dayside elevator at 45 deg from subsolar point
-    let tether_day = Vec3::new(1.0, 1.0, 0.0).normalize();
+    // Dayside elevator at +52 deg N facing solar noon
+    let tether_day = Vec3::new(0.908_f32.cos(), 0.908_f32.sin(), 0.0).normalize();
     let q_base = project_elevator_point_onto_unit_sphere(tether_day, star_dir, 0.0)
         .expect("base on dayside must project to itself");
     assert!((q_base - tether_day).length() < 1e-4);
 
     let tfs =
-        compute_spherical_elevator_shadow_transforms(Vec3::ZERO, 1.0, tether_day, star_dir, 0.68);
+        compute_spherical_elevator_shadow_transforms(Vec3::ZERO, 1.0, tether_day, star_dir, 0.69);
     let mut visible_segs = 0;
     for seg in tfs.iter().take(ELEVATOR_SHADOW_SEGMENTS) {
         if seg.scale.length_squared() > 0.0 {
@@ -260,10 +261,25 @@ fn spherical_elevator_shadow_hugs_dayside_sphere_and_hides_on_nightside() {
     }
     assert_eq!(visible_segs, ELEVATOR_SHADOW_SEGMENTS);
 
-    // Nightside elevator -> all shadow segments hidden (scale = ZERO)
+    // Top GEO counterweight wheel ring, hub core, and solar-array wings must all project onto dayside
+    for top_idx in [
+        ELEVATOR_SHADOW_GEO_RING_IDX,
+        ELEVATOR_SHADOW_GEO_CORE_IDX,
+        ELEVATOR_SHADOW_GEO_SOLAR_IDX,
+    ] {
+        let top = tfs[top_idx];
+        assert!(top.scale.length_squared() > 0.0);
+        assert!(top.translation.dot(star_dir) > 0.0);
+        assert!((top.translation.length() - 1.022).abs() < 0.01);
+        assert!(top.rotation.is_normalized());
+        let outward = top.translation.normalize();
+        assert!((top.rotation * Vec3::Y).dot(outward) > 0.99);
+    }
+
+    // Nightside elevator -> all shadow pieces hidden (scale = ZERO)
     let tether_night = Vec3::new(-1.0, 1.0, 0.0).normalize();
     let night_tfs =
-        compute_spherical_elevator_shadow_transforms(Vec3::ZERO, 1.0, tether_night, star_dir, 0.68);
+        compute_spherical_elevator_shadow_transforms(Vec3::ZERO, 1.0, tether_night, star_dir, 0.69);
     for seg in &night_tfs {
         assert_eq!(seg.scale, Vec3::ZERO);
     }

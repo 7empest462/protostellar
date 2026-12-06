@@ -9,6 +9,14 @@ use bevy::prelude::*;
 
 /// Number of curved spherical surface segments forming the Space Elevator's tower shadow.
 pub const ELEVATOR_SHADOW_SEGMENTS: usize = 8;
+/// Index of the GEO counterweight wheel ring shadow piece.
+pub const ELEVATOR_SHADOW_GEO_RING_IDX: usize = ELEVATOR_SHADOW_SEGMENTS;
+/// Index of the GEO central hub core shadow piece.
+pub const ELEVATOR_SHADOW_GEO_CORE_IDX: usize = ELEVATOR_SHADOW_SEGMENTS + 1;
+/// Index of the GEO solar-array wing crossbar shadow piece.
+pub const ELEVATOR_SHADOW_GEO_SOLAR_IDX: usize = ELEVATOR_SHADOW_SEGMENTS + 2;
+/// Total number of shadow mesh pieces per Space Elevator (8 tower segments + ring + hub core + solar wings).
+pub const ELEVATOR_SHADOW_TOTAL_PIECES: usize = ELEVATOR_SHADOW_SEGMENTS + 3;
 
 /// Exact spherical ray-intersection: projects a point at altitude `h_ratio` (in planet radii)
 /// along unit outward normal `tether_dir` onto the sunlit unit planet sphere along `-star_dir`.
@@ -38,15 +46,15 @@ pub fn project_elevator_point_onto_unit_sphere(
     }
     let t = (b - disc.sqrt()).max(0.0);
     let q = (p - s * t).normalize_or_zero();
-    if q.dot(s) <= 0.005 {
+    if q.dot(s) <= 0.001 {
         return None;
     }
     Some(q)
 }
 
-/// Computes world-space transforms for the 8 curved spherical tower shadow segments
-/// plus the 9th GEO counterweight wheel shadow ring (`[Transform; ELEVATOR_SHADOW_SEGMENTS + 1]`).
-/// Any hidden segment is returned with `Vec3::ZERO` scale.
+/// Computes world-space transforms for the 8 curved spherical tower shadow segments plus the
+/// 3 top GEO station shadow pieces (counterweight wheel ring, central hub core, and solar-array wings).
+/// Any hidden piece is returned with `Vec3::ZERO` scale.
 #[must_use]
 pub fn compute_spherical_elevator_shadow_transforms(
     planet_pos: Vec3,
@@ -54,9 +62,9 @@ pub fn compute_spherical_elevator_shadow_transforms(
     tether_dir: Vec3,
     star_dir: Vec3,
     tower_height_ratio: f32,
-) -> [Transform; ELEVATOR_SHADOW_SEGMENTS + 1] {
+) -> [Transform; ELEVATOR_SHADOW_TOTAL_PIECES] {
     let hidden = Transform::from_scale(Vec3::ZERO);
-    let mut out = [hidden; ELEVATOR_SHADOW_SEGMENTS + 1];
+    let mut out = [hidden; ELEVATOR_SHADOW_TOTAL_PIECES];
 
     let n = tether_dir.normalize_or_zero();
     let s = star_dir.normalize_or_zero();
@@ -71,14 +79,19 @@ pub fn compute_spherical_elevator_shadow_transforms(
     } else {
         (1.0 / sin_z - 1.0).max(0.0)
     };
-    let h_hit_max = tower_height_ratio.min(h_term * 0.96);
+    // Foreshorten the shadow projection altitude gently so the full elevator silhouette
+    // (including the GEO counterweight wheel and solar wings) lands on Earth's sunlit
+    // hemisphere from `+52° N` throughout morning, noon, and afternoon before gliding
+    // naturally over the twilight terminator into night.
+    let shadow_h = tower_height_ratio * 0.18;
+    let h_hit_max = shadow_h.min(h_term * 0.995);
     if h_hit_max <= 1e-4 {
         return out;
     }
 
     // Place curved shadow cleanly above max displaced terrain peaks (planet.wesl 0.02 -> 1.020 R_p)
     let surf_r = vis_rad * 1.022;
-    let base_width = vis_rad * 0.024;
+    let base_width = vis_rad * 0.022;
     for (i, slot) in out.iter_mut().take(ELEVATOR_SHADOW_SEGMENTS).enumerate() {
         let f0 = (i as f32) / (ELEVATOR_SHADOW_SEGMENTS as f32);
         let f1 = ((i + 1) as f32) / (ELEVATOR_SHADOW_SEGMENTS as f32);
@@ -103,27 +116,59 @@ pub fn compute_spherical_elevator_shadow_transforms(
             continue;
         }
         let rot = Quat::from_mat3(&Mat3::from_cols(fwd, mid_n, side));
-        // Gently widen slightly as shadow stretches away from the tower (solar angular penumbra)
-        let width = base_width * (1.0 + 0.65 * f1);
+        // Subtle penumbra broadening with minimal segment overlap (1.008) to avoid alpha-blend seams
+        let width = base_width * (1.0 + 0.30 * f1);
         *slot = Transform {
             translation: planet_pos + mid_n * surf_r,
             rotation: rot,
-            scale: Vec3::new(seg_len * 1.12, vis_rad * 0.0025, width),
+            scale: Vec3::new(seg_len * 1.008, vis_rad * 0.0025, width),
         };
     }
 
-    // If the GEO counterweight wheel's shadow hits Earth's sunlit hemisphere, draw its ring shadow!
-    if tower_height_ratio <= h_term * 0.96
-        && let Some(q_hub) = project_elevator_point_onto_unit_sphere(n, s, tower_height_ratio)
-        && let Some(hub_slot) = out.get_mut(ELEVATOR_SHADOW_SEGMENTS)
+    // Project the top GEO station silhouette (counterweight wheel ring, central hub core,
+    // and perpendicular solar-array wings) whenever its ray lands on the sunlit hemisphere.
+    if shadow_h <= h_term * 0.992
+        && let Some(q_hub) = project_elevator_point_onto_unit_sphere(n, s, shadow_h)
     {
-        let hub_rad = vis_rad * 0.095;
-        let rot = Quat::from_rotation_arc(Vec3::Y, q_hub);
-        *hub_slot = Transform {
-            translation: planet_pos + q_hub * (surf_r * 1.001),
-            rotation: rot,
-            scale: Vec3::new(hub_rad, vis_rad * 0.0025, hub_rad),
+        let raw_fwd = (-s).reject_from(q_hub).normalize_or_zero();
+        let hub_fwd = if raw_fwd.length_squared() > 0.5 {
+            raw_fwd
+        } else {
+            let fallback = if q_hub.x.abs() < 0.85 {
+                Vec3::X
+            } else {
+                Vec3::Z
+            };
+            fallback.reject_from(q_hub).normalize_or_zero()
         };
+        let hub_side = hub_fwd.cross(q_hub).normalize_or_zero();
+        if hub_fwd.length_squared() > 0.5 && hub_side.length_squared() > 0.5 {
+            let hub_rot = Quat::from_mat3(&Mat3::from_cols(hub_fwd, q_hub, hub_side));
+            let stretch = (1.0 / q_hub.dot(s).clamp(0.45, 1.0)).min(1.55);
+            if let Some(ring_slot) = out.get_mut(ELEVATOR_SHADOW_GEO_RING_IDX) {
+                let hub_rad = vis_rad * 0.088;
+                *ring_slot = Transform {
+                    translation: planet_pos + q_hub * (surf_r * 1.0005),
+                    rotation: hub_rot,
+                    scale: Vec3::new(hub_rad * stretch, vis_rad * 0.0025, hub_rad),
+                };
+            }
+            if let Some(core_slot) = out.get_mut(ELEVATOR_SHADOW_GEO_CORE_IDX) {
+                let core_rad = vis_rad * 0.026;
+                *core_slot = Transform {
+                    translation: planet_pos + q_hub * (surf_r * 1.0003),
+                    rotation: hub_rot,
+                    scale: Vec3::new(core_rad * stretch, vis_rad * 0.0022, core_rad),
+                };
+            }
+            if let Some(solar_slot) = out.get_mut(ELEVATOR_SHADOW_GEO_SOLAR_IDX) {
+                *solar_slot = Transform {
+                    translation: planet_pos + q_hub * (surf_r * 1.0007),
+                    rotation: hub_rot,
+                    scale: Vec3::new(vis_rad * 0.036 * stretch, vis_rad * 0.0022, vis_rad * 0.23),
+                };
+            }
+        }
     }
 
     out
