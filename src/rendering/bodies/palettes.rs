@@ -287,7 +287,7 @@ pub fn compute_terrestrial_body_palette(
         Color::srgb(0.28, 0.28, 0.29)
     } else {
         let tidal_heating = opt_tidal.map_or(0.0, |t| t.tidal_heating_flux_w_m2);
-        if tidal_heating > 0.4
+        if (tidal_heating > 0.4 && temp_k >= 280.0)
             || (temp_k > 420.0 && norm.silicate_frac > 0.6 && norm.gas_frac < 0.05)
         {
             let hash = name.bytes().fold(0usize, |acc, b| {

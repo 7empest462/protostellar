@@ -3780,7 +3780,7 @@ fn fragment(
         }
 
         // Super-Earth Magma Ocean & Solidification Overlay
-        if (temp >= 1100.0 || lava_frac > 0.65) {
+        if (temp >= 1100.0 || (lava_frac > 0.65 && temp >= 280.0)) {
             let magma = evaluate_magma_ocean_surface(p_surf, combined_elev, temp, lava_frac, t);
             color = magma.color;
             pbr_input.material.emissive = vec4<f32>(magma.emissive, 1.0);
@@ -4111,7 +4111,7 @@ fn fragment(
         var civ_lights_evaluated = false;
 
         // A. Molten Magma Ocean
-        if ((temp >= 1100.0 || lava_frac > 0.65) && (!has_volatiles || ocean_frac < 0.04 || temp > 420.0)) {
+        if ((temp >= 1100.0 || (lava_frac > 0.65 && temp >= 280.0)) && !is_snowball && (!has_volatiles || ocean_frac < 0.04 || temp > 420.0)) {
             let magma = evaluate_magma_ocean_surface(p_surf, elev, temp, lava_frac, t);
             color = magma.color;
             pbr_input.material.emissive = vec4<f32>(magma.emissive, 1.0);
@@ -4136,7 +4136,7 @@ fn fragment(
             pbr_input.material.perceptual_roughness = 0.52;
         }
         // B2. Canonical Solar System Landmarks (Mars, Moon, Mercury, Ganymede, Callisto, Titan, Enceladus)
-        else if ((t_sub == 1.0 || t_sub == 2.0 || t_sub == 3.0 || t_sub == 6.0 || t_sub == 7.0 || t_sub == 8.0 || t_sub == 9.0) && ocean_frac < 0.04 && biomass < 0.02) {
+        else if ((((t_sub == 1.0 || t_sub == 2.0 || t_sub == 3.0) && !is_snowball) || t_sub == 6.0 || t_sub == 7.0 || t_sub == 8.0 || t_sub == 9.0) && ocean_frac < 0.04 && biomass < 0.02) {
             let season_subsolar = dot(planet.star_dir_and_lum.xyz, s_axis);
             var can_res: CanonicalSurfaceResult;
             if (t_sub == 1.0) {

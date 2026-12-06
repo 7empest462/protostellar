@@ -249,9 +249,13 @@ fn spherical_elevator_shadow_hugs_dayside_sphere_and_hides_on_nightside() {
     for seg in tfs.iter().take(ELEVATOR_SHADOW_SEGMENTS) {
         if seg.scale.length_squared() > 0.0 {
             visible_segs += 1;
-            // Every visible shadow segment must lie strictly on the sunlit hemisphere and hug r ~ 1.004
+            // Every visible shadow segment must lie strictly on the sunlit hemisphere and hug r ~ 1.022
             assert!(seg.translation.dot(star_dir) > 0.0);
-            assert!((seg.translation.length() - 1.004).abs() < 0.01);
+            assert!((seg.translation.length() - 1.022).abs() < 0.01);
+            // Rotation quaternion must be a valid right-handed unit rotation with local +Y pointing radially outward
+            assert!(seg.rotation.is_normalized());
+            let outward = seg.translation.normalize();
+            assert!((seg.rotation * Vec3::Y).dot(outward) > 0.99);
         }
     }
     assert_eq!(visible_segs, ELEVATOR_SHADOW_SEGMENTS);

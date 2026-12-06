@@ -170,7 +170,7 @@ fn ensure_upgrade_assets(
             ..default()
         }),
         mat_ground_shadow: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.005, 0.01, 0.02, 0.46),
+            base_color: Color::srgba(0.005, 0.01, 0.02, 0.62),
             alpha_mode: AlphaMode::Blend,
             unlit: true,
             ..default()
@@ -646,7 +646,7 @@ fn collect_upgrade_targets(
         let height_scale = elev.completion_fraction.clamp(0.15, 1.0);
         let radial_scale = vis_rad * 0.62;
         let root_tf = Transform {
-            translation: planet_pos + tether_dir * (vis_rad * 1.001),
+            translation: planet_pos + tether_dir * (vis_rad * 1.014),
             rotation: rot,
             scale: Vec3::new(radial_scale, vis_rad * 0.72 * height_scale, radial_scale),
         };

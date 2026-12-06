@@ -76,8 +76,9 @@ pub fn compute_spherical_elevator_shadow_transforms(
         return out;
     }
 
-    let surf_r = vis_rad * 1.004;
-    let base_width = vis_rad * 0.014;
+    // Place curved shadow cleanly above max displaced terrain peaks (planet.wesl 0.02 -> 1.020 R_p)
+    let surf_r = vis_rad * 1.022;
+    let base_width = vis_rad * 0.024;
     for (i, slot) in out.iter_mut().take(ELEVATOR_SHADOW_SEGMENTS).enumerate() {
         let f0 = (i as f32) / (ELEVATOR_SHADOW_SEGMENTS as f32);
         let f1 = ((i + 1) as f32) / (ELEVATOR_SHADOW_SEGMENTS as f32);
@@ -96,17 +97,18 @@ pub fn compute_spherical_elevator_shadow_transforms(
         }
         let mid_n = (q0 + q1).normalize_or_zero();
         let fwd = (seg_vec / seg_len).reject_from(mid_n).normalize_or_zero();
-        let side = mid_n.cross(fwd).normalize_or_zero();
+        // Right-handed basis: X = fwd, Y = mid_n (up), Z = fwd × mid_n (det = +1)
+        let side = fwd.cross(mid_n).normalize_or_zero();
         if fwd.length_squared() < 0.5 || side.length_squared() < 0.5 {
             continue;
         }
         let rot = Quat::from_mat3(&Mat3::from_cols(fwd, mid_n, side));
         // Gently widen slightly as shadow stretches away from the tower (solar angular penumbra)
-        let width = base_width * (1.0 + 0.55 * f1);
+        let width = base_width * (1.0 + 0.65 * f1);
         *slot = Transform {
             translation: planet_pos + mid_n * surf_r,
             rotation: rot,
-            scale: Vec3::new(seg_len * 1.08, vis_rad * 0.0015, width),
+            scale: Vec3::new(seg_len * 1.12, vis_rad * 0.0025, width),
         };
     }
 
@@ -115,12 +117,12 @@ pub fn compute_spherical_elevator_shadow_transforms(
         && let Some(q_hub) = project_elevator_point_onto_unit_sphere(n, s, tower_height_ratio)
         && let Some(hub_slot) = out.get_mut(ELEVATOR_SHADOW_SEGMENTS)
     {
-        let hub_rad = vis_rad * 0.085;
+        let hub_rad = vis_rad * 0.095;
         let rot = Quat::from_rotation_arc(Vec3::Y, q_hub);
         *hub_slot = Transform {
-            translation: planet_pos + q_hub * (surf_r * 1.0005),
+            translation: planet_pos + q_hub * (surf_r * 1.001),
             rotation: rot,
-            scale: Vec3::new(hub_rad, vis_rad * 0.0015, hub_rad),
+            scale: Vec3::new(hub_rad, vis_rad * 0.0025, hub_rad),
         };
     }
 

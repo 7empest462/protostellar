@@ -495,7 +495,13 @@ pub fn compute_body_material_parameters(
 
     let tidal_lava_boost = opt_tidal.map_or(0.0, |t| {
         if t.tidal_heating_flux_w_m2 > 0.5 {
-            if liquid_ocean_frac > 0.05 && temp_k < 380.0 {
+            // Frozen/cryogenic Snowball worlds and ocean worlds do not turn into global
+            // incandescent lava balls merely from elevated internal tidal heat flux.
+            if is_snowball_regime
+                || ice_frac > 0.35
+                || temp_k < 280.0
+                || (liquid_ocean_frac > 0.05 && temp_k < 380.0)
+            {
                 0.0
             } else {
                 ((t.tidal_heating_flux_w_m2 as f32 - 0.5) / 2.5).clamp(0.0, 0.75)
