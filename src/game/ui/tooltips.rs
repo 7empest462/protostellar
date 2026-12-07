@@ -326,6 +326,36 @@ impl UiButtonAction {
             UiButtonAction::TimelineToggleAutoSnapshot => {
                 "Toggle automatic timeline snapshots every 100 simulated years."
             }
+            UiButtonAction::ToggleExperimentEditorPanel => {
+                "[Shift-G]: Open or close the Scenario & Experiment Editor + Monte Carlo Batch Lab."
+            }
+            UiButtonAction::ExperimentCycleTemplate => {
+                "Cycle experiment template (Orbital Stability, Habitable-Zone Sweep, Giant-Impact Lab, Circumbinary)."
+            }
+            UiButtonAction::ExperimentCycleSweepAxis => {
+                "Cycle swept parameter axis (Monte Carlo Seeds, Eccentricity, Semi-Major Axis, Planet Mass, Luminosity)."
+            }
+            UiButtonAction::ExperimentBumpSeed => {
+                "Increment deterministic experiment base seed (+1)."
+            }
+            UiButtonAction::ExperimentCycleRuns => {
+                "Cycle Monte Carlo batch ensemble size (6 → 12 → 25 → 50 runs)."
+            }
+            UiButtonAction::ExperimentAddComets => {
+                "Add +5 seeded comets to the experiment comet swarm (wraps at 25)."
+            }
+            UiButtonAction::ExperimentLaunchSingleRun => {
+                "Load the configured experiment (with base seed) directly into the live 3D simulation."
+            }
+            UiButtonAction::ExperimentRunBatch => {
+                "Run deterministic headless Monte Carlo / parameter-grid batch and compute survival statistics."
+            }
+            UiButtonAction::ExperimentSavePackage => {
+                "Save a shareable .protostellar.json scenario package to exports/packages/."
+            }
+            UiButtonAction::ExperimentExportBatch => {
+                "Export batch runs CSV, statistical JSON summary, and scenario package to exports/."
+            }
             UiButtonAction::IncreaseMass => "[U / Shift+=]: Accrete +25% mass into selected body.",
             UiButtonAction::DecreaseMass => {
                 "[J / Shift+-]: Strip -20% outer envelope mass from selected body."

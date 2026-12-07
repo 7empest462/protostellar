@@ -61,6 +61,8 @@ pub struct UiOptionalState<'w> {
     pub audio_handles: Option<Res<'w, crate::game::audio::CosmicAudioHandles>>,
     pub observatory: Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
     pub timeline: Option<ResMut<'w, crate::simulation::timeline::TimelineBranchTree>>,
+    pub experiment_editor:
+        Option<ResMut<'w, crate::simulation::experiments::ExperimentEditorState>>,
 }
 
 /// Campaign state and mission event writer bundle.
@@ -161,6 +163,14 @@ pub struct UiSerializationWriters<'w> {
         Option<MessageWriter<'w, crate::simulation::timeline::RewindToTimelineSnapshotEvent>>,
     pub export_observatory_events:
         Option<MessageWriter<'w, crate::simulation::observatory::ExportObservatoryDataEvent>>,
+    pub launch_experiment_events:
+        Option<MessageWriter<'w, crate::simulation::experiments::LaunchExperimentRunEvent>>,
+    pub run_batch_events:
+        Option<MessageWriter<'w, crate::simulation::experiments::RunExperimentBatchEvent>>,
+    pub save_package_events:
+        Option<MessageWriter<'w, crate::simulation::experiments::SaveExperimentPackageEvent>>,
+    pub export_batch_events:
+        Option<MessageWriter<'w, crate::simulation::experiments::ExportExperimentBatchEvent>>,
 }
 
 fn handle_hover_interaction(
@@ -205,6 +215,7 @@ fn enforce_modal_exclusion_for_action(
         saves: optional.saves_panel.as_deref_mut(),
         observatory: optional.observatory.as_deref_mut(),
         timeline: optional.timeline.as_deref_mut(),
+        experiment_editor: optional.experiment_editor.as_deref_mut(),
     };
     states.enforce_mutual_exclusion_for_action(action);
 }

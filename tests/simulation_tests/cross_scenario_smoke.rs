@@ -11,9 +11,7 @@ use protostellar::game::phases::{
 use protostellar::simulation::SimulationPlugin;
 use protostellar::simulation::components::*;
 use protostellar::simulation::resources::*;
-use protostellar::simulation::scenarios::{
-    ActiveScenarioState, LoadScenarioEvent, ScenarioPreset, handle_load_scenario_events,
-};
+use protostellar::simulation::scenarios::{ActiveScenarioState, LoadScenarioEvent, ScenarioPreset};
 
 fn create_test_app() -> App {
     let mut app = App::new();
@@ -24,8 +22,6 @@ fn create_test_app() -> App {
     app.init_resource::<GlobalTrophies>();
     app.init_resource::<LateHeavyBombardmentState>();
     app.add_plugins(SimulationPlugin);
-    app.add_message::<LoadScenarioEvent>();
-    app.add_systems(Update, handle_load_scenario_events);
     app
 }
 

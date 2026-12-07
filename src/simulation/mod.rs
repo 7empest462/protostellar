@@ -9,6 +9,7 @@ pub mod disk;
 pub mod disk_migration;
 pub mod economy;
 pub mod events;
+pub mod experiments;
 pub mod geology;
 pub mod interstellar;
 pub mod kozai_lidov;
@@ -67,6 +68,12 @@ pub use crate::simulation::events::{
     CosmicEventStartedEvent, CosmicEventType, CosmicEventsPlugin, CrisisCountermeasureEvent,
     CrisisCountermeasureKind, CrisisImpactor, CrisisInterceptorBolt, CrisisInterceptorPool,
     CrisisOutcome, HazardComet, RogueInterloper, TonemappingDisplayMode, TriggerCosmicEvent,
+};
+pub use crate::simulation::experiments::{
+    BatchDistributionStats, ExperimentBodySpec, ExperimentConstants, ExperimentDefinition,
+    ExperimentEditorState, ExperimentRunSummary, ExperimentTemplate, ExperimentsPlugin,
+    ExportExperimentBatchEvent, LaunchExperimentRunEvent, ParameterSweepAxis,
+    RunExperimentBatchEvent, SaveExperimentPackageEvent,
 };
 pub use crate::simulation::kozai_lidov::{
     KozaiDisruptionEvent, KozaiLidovConfig, KozaiLidovState, KozaiRegime,
@@ -171,7 +178,8 @@ impl Plugin for SimulationPlugin {
             .add_plugins(crate::simulation::events::CosmicEventsPlugin)
             .add_plugins(crate::simulation::oort::OortPlugin)
             .add_plugins(crate::simulation::neutron_stars::NeutronStarPlugin)
-            .add_plugins(crate::simulation::timeline::TimelinePlugin);
+            .add_plugins(crate::simulation::timeline::TimelinePlugin)
+            .add_plugins(crate::simulation::experiments::ExperimentsPlugin);
         register_simulation_resources_and_events(app);
         app.add_systems(Startup, setup_simulation)
             .add_systems(

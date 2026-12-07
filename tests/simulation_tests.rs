@@ -46,6 +46,8 @@ mod economy_tests;
 mod elemental_chemistry;
 #[path = "simulation_tests/engulfment.rs"]
 mod engulfment;
+#[path = "simulation_tests/experiments_and_batch.rs"]
+mod experiments_and_batch;
 #[path = "simulation_tests/flyby_disk_theft.rs"]
 mod flyby_disk_theft;
 #[path = "simulation_tests/genesis_scenario.rs"]

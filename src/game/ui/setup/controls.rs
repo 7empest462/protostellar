@@ -200,6 +200,13 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.05, 0.20, 0.17, 0.90),
         Color::srgb(0.40, 0.92, 0.78),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleExperimentEditorPanel,
+        "🧪 Experiments [Shift-G]",
+        Color::srgba(0.14, 0.08, 0.24, 0.90),
+        Color::srgb(0.80, 0.58, 1.0),
+    );
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {

@@ -29,6 +29,7 @@ pub enum ActiveModalKind {
     SavesManager,
     Observatory,
     TimelineBranches,
+    ExperimentEditor,
 }
 
 /// Mutable reference bundle of all floating drawer and modal states.
@@ -46,6 +47,7 @@ pub struct ModalPanelStates<'a> {
     pub saves: Option<&'a mut crate::game::ui::saves_panel::SavesPanelState>,
     pub observatory: Option<&'a mut crate::simulation::observatory::ObservatoryState>,
     pub timeline: Option<&'a mut crate::simulation::timeline::TimelineBranchTree>,
+    pub experiment_editor: Option<&'a mut crate::simulation::experiments::ExperimentEditorState>,
 }
 
 impl ModalPanelStates<'_> {
@@ -142,6 +144,13 @@ impl ModalPanelStates<'_> {
             tl.is_open = false;
             closed_any = true;
         }
+        if keep_open != ActiveModalKind::ExperimentEditor
+            && let Some(ref mut exp) = self.experiment_editor
+            && exp.is_open
+        {
+            exp.is_open = false;
+            closed_any = true;
+        }
 
         closed_any
     }
@@ -163,6 +172,7 @@ impl ModalPanelStates<'_> {
             || self.saves.as_ref().is_some_and(|s| s.is_open)
             || self.observatory.as_ref().is_some_and(|o| o.is_open)
             || self.timeline.as_ref().is_some_and(|tl| tl.is_open)
+            || self.experiment_editor.as_ref().is_some_and(|e| e.is_open)
     }
 
     /// If the given button action opened a modal or drawer, automatically closes all conflicting ones.
@@ -228,6 +238,11 @@ impl ModalPanelStates<'_> {
                 if self.timeline.as_ref().is_some_and(|tl| tl.is_open) =>
             {
                 Some(ActiveModalKind::TimelineBranches)
+            }
+            UiButtonAction::ToggleExperimentEditorPanel
+                if self.experiment_editor.as_ref().is_some_and(|e| e.is_open) =>
+            {
+                Some(ActiveModalKind::ExperimentEditor)
             }
             _ => None,
         };

@@ -9,6 +9,7 @@ pub mod crisis_banner;
 pub mod cutaway_hud;
 pub mod epoch_scrubber;
 pub mod event_feed;
+pub mod experiment_editor_panel;
 pub mod hazards_panel;
 pub mod hover_card;
 pub mod hr_diagram_panel;
@@ -58,6 +59,9 @@ pub use epoch_scrubber::{
 pub use event_feed::{
     EventFeedListContainer, detect_biosphere_emergence_events, format_event_timestamp_yr,
     log_crisis_and_civilization_events, spawn_event_feed_panel, update_cosmic_event_feed_ui,
+};
+pub use experiment_editor_panel::{
+    ExperimentEditorPanel, spawn_experiment_editor_panel, update_experiment_editor_panel_ui,
 };
 pub use hazards_panel::{
     HazardsPanelElement, HazardsPanelState, spawn_hazards_panel, update_hazards_ui,

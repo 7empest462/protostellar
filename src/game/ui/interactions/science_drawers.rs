@@ -150,6 +150,114 @@ pub(super) fn handle_science_drawer_button_action(
             }
             true
         }
+        _ => handle_experiment_button_action(action, core, optional, ser, campaign),
+    }
+}
+
+fn handle_experiment_button_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
+    ser: &mut UiSerializationWriters,
+    campaign: &mut UiCampaignParams,
+) -> bool {
+    match action {
+        UiButtonAction::ToggleExperimentEditorPanel => {
+            if let Some(ref mut exp) = optional.experiment_editor {
+                exp.is_open = !exp.is_open;
+                core.toast.message = if exp.is_open {
+                    "🧪 Scenario & Experiment Lab Opened [Shift-G]".to_string()
+                } else {
+                    "🧪 Experiment Lab Closed [Shift-G]".to_string()
+                };
+                core.toast.timer = 2.5;
+            }
+            enforce_modal_exclusion_for_action(action, core, optional, campaign);
+            true
+        }
+        UiButtonAction::ExperimentCycleTemplate => {
+            if let Some(ref mut exp) = optional.experiment_editor {
+                let next = exp.definition.template.cycle();
+                exp.definition =
+                    crate::simulation::experiments::ExperimentDefinition::from_template(next);
+                exp.last_batch_runs.clear();
+                exp.last_batch_stats = None;
+                core.toast.message = format!("📋 Experiment Template: {}", next.label());
+                core.toast.timer = 2.5;
+            }
+            true
+        }
+        UiButtonAction::ExperimentCycleSweepAxis => {
+            if let Some(ref mut exp) = optional.experiment_editor {
+                exp.definition.sweep_axis = exp.definition.sweep_axis.cycle();
+                core.toast.message = format!(
+                    "📐 Parameter Sweep Axis: {}",
+                    exp.definition.sweep_axis.label()
+                );
+                core.toast.timer = 2.5;
+            }
+            true
+        }
+        UiButtonAction::ExperimentBumpSeed => {
+            if let Some(ref mut exp) = optional.experiment_editor {
+                exp.definition.base_seed = exp.definition.base_seed.wrapping_add(1);
+                core.toast.message = format!("🎲 Experiment Seed: {}", exp.definition.base_seed);
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::ExperimentCycleRuns => {
+            if let Some(ref mut exp) = optional.experiment_editor {
+                exp.definition.ensemble_runs = match exp.definition.ensemble_runs {
+                    0..=6 => 12,
+                    7..=12 => 25,
+                    13..=25 => 50,
+                    _ => 6,
+                };
+                core.toast.message = format!(
+                    "🔁 Monte Carlo Ensemble Size: {} runs",
+                    exp.definition.ensemble_runs
+                );
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::ExperimentAddComets => {
+            if let Some(ref mut exp) = optional.experiment_editor {
+                exp.definition.constants.comet_swarm_count =
+                    (exp.definition.constants.comet_swarm_count + 5) % 30;
+                core.toast.message = format!(
+                    "☄️ Experiment Comet Swarm: {} comets",
+                    exp.definition.constants.comet_swarm_count
+                );
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::ExperimentLaunchSingleRun => {
+            if let Some(ref mut w) = ser.launch_experiment_events {
+                w.write(crate::simulation::experiments::LaunchExperimentRunEvent::default());
+            }
+            true
+        }
+        UiButtonAction::ExperimentRunBatch => {
+            if let Some(ref mut w) = ser.run_batch_events {
+                w.write(crate::simulation::experiments::RunExperimentBatchEvent);
+            }
+            true
+        }
+        UiButtonAction::ExperimentSavePackage => {
+            if let Some(ref mut w) = ser.save_package_events {
+                w.write(crate::simulation::experiments::SaveExperimentPackageEvent::default());
+            }
+            true
+        }
+        UiButtonAction::ExperimentExportBatch => {
+            if let Some(ref mut w) = ser.export_batch_events {
+                w.write(crate::simulation::experiments::ExportExperimentBatchEvent::default());
+            }
+            true
+        }
         _ => false,
     }
 }

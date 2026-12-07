@@ -38,6 +38,7 @@ fn close_other_modals(
         saves,
         observatory,
         timeline: None,
+        experiment_editor: None,
     };
     states.close_conflicting_modals(keep_open)
 }
