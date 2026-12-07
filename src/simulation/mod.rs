@@ -159,7 +159,8 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .add_message::<KozaiDisruptionEvent>()
         .add_message::<CmeShockwaveEvent>()
         .add_message::<CivilizationMilestoneEvent>()
-        .add_message::<ColonyFoundedEvent>();
+        .add_message::<ColonyFoundedEvent>()
+        .add_message::<crate::simulation::observatory::ExportObservatoryDataEvent>();
 }
 
 impl Plugin for SimulationPlugin {
@@ -274,6 +275,8 @@ impl Plugin for SimulationPlugin {
                     crate::simulation::observatory::update_observatory_system
                         .after(step_physics_simulation)
                         .after(update_thermodynamics),
+                    crate::simulation::observatory::handle_export_observatory_events_system
+                        .after(crate::simulation::observatory::update_observatory_system),
                     crate::simulation::interstellar::handle_launch_interstellar_ark_events
                         .after(step_physics_simulation),
                     crate::simulation::interstellar::monitor_outbound_interstellar_ark_jump

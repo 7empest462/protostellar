@@ -8,7 +8,7 @@ use std::fmt::Write;
 
 use bevy::prelude::*;
 
-use crate::simulation::observatory::{ObservatoryState, TransmissionSpectrum};
+use crate::simulation::observatory::{ObservatoryState, ObservatoryViewMode, TransmissionSpectrum};
 
 use super::types::*;
 use super::widgets::is_text_input_focused;
@@ -129,6 +129,114 @@ pub fn format_detected_species_badges(spec: &TransmissionSpectrum) -> String {
     out
 }
 
+/// Formats the live Radial Velocity (m/s) sparkline & instrument readout.
+#[must_use]
+pub fn format_rv_chart(obs: &ObservatoryState) -> String {
+    const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let vals: Vec<f64> = obs
+        .samples
+        .iter()
+        .map(|s| {
+            if obs.noise_enabled {
+                s.rv_noisy_ms
+            } else {
+                s.rv_true_ms
+            }
+        })
+        .collect();
+    let max_abs = vals.iter().copied().map(f64::abs).fold(0.5_f64, f64::max);
+    let mut spark = String::with_capacity(48);
+    let step = (vals.len() / 48).max(1);
+    for v in vals.iter().step_by(step).take(48) {
+        let norm = ((*v / max_abs) * 0.5 + 0.5).clamp(0.0, 1.0);
+        let idx = ((norm * 7.0).round() as usize).min(7);
+        spark.push(BARS.get(idx).copied().unwrap_or('▁'));
+    }
+    let cur = if obs.noise_enabled {
+        obs.current_rv_noisy_ms
+    } else {
+        obs.current_rv_ms
+    };
+    format!(
+        "RADIAL VELOCITY — {} [{} | σ={:.2} m/s]\nRV: {:+.3} m/s (True: {:+.3} m/s | ±{:.2} m/s)\n[{spark}]",
+        obs.host_star_name,
+        obs.platform.label(),
+        obs.platform.rv_sigma_ms(),
+        cur,
+        obs.current_rv_ms,
+        max_abs
+    )
+}
+
+/// Formats the live Astrometry reflex wobble readout (µas at observer distance).
+#[must_use]
+pub fn format_astrometry_readout(obs: &ObservatoryState) -> String {
+    let last = obs.samples.back().copied().unwrap_or_default();
+    format!(
+        "ASTROMETRIC REFLEX — {} @ {:.1} pc [{} | σ={:.1} µas]\n\
+         Instantaneous Wobble: {:.3} µas (Δα={:+.3} µas, Δδ={:+.3} µas)\n\
+         Samples Recorded: {} | Noise: {}",
+        obs.host_star_name,
+        obs.observer_distance_pc,
+        obs.platform.label(),
+        obs.platform.astrometry_sigma_uas(),
+        obs.current_astrom_uas,
+        last.astrom_x_uas,
+        last.astrom_y_uas,
+        obs.samples.len(),
+        if obs.noise_enabled { "ON" } else { "OFF" }
+    )
+}
+
+/// Formats the constrained SNR Blind Discovery candidate catalog.
+#[must_use]
+pub fn format_discovered_candidates_readout(obs: &ObservatoryState) -> String {
+    let mut out = format!(
+        "CONSTRAINED DISCOVERIES — {} [{} | Blind: {}]\n",
+        obs.host_star_name,
+        obs.platform.label(),
+        if obs.blind_discovery_mode {
+            "ON"
+        } else {
+            "OFF"
+        }
+    );
+    if obs.discovered_candidates.is_empty() {
+        out.push_str("  No candidates above SNR threshold yet (7.1σ transit / 5.0σ RV & astrom).");
+        return out;
+    }
+    for (i, c) in obs.discovered_candidates.iter().take(6).enumerate() {
+        let label = if obs.blind_discovery_mode {
+            format!("Candidate-{}", (b'b' + (i as u8).min(24)) as char)
+        } else {
+            c.name.clone()
+        };
+        let mut methods = Vec::new();
+        if c.detected_via_transit {
+            methods.push("TR");
+        }
+        if c.detected_via_rv {
+            methods.push("RV");
+        }
+        if c.detected_via_astrometry {
+            methods.push("AS");
+        }
+        let r_str = c
+            .est_radius_earth
+            .map_or_else(|| "—".to_string(), |r| format!("{r:.2} R⊕"));
+        let m_str = c
+            .est_m_sin_i_earth
+            .map_or_else(|| "—".to_string(), |m| format!("{m:.1} M⊕"));
+        let _ = writeln!(
+            out,
+            "• {label} [{}] SNR={:.1}σ | R={r_str} | m·sini={m_str}",
+            methods.join("+"),
+            c.best_snr
+        );
+    }
+    out.trim_end().to_string()
+}
+
 /// Spawns the floating Exoplanet Transit & Spectroscopy Observatory drawer (`[Shift-B]`).
 pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
     root.spawn((
@@ -176,6 +284,9 @@ pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
                     Color::srgb(1.0, 0.45, 0.55),
                 );
             });
+
+        // Instrument mode, platform, noise, blind discovery & publication export toolbar
+        spawn_observatory_toolbar(panel);
 
         // 1. Live Transit Light Curve Box
         panel
@@ -249,6 +360,75 @@ pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
                 ));
             });
     });
+}
+
+fn spawn_observatory_toolbar(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: Val::Px(4.0),
+            row_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|bar| {
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatorySetViewMode(ObservatoryViewMode::TransitAndSpectrum),
+                "Transit",
+                Color::srgba(0.06, 0.18, 0.28, 0.90),
+                Color::srgb(0.40, 0.90, 1.0),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatorySetViewMode(ObservatoryViewMode::RadialVelocity),
+                "RV",
+                Color::srgba(0.22, 0.12, 0.05, 0.90),
+                Color::srgb(1.0, 0.65, 0.30),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatorySetViewMode(ObservatoryViewMode::Astrometry),
+                "Astrom",
+                Color::srgba(0.14, 0.10, 0.24, 0.90),
+                Color::srgb(0.80, 0.60, 1.0),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatorySetViewMode(ObservatoryViewMode::Discoveries),
+                "Discover",
+                Color::srgba(0.06, 0.20, 0.14, 0.90),
+                Color::srgb(0.40, 0.95, 0.68),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatoryCyclePlatform,
+                "🛰 Platform",
+                Color::srgba(0.08, 0.15, 0.22, 0.90),
+                Color::srgb(0.55, 0.82, 0.98),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatoryToggleNoise,
+                "📡 Noise",
+                Color::srgba(0.14, 0.14, 0.18, 0.90),
+                Color::srgb(0.85, 0.85, 0.92),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatoryToggleBlindDiscovery,
+                "🔎 Blind",
+                Color::srgba(0.16, 0.12, 0.08, 0.90),
+                Color::srgb(0.95, 0.80, 0.45),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatoryExportData,
+                "💾 Export",
+                Color::srgba(0.05, 0.22, 0.18, 0.90),
+                Color::srgb(0.35, 0.95, 0.75),
+            );
+        });
 }
 
 /// Handles the `[Shift-B]` hotkey to open/close the Exoplanet Transit & Spectroscopy Observatory.
@@ -333,23 +513,43 @@ pub fn update_observatory_panel_ui(
         return;
     };
 
-    let lc_str = format_light_curve_chart(obs);
-    for mut t in lc_text.iter_mut() {
-        if t.0 != lc_str {
-            t.0.clone_from(&lc_str);
+    let (primary_str, spec_str, badge_str) = match obs.view_mode {
+        ObservatoryViewMode::TransitAndSpectrum => {
+            let (sp, bd) = match &obs.inspected_spectrum {
+                Some(spec) => (
+                    format_transmission_spectrum_chart(spec),
+                    format_detected_species_badges(spec),
+                ),
+                None => (
+                    String::from(
+                        "Select any planet/moon or await transit to inspect 0.6–14 µm spectrum.",
+                    ),
+                    String::from("Detected Bands: —"),
+                ),
+            };
+            (format_light_curve_chart(obs), sp, bd)
         }
-    }
-
-    let (spec_str, badge_str) = match &obs.inspected_spectrum {
-        Some(spec) => (
-            format_transmission_spectrum_chart(spec),
-            format_detected_species_badges(spec),
+        ObservatoryViewMode::RadialVelocity => (
+            format_rv_chart(obs),
+            format_astrometry_readout(obs),
+            format_discovered_candidates_readout(obs),
         ),
-        None => (
-            String::from("Select any planet/moon or await transit to inspect 0.6–14 µm spectrum."),
-            String::from("Detected Bands: —"),
+        ObservatoryViewMode::Astrometry => (
+            format_astrometry_readout(obs),
+            format_rv_chart(obs),
+            format_discovered_candidates_readout(obs),
+        ),
+        ObservatoryViewMode::Discoveries => (
+            format_discovered_candidates_readout(obs),
+            format_light_curve_chart(obs),
+            format_rv_chart(obs),
         ),
     };
+    for mut t in lc_text.iter_mut() {
+        if t.0 != primary_str {
+            t.0.clone_from(&primary_str);
+        }
+    }
     for mut t in spec_text.iter_mut() {
         if t.0 != spec_str {
             t.0.clone_from(&spec_str);

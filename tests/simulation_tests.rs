@@ -98,6 +98,8 @@ mod moon_probes;
 mod neutron_stars;
 #[path = "simulation_tests/observatory.rs"]
 mod observatory;
+#[path = "simulation_tests/observatory_instruments.rs"]
+mod observatory_instruments;
 #[path = "simulation_tests/oort_cloud.rs"]
 mod oort_cloud;
 #[path = "simulation_tests/orbits_and_effects.rs"]

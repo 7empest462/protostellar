@@ -291,7 +291,22 @@ impl UiButtonAction {
                 "Minimize or restore the Hertzsprung–Russell Stellar Evolution panel."
             }
             UiButtonAction::ToggleObservatoryPanel => {
-                "[Shift-B]: Open or close the Exoplanet Transit & Spectroscopy Observatory (live light curve & 0.6–14 µm transmission spectrum)."
+                "[Shift-B]: Open or close the Exoplanet Transit & Spectroscopy Observatory (live light curve, RV, astrometry & 0.6–14 µm spectrum)."
+            }
+            UiButtonAction::ObservatorySetViewMode(_) => {
+                "Switch Observatory instrument view (Transit & Spectrum, Radial Velocity, Astrometry, Blind Discoveries)."
+            }
+            UiButtonAction::ObservatoryCyclePlatform => {
+                "Cycle observing platform (Earth Ground → Space Telescope → Interferometer → In-System Orbit), changing instrument noise floors."
+            }
+            UiButtonAction::ObservatoryToggleNoise => {
+                "Toggle realistic Gaussian photon/instrument noise on photometric, RV, and astrometric channels."
+            }
+            UiButtonAction::ObservatoryToggleBlindDiscovery => {
+                "Toggle Blind Discovery mode (confirm exoplanet candidates only when SNR clears instrument detection limits)."
+            }
+            UiButtonAction::ObservatoryExportData => {
+                "Export publication-ready CSV time-series, JSON summary, and SVG vector plots to exports/."
             }
             UiButtonAction::ToggleTimelinePanel => {
                 "[Shift-Y]: Open or close the Timeline Branches, Rewind & Causal History drawer."

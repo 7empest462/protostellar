@@ -1,23 +1,33 @@
-//! Exoplanet Transit Photometry & JWST-Style Transmission Spectroscopy Observatory (`Shift+B`).
+//! Exoplanet Transit Photometry, Radial Velocity, Astrometry & JWST-Style Transmission
+//! Spectroscopy Observatory (`Shift+B`).
 //!
 //! Computes real-time stellar flux dips $\Delta F / F = (R_p / R_\star)^2$ with quadratic limb
-//! darkening whenever planets or moons transit the observer line of sight, synthesizes
-//! $0.6\text{–}14\,\mu\text{m}$ molecular transmission absorption spectra driven by
-//! `ElementalComposition`, `VolatileInventory`, and `BiosphereState`, and awards deduplicated
-//! Science Data discovery bonuses for first transit and biosignature detections.
+//! darkening, stellar reflex radial velocity (m/s), astrometric wobble ($\mu\text{as}$),
+//! platform-calibrated instrument noise & SNR discovery thresholds, $0.6\text{–}14\,\mu\text{m}$
+//! molecular transmission absorption spectra, and publication-ready CSV/JSON/SVG exports.
+
+pub mod export;
+pub mod instruments;
+
+pub use export::*;
+pub use instruments::*;
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use rustc_hash::FxHashSet;
 
+use crate::game::ui::NotificationToast;
 use crate::simulation::components::{
-    BiosphereState, BodyType, CelestialBody, CentralStar, ElementalComposition, PlanetaryClimate,
-    Radius, SimPosition, VolatileInventory,
+    BiosphereState, BodyType, CelestialBody, CentralStar, ElementalComposition, Mass,
+    PlanetaryClimate, Radius, SimPosition, SimVelocity, VolatileInventory,
 };
 use crate::simulation::economy::ScienceData;
 use crate::simulation::resources::{PlayerInteractionState, SimTime};
+use crate::simulation::scenarios::ActiveScenarioState;
+use crate::simulation::serialization::DeterministicRunMetadata;
 
 /// Rolling light-curve sample buffer capacity (displayed in the Observatory panel).
 pub const LIGHT_CURVE_CAPACITY: usize = 96;
@@ -53,7 +63,7 @@ pub struct TransmissionSpectrum {
     pub detected_species: Vec<DetectedSpeciesBadge>,
 }
 
-/// Live state for the Exoplanet Transit & Spectroscopy Observatory (`Shift+B`).
+/// Live state for the Exoplanet Transit, RV, Astrometry & Spectroscopy Observatory (`Shift+B`).
 #[derive(Resource, Debug, Clone)]
 pub struct ObservatoryState {
     pub is_open: bool,
@@ -66,6 +76,32 @@ pub struct ObservatoryState {
     pub detected_transits: FxHashSet<String>,
     pub detected_biosignatures: FxHashSet<String>,
     pub sample_accum_secs: f32,
+    /// Active observatory platform controlling instrument noise floors.
+    pub platform: ObserverPlatform,
+    /// Active view tab inside the Observatory drawer.
+    pub view_mode: ObservatoryViewMode,
+    /// Assumed observer distance in parsecs for astrometric reflex wobble (default `10.0 pc`).
+    pub observer_distance_pc: f64,
+    /// Whether realistic photon/instrument Gaussian noise is injected into measurements.
+    pub noise_enabled: bool,
+    /// Whether blind discovery mode hides undetected planets until SNR thresholds are cleared.
+    pub blind_discovery_mode: bool,
+    /// Deterministic noise seed for reproducible observation series.
+    pub noise_seed: u64,
+    /// Monotonic sample counter for deterministic noise evaluation.
+    pub sample_counter: u64,
+    /// Rolling multi-instrument time-series samples (for RV/astrometry charts & CSV/SVG export).
+    pub samples: VecDeque<ObservatorySample>,
+    /// Latest instantaneous true stellar radial velocity in `m/s`.
+    pub current_rv_ms: f64,
+    /// Latest noisy stellar radial velocity in `m/s`.
+    pub current_rv_noisy_ms: f64,
+    /// Latest stellar astrometric wobble amplitude in `µas`.
+    pub current_astrom_uas: f64,
+    /// Exoplanet candidates confirmed via constrained instrument SNR thresholds.
+    pub discovered_candidates: Vec<DiscoveredCandidate>,
+    /// Path of the most recent CSV/JSON/SVG export bundle.
+    pub last_export_path: Option<String>,
 }
 
 impl Default for ObservatoryState {
@@ -85,6 +121,19 @@ impl Default for ObservatoryState {
             detected_transits: FxHashSet::default(),
             detected_biosignatures: FxHashSet::default(),
             sample_accum_secs: 0.0,
+            platform: ObserverPlatform::SpaceTelescope,
+            view_mode: ObservatoryViewMode::TransitAndSpectrum,
+            observer_distance_pc: 10.0,
+            noise_enabled: true,
+            blind_discovery_mode: false,
+            noise_seed: 0x5EED_0B5E_0020,
+            sample_counter: 0,
+            samples: VecDeque::with_capacity(LIGHT_CURVE_CAPACITY),
+            current_rv_ms: 0.0,
+            current_rv_noisy_ms: 0.0,
+            current_astrom_uas: 0.0,
+            discovered_candidates: Vec::new(),
+            last_export_path: None,
         }
     }
 }
@@ -106,9 +155,6 @@ pub fn spectrum_wavelength_grid() -> [f32; SPECTRUM_BINS] {
 /// Computes the normalized stellar flux `F / F_0` during a planetary transit with quadratic
 /// limb darkening `(u1, u2)` at impact parameter `b = d_perp / R_star` and radius ratio
 /// `k = R_p / R_star`.
-///
-/// At central transit (`b = 0`) with uniform disk (`u1 = 0, u2 = 0`), the flux dip equals
-/// `(R_p / R_star)^2` exactly.
 #[must_use]
 pub fn compute_quadratic_limb_darkening_flux(
     impact_param_b: f64,
@@ -129,7 +175,6 @@ pub fn compute_quadratic_limb_darkening_flux(
     let overlap = if impact_param_b <= (1.0 - k).max(0.0) {
         1.0
     } else {
-        // Smooth ingress/egress chord fraction
         let t = ((1.0 + k - impact_param_b) / (2.0 * k)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
@@ -163,7 +208,7 @@ pub fn compute_transit_impact_parameter(
     let rel = body_pos - star_pos;
     let along = rel.dot(dir);
     if along <= 0.0 {
-        return None; // Behind the star (secondary eclipse / occultation, not primary transit)
+        return None;
     }
     let perp = rel - dir * along;
     Some(perp.length() / star_radius_au)
@@ -191,7 +236,6 @@ fn extract_molecular_abundances(
     let ocean_cov = opt_vol.map_or(0.0_f32, |v| v.ocean_coverage_frac.clamp(0.0, 1.0));
     let is_giant = matches!(body_type, BodyType::GasGiant | BodyType::IceGiant);
 
-    // Airless worlds produce negligible atmospheric transmission absorption
     if !is_giant && pressure < 0.002 && ocean_cov < 0.01 {
         return MolecularAbundances {
             h2o: 0.0,
@@ -223,7 +267,6 @@ fn extract_molecular_abundances(
         });
     let h2o = (h2o_raw * atmo_scale).clamp(0.0, 1.0);
 
-    // Scale trace atmospheric gases relative to total non-rocky volatile budget
     let volatile_sum = (elem.nitrogen
         + elem.carbon_dioxide
         + elem.methane
@@ -300,30 +343,23 @@ pub fn synthesize_transmission_spectrum(
 
     for (lam, slot) in wavelengths_um.iter().zip(absorption_norm.iter_mut()) {
         let l = *lam;
-        // H2/He Rayleigh scattering slope at optical/near-IR + broad CIA continuum
         let rayleigh = abund.h2_he * (0.48 * (0.6 / l).powf(2.2) + 0.12);
-        // N2 Rayleigh / organic tholin haze slope (Titan, Earth)
         let n2_haze = abund.n2 * (0.28 * (0.6 / l).powf(1.5) + 0.06);
-        // H2O vibrational-rotational bands (1.4, 1.9, 2.7, 6.3 µm)
         let h2o_band = abund.h2o
             * (0.65 * gauss_band(l, 1.40, 0.14)
                 + 0.78 * gauss_band(l, 1.90, 0.18)
                 + 0.92 * gauss_band(l, 2.70, 0.28)
                 + 0.85 * gauss_band(l, 6.30, 0.65));
-        // CO2 strong asymmetric stretch at 4.3 µm + 2.0 µm + 13.5 µm wing
         let co2_band = abund.co2
             * (0.45 * gauss_band(l, 2.02, 0.14)
                 + 1.00 * gauss_band(l, 4.30, 0.34)
                 + 0.72 * gauss_band(l, 13.6, 0.95));
-        // CH4 bands at 2.3, 3.3, 7.7 µm
         let ch4_band = abund.ch4
             * (0.62 * gauss_band(l, 2.30, 0.18)
                 + 0.95 * gauss_band(l, 3.32, 0.28)
                 + 0.88 * gauss_band(l, 7.70, 0.58));
-        // O2 A-band (0.76 µm) & O3 ozone biosignature (9.6 µm)
         let o2_o3_band =
             abund.o2_o3 * (0.86 * gauss_band(l, 0.76, 0.065) + 0.94 * gauss_band(l, 9.60, 0.55));
-        // NH3 ammonia feature at 10.5 µm + 2.0 µm
         let nh3_band =
             abund.nh3 * (0.35 * gauss_band(l, 2.00, 0.14) + 0.88 * gauss_band(l, 10.5, 0.65));
 
@@ -404,6 +440,8 @@ type ObservatoryBodyQueryItem<'a> = (
     Entity,
     &'a CelestialBody,
     &'a SimPosition,
+    Option<&'a SimVelocity>,
+    Option<&'a Mass>,
     &'a Radius,
     Option<&'a ElementalComposition>,
     Option<&'a VolatileInventory>,
@@ -411,7 +449,14 @@ type ObservatoryBodyQueryItem<'a> = (
     Option<&'a PlanetaryClimate>,
 );
 
-/// Computes the observer line-of-sight unit vector in simulation space (`star -> camera`).
+type ObservatoryStarQueryItem<'a> = (
+    &'a CelestialBody,
+    &'a SimPosition,
+    Option<&'a SimVelocity>,
+    Option<&'a Mass>,
+    &'a Radius,
+);
+
 fn resolve_observer_direction(
     star_pos: DVec3,
     opt_origin: Option<&crate::rendering::origin::RenderOrigin>,
@@ -429,105 +474,95 @@ fn resolve_observer_direction(
     })
 }
 
-/// Updates live exoplanet transit photometry, rolling light curve, and transmission spectrum.
-#[allow(
-    clippy::too_many_arguments,
-    clippy::type_complexity,
-    reason = "Observatory system reads stars, planets, camera line-of-sight, and awards ScienceData"
-)]
-pub fn update_observatory_system(
-    mut state: ResMut<ObservatoryState>,
-    time: Res<Time>,
-    sim_time: Option<Res<SimTime>>,
-    time_warp: Option<Res<crate::simulation::resources::TimeWarp>>,
-    opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
-    player_state: Option<Res<PlayerInteractionState>>,
-    mut science: Option<ResMut<ScienceData>>,
-    camera_query: Query<&Transform, With<Camera3d>>,
-    stars_query: Query<(&CelestialBody, &SimPosition, &Radius), With<CentralStar>>,
-    bodies_query: Query<ObservatoryBodyQueryItem, Without<CentralStar>>,
+fn sample_multi_instrument_telemetry(
+    state: &mut ObservatoryState,
+    total_flux: f64,
+    rv_true_ms: f64,
+    astrom_x_uas: f64,
+    astrom_y_uas: f64,
+    elapsed_yr: f64,
+    dt_secs: f32,
+    is_paused: bool,
 ) {
-    let Some((star_body, star_pos, star_rad)) = stars_query.iter().next() else {
-        state.host_star_name.clear();
-        state.current_flux = 1.0;
-        state.current_dip_ppm = 0.0;
-        state.active_transiting_body = None;
-        state.inspected_spectrum = None;
-        return;
-    };
-    state.host_star_name.clone_from(&star_body.name);
+    let noise_scale = if state.noise_enabled { 1.0 } else { 0.0 };
+    let idx = state.sample_counter;
+    let flux_noise = deterministic_gaussian(state.noise_seed, idx, 1)
+        * (state.platform.photometry_sigma_ppm() * 1e-6)
+        * noise_scale;
+    let rv_noise = deterministic_gaussian(state.noise_seed, idx, 2)
+        * state.platform.rv_sigma_ms()
+        * noise_scale;
+    let astrom_nx = deterministic_gaussian(state.noise_seed, idx, 3)
+        * state.platform.astrometry_sigma_uas()
+        * noise_scale;
+    let astrom_ny = deterministic_gaussian(state.noise_seed, idx, 4)
+        * state.platform.astrometry_sigma_uas()
+        * noise_scale;
 
-    // Observer line of sight in true simulation space: star -> camera (accounting for RenderOrigin)
-    let observer_dir = resolve_observer_direction(star_pos.0, opt_origin.as_deref(), &camera_query);
+    let flux_noisy = (total_flux + flux_noise).clamp(0.0, 1.05);
+    let rv_noisy = rv_true_ms + rv_noise;
+    state.current_rv_ms = rv_true_ms;
+    state.current_rv_noisy_ms = rv_noisy;
+    state.current_astrom_uas = astrom_x_uas.hypot(astrom_y_uas);
 
-    let mut total_flux = 1.0_f64;
-    let mut deepest_dip = 0.0_f64;
-    let mut transiting_name: Option<String> = None;
-    let mut transiting_ent: Option<Entity> = None;
-
-    for (ent, body, pos, rad, ..) in bodies_query.iter() {
-        if body.body_type.is_star_or_remnant() {
-            continue;
-        }
-        if let Some(b) =
-            compute_transit_impact_parameter(star_pos.0, pos.0, observer_dir, star_rad.0)
-        {
-            let k = (rad.0 / star_rad.0.max(1e-12)).clamp(0.0, 1.0);
-            if b < 1.0 + k {
-                let flux = compute_quadratic_limb_darkening_flux(b, k, 0.42, 0.22);
-                let dip = 1.0 - flux;
-                total_flux = (total_flux - dip).max(0.0);
-                if dip > deepest_dip {
-                    deepest_dip = dip;
-                    transiting_name = Some(body.name.clone());
-                    transiting_ent = Some(ent);
-                }
-            }
-        }
-    }
-
-    state.current_flux = total_flux;
-    state.current_dip_ppm = (1.0 - total_flux).max(0.0) * 1.0e6;
-    state.active_transiting_body = transiting_name;
-
-    // Sample light curve steadily at ~8 Hz while simulation is flowing (freeze when paused)
-    let is_paused = time_warp
-        .as_deref()
-        .is_some_and(|tw| tw.is_paused && !tw.step_once);
     if !is_paused {
-        state.sample_accum_secs += time.delta_secs();
+        state.sample_accum_secs += dt_secs;
         if state.sample_accum_secs >= 0.125 {
             state.sample_accum_secs = 0.0;
+            state.sample_counter = state.sample_counter.saturating_add(1);
             if state.light_curve_flux.len() >= LIGHT_CURVE_CAPACITY {
                 state.light_curve_flux.pop_front();
             }
-            state.light_curve_flux.push_back(total_flux);
+            state.light_curve_flux.push_back(if state.noise_enabled {
+                flux_noisy
+            } else {
+                total_flux
+            });
+            if state.samples.len() >= LIGHT_CURVE_CAPACITY {
+                state.samples.pop_front();
+            }
+            state.samples.push_back(ObservatorySample {
+                time_yr: elapsed_yr,
+                flux_true: total_flux,
+                flux_noisy,
+                rv_true_ms,
+                rv_noisy_ms: rv_noisy,
+                astrom_x_uas: astrom_x_uas + astrom_nx,
+                astrom_y_uas: astrom_y_uas + astrom_ny,
+            });
         }
     }
+}
 
-    let elapsed_yr = sim_time.as_deref().map_or(0.0, |st| st.elapsed_years);
-    // Always award first-transit Science Data for any transiting world even if another world is selected
+fn update_inspected_transmission_spectrum(
+    state: &mut ObservatoryState,
+    star_rad_au: f64,
+    elapsed_yr: f64,
+    transiting_ent: Option<Entity>,
+    player_state: Option<&PlayerInteractionState>,
+    science: &mut Option<ResMut<ScienceData>>,
+    bodies_query: &Query<ObservatoryBodyQueryItem, Without<CentralStar>>,
+) {
     if let Some(t_ent) = transiting_ent
-        && let Ok((_, t_body, _, t_rad, t_elem, t_vol, t_bio, t_climate)) = bodies_query.get(t_ent)
-        && let Some(ref mut sci) = science
+        && let Ok((_, t_body, _, _, _, t_rad, t_elem, t_vol, t_bio, t_climate)) =
+            bodies_query.get(t_ent)
+        && let Some(sci) = science.as_deref_mut()
     {
         let t_spec = synthesize_transmission_spectrum(
             &t_body.name,
             t_body.body_type,
             t_rad.0,
-            star_rad.0,
+            star_rad_au,
             t_elem,
             t_vol,
             t_bio,
             t_climate,
         );
         let t_bio_flag = t_spec.detected_species.iter().any(|s| s.is_biosignature);
-        award_observatory_discoveries(&mut state, sci, &t_body.name, t_bio_flag, elapsed_yr);
+        award_observatory_discoveries(state, sci, &t_body.name, t_bio_flag, elapsed_yr);
     }
 
-    // Choose spectrum target: currently selected non-star world, or currently transiting world
     let target_ent = player_state
-        .as_deref()
         .and_then(|ps| ps.selected_entity)
         .filter(|&e| {
             bodies_query
@@ -537,21 +572,21 @@ pub fn update_observatory_system(
         .or(transiting_ent);
 
     if let Some(ent) = target_ent
-        && let Ok((_, body, _, rad, opt_elem, opt_vol, opt_bio, opt_climate)) =
+        && let Ok((_, body, _, _, _, rad, opt_elem, opt_vol, opt_bio, opt_climate)) =
             bodies_query.get(ent)
     {
         let spec = synthesize_transmission_spectrum(
             &body.name,
             body.body_type,
             rad.0,
-            star_rad.0,
+            star_rad_au,
             opt_elem,
             opt_vol,
             opt_bio,
             opt_climate,
         );
         let has_bio = spec.detected_species.iter().any(|s| s.is_biosignature);
-        if let Some(ref mut sci) = science
+        if let Some(sci) = science.as_deref_mut()
             && state.is_open
             && has_bio
             && state.detected_biosignatures.insert(body.name.clone())
@@ -569,5 +604,187 @@ pub fn update_observatory_system(
         state.inspected_spectrum = Some(spec);
     } else {
         state.inspected_spectrum = None;
+    }
+}
+
+/// Updates live exoplanet transit photometry, radial velocity, astrometry, SNR detections,
+/// rolling light curves, and transmission spectroscopy.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "Observatory system reads stars, planets, camera line-of-sight, and awards ScienceData"
+)]
+pub fn update_observatory_system(
+    mut state: ResMut<ObservatoryState>,
+    time: Res<Time>,
+    sim_time: Option<Res<SimTime>>,
+    time_warp: Option<Res<crate::simulation::resources::TimeWarp>>,
+    opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
+    player_state: Option<Res<PlayerInteractionState>>,
+    mut science: Option<ResMut<ScienceData>>,
+    camera_query: Query<&Transform, With<Camera3d>>,
+    stars_query: Query<ObservatoryStarQueryItem, With<CentralStar>>,
+    bodies_query: Query<ObservatoryBodyQueryItem, Without<CentralStar>>,
+) {
+    let Some((star_body, star_pos, opt_star_vel, opt_star_mass, star_rad)) =
+        stars_query.iter().next()
+    else {
+        state.host_star_name.clear();
+        state.current_flux = 1.0;
+        state.current_dip_ppm = 0.0;
+        state.current_rv_ms = 0.0;
+        state.current_rv_noisy_ms = 0.0;
+        state.current_astrom_uas = 0.0;
+        state.active_transiting_body = None;
+        state.inspected_spectrum = None;
+        return;
+    };
+    state.host_star_name.clone_from(&star_body.name);
+
+    let star_vel = opt_star_vel.map_or(DVec3::ZERO, |v| v.0);
+    let star_mass = opt_star_mass.map_or(1.0, |m| m.0.max(1e-6));
+    let observer_dir = resolve_observer_direction(star_pos.0, opt_origin.as_deref(), &camera_query);
+    let elapsed_yr = sim_time.as_deref().map_or(0.0, |st| st.elapsed_years);
+
+    let mut total_flux = 1.0_f64;
+    let mut deepest_dip = 0.0_f64;
+    let mut transiting_name: Option<String> = None;
+    let mut transiting_ent: Option<Entity> = None;
+    let mut rv_inputs: Vec<(f64, DVec3)> = Vec::new();
+    let mut astrom_inputs: Vec<(f64, DVec3)> = Vec::new();
+
+    for (ent, body, pos, opt_vel, opt_mass, rad, ..) in bodies_query.iter() {
+        if body.body_type.is_star_or_remnant() {
+            continue;
+        }
+        let m_solar = opt_mass.map_or(0.0, |m| m.0.max(0.0));
+        let rel_pos = pos.0 - star_pos.0;
+        let rel_vel = opt_vel.map_or(DVec3::ZERO, |v| v.0) - star_vel;
+        if m_solar > 0.0 {
+            rv_inputs.push((m_solar, rel_vel));
+            astrom_inputs.push((m_solar, rel_pos));
+        }
+
+        let mut is_transiting = false;
+        if let Some(b) =
+            compute_transit_impact_parameter(star_pos.0, pos.0, observer_dir, star_rad.0)
+        {
+            let k = (rad.0 / star_rad.0.max(1e-12)).clamp(0.0, 1.0);
+            if b < 1.0 + k {
+                is_transiting = true;
+                let flux = compute_quadratic_limb_darkening_flux(b, k, 0.42, 0.22);
+                let dip = 1.0 - flux;
+                total_flux = (total_flux - dip).max(0.0);
+                if dip > deepest_dip {
+                    deepest_dip = dip;
+                    transiting_name = Some(body.name.clone());
+                    transiting_ent = Some(ent);
+                }
+            }
+        }
+
+        if body.body_type.is_planet() && m_solar > 0.0 {
+            let (t_snr, r_snr, a_snr) = evaluate_planet_detection_snrs(
+                state.platform,
+                state.observer_distance_pc,
+                star_mass,
+                star_rad.0,
+                m_solar,
+                rad.0,
+                rel_pos.length().max(1e-6),
+                is_transiting,
+            );
+            record_candidate_if_detected(
+                &mut state.discovered_candidates,
+                &body.name,
+                t_snr,
+                r_snr,
+                a_snr,
+                rad.0,
+                m_solar,
+                rel_pos.length().max(1e-6),
+                star_mass,
+                elapsed_yr,
+            );
+        }
+    }
+
+    state.current_flux = total_flux;
+    state.current_dip_ppm = (1.0 - total_flux).max(0.0) * 1.0e6;
+    state.active_transiting_body = transiting_name;
+
+    let rv_true_ms = compute_instantaneous_rv_ms(star_mass, rv_inputs, observer_dir);
+    let (ax_uas, ay_uas, _) = compute_astrometric_wobble_uas(
+        star_mass,
+        astrom_inputs,
+        observer_dir,
+        state.observer_distance_pc,
+    );
+    let is_paused = time_warp
+        .as_deref()
+        .is_some_and(|tw| tw.is_paused && !tw.step_once);
+    sample_multi_instrument_telemetry(
+        &mut state,
+        total_flux,
+        rv_true_ms,
+        ax_uas,
+        ay_uas,
+        elapsed_yr,
+        time.delta_secs(),
+        is_paused,
+    );
+
+    update_inspected_transmission_spectrum(
+        &mut state,
+        star_rad.0,
+        elapsed_yr,
+        transiting_ent,
+        player_state.as_deref(),
+        &mut science,
+        &bodies_query,
+    );
+}
+
+/// Handles [`ExportObservatoryDataEvent`] by writing publication CSV, JSON, and SVG plots to disk.
+pub fn handle_export_observatory_events_system(
+    mut events: MessageReader<ExportObservatoryDataEvent>,
+    mut state: ResMut<ObservatoryState>,
+    scenario_state: Option<Res<ActiveScenarioState>>,
+    mut toast: Option<ResMut<NotificationToast>>,
+) {
+    for ev in events.read() {
+        let slug = scenario_state.as_deref().map_or_else(
+            || "custom_system".to_string(),
+            |s| s.current_preset.save_slot_slug().to_string(),
+        );
+        let dir = ev.output_dir.as_ref().map_or_else(
+            || PathBuf::from(format!("exports/observatory_{slug}")),
+            PathBuf::from,
+        );
+        let meta = DeterministicRunMetadata {
+            seed: state.noise_seed,
+            scenario_id: slug,
+            ..Default::default()
+        };
+        match export_observatory_bundle(&state, &dir, &meta) {
+            Ok(res) => {
+                state.last_export_path = Some(res.dir_path.clone());
+                if let Some(ref mut t) = toast {
+                    t.message = format!(
+                        "💾 Exported {} Observatory files (CSV/JSON/SVG) → {}",
+                        res.files_written.len(),
+                        res.dir_path
+                    );
+                    t.timer = 4.5;
+                }
+            }
+            Err(e) => {
+                warn!("Observatory export failed: {e}");
+                if let Some(ref mut t) = toast {
+                    t.message = format!("❌ Observatory Export Failed: {e}");
+                    t.timer = 4.5;
+                }
+            }
+        }
     }
 }
