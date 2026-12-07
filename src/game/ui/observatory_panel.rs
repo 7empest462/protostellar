@@ -274,8 +274,6 @@ pub fn handle_observatory_hotkey(
             "🔭 Observatory Closed [Shift-B]".to_string()
         };
         toast.timer = 2.5;
-    } else if keyboard.just_pressed(KeyCode::Escape) && obs.is_open {
-        obs.is_open = false;
     }
 }
 

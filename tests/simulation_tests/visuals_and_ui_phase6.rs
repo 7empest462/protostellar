@@ -660,7 +660,7 @@ fn run_viewport_hotkeys_once(app: &mut App) {
     let mut ts = TelemetryPanelState::default();
     handle_viewport_and_tool_hotkeys(
         &kb, &mut cfg, &mut ps, &mut bs, &mut ts, None, None, None, None, None, None, None, None,
-        &mut toast, &mut cam_q, None, false, None, None, None,
+        &mut toast, &mut cam_q, None, false, None, None, None, None,
     );
 }
 

@@ -225,6 +225,13 @@ pub fn update_thermodynamics(
         ),
     >,
     directives_query: Query<&crate::simulation::biology::PlanetaryExpansionDirective>,
+    dyson_beams_query: Query<
+        (
+            &crate::rendering::effects::DysonSwarm,
+            &crate::simulation::economy::DysonPowerBeam,
+        ),
+        With<CentralStar>,
+    >,
 ) {
     if (!config.enable_thermodynamics || time_warp.is_paused) && !time_warp.step_once {
         return;
@@ -259,10 +266,16 @@ pub fn update_thermodynamics(
 
     // 2. Update Disk Body Temperatures & Planetary Thermal Processing
     if !stars_info.is_empty() {
+        let beamed_targets: smallvec::SmallVec<[Entity; 2]> = dyson_beams_query
+            .iter()
+            .filter(|(s, b)| b.is_active && s.completion_fraction > 0.05)
+            .filter_map(|(_, b)| b.target_entity)
+            .collect();
         update_disk_bodies_thermodynamics(
             &mut commands,
             &mut bodies_query,
             &directives_query,
+            &beamed_targets,
             &stars_info,
             &mut prev_steam_cache,
             dt_yr,
@@ -334,6 +347,7 @@ fn update_disk_bodies_thermodynamics(
         ),
     >,
     directives_query: &Query<&crate::simulation::biology::PlanetaryExpansionDirective>,
+    beamed_targets: &[Entity],
     stars_info: &[StarThermoInfo],
     prev_steam_cache: &mut rustc_hash::FxHashMap<Entity, (f32, f32)>,
     dt_yr: f64,
@@ -345,7 +359,7 @@ fn update_disk_bodies_thermodynamics(
             d.directive
                 == crate::simulation::biology::WorldExpansionDirective::TerraformThenColonize
                 && d.terraforming_progress > 0.0
-        });
+        }) || beamed_targets.contains(&body.0);
         process_disk_body_thermodynamics(
             commands,
             body,

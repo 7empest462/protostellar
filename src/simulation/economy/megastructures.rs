@@ -18,6 +18,11 @@ use crate::simulation::components::planetary::{
 };
 use crate::simulation::resources::{SimTime, TimeWarp};
 
+/// Marker component placed on a world when the player explicitly decommissions its Space Elevator,
+/// preventing K0.95+ civilizations from immediately auto-rebuilding it on the next tick.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct SpaceElevatorDecommissioned;
+
 /// Carbon-nanotube equatorial tether rising from a civilized world's surface to GEO counterweight.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SpaceElevator {
@@ -179,7 +184,12 @@ pub fn update_orbital_megastructures_system(
     mut commands: Commands,
     sim_time: Res<SimTime>,
     time_warp: Res<TimeWarp>,
-    mut civ_worlds: Query<(Entity, &mut CivilizationState, Option<&mut SpaceElevator>)>,
+    mut civ_worlds: Query<(
+        Entity,
+        &mut CivilizationState,
+        Option<&mut SpaceElevator>,
+        Has<SpaceElevatorDecommissioned>,
+    )>,
     mut stars: Query<
         (
             Entity,
@@ -194,7 +204,7 @@ pub fn update_orbital_megastructures_system(
         (
             Entity,
             &crate::simulation::components::CelestialBody,
-            &mut PlanetaryClimate,
+            Option<&mut PlanetaryClimate>,
             Option<&mut Temperature>,
             Option<&mut VolatileInventory>,
             Option<&Radius>,
@@ -210,15 +220,19 @@ pub fn update_orbital_megastructures_system(
         return;
     }
 
-    // 1. Space Elevator construction & colony cooldown bonus on K0.95+ worlds
-    for (ent, mut civ, opt_elev) in civ_worlds.iter_mut() {
+    // 1. Space Elevator construction, colony growth & launch cooldown bonus on K0.95+ worlds
+    for (ent, mut civ, opt_elev, is_decommissioned) in civ_worlds.iter_mut() {
         if let Some(mut elev) = opt_elev {
             elev.completion_fraction =
                 (elev.completion_fraction + (0.04 * dt_yr) as f32).clamp(0.0, 1.0);
             let cd_mult = space_elevator_launch_cooldown_multiplier(elev.completion_fraction);
-            let bonus_reduction = (1.0 - cd_mult) * dt_yr;
+            let bonus_reduction = ((1.0 / cd_mult.max(0.1)) - 1.0) * dt_yr;
             civ.colony_cooldown_years = (civ.colony_cooldown_years - bonus_reduction).max(0.0);
-        } else if civ.kardashev_level >= 0.95
+            let growth_mult = space_elevator_colony_growth_multiplier(elev.completion_fraction);
+            let infra_boost = ((growth_mult - 1.0) * 0.002 * dt_yr) as f32;
+            civ.orbital_infrastructure = (civ.orbital_infrastructure + infra_boost).clamp(0.0, 1.0);
+        } else if !is_decommissioned
+            && civ.kardashev_level >= 0.95
             && let Ok(mut ecmd) = commands.get_entity(ent)
         {
             ecmd.insert(SpaceElevator::default());
@@ -260,18 +274,26 @@ pub fn update_orbital_megastructures_system(
                     }
                 }
             }
-            if let Some(target_ent) = beam.target_entity
-                && let Ok((_, _, mut climate, mut opt_temp, mut opt_vol, _)) =
+            if let Some(target_ent) = beam.target_entity {
+                if let Ok((_, _, opt_climate, mut opt_temp, mut opt_vol, _)) =
                     beam_targets.get_mut(target_ent)
-            {
-                apply_dyson_beam_climate_warming(
-                    &mut climate,
-                    opt_temp.as_deref_mut(),
-                    opt_vol.as_deref_mut(),
-                    beam.beam_power_fraction * swarm.completion_fraction.max(0.25),
-                    lum,
-                    dt_yr,
-                );
+                {
+                    if let Some(mut climate) = opt_climate {
+                        apply_dyson_beam_climate_warming(
+                            &mut climate,
+                            opt_temp.as_deref_mut(),
+                            opt_vol.as_deref_mut(),
+                            beam.beam_power_fraction * swarm.completion_fraction.max(0.25),
+                            lum,
+                            dt_yr,
+                        );
+                    }
+                } else {
+                    // Target world was destroyed, absorbed, or despawned — shut down beam cleanly
+                    beam.target_entity = None;
+                    beam.target_name.clear();
+                    beam.is_active = false;
+                }
             }
         }
     }

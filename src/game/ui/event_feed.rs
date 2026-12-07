@@ -411,3 +411,70 @@ pub fn log_crisis_and_civilization_events(
         }
     }
 }
+
+pub fn format_gw_merger_toast(
+    ev: &crate::simulation::relativity::GravitationalWaveMergerEvent,
+) -> (&'static str, String, Option<Entity>) {
+    use crate::simulation::relativity::CompactMergerKind;
+    match ev.merger_kind {
+        CompactMergerKind::BinaryWhiteDwarfTypeIa => (
+            "💥",
+            format!(
+                "💥 TYPE Ia THERMONUCLEAR DETONATION! Double-degenerate WD merger unbound (0 remnant core, ΔE_GW={:.4} M☉c², {:.1} Hz)!",
+                ev.radiated_gw_mass_solar, ev.peak_gw_frequency_hz
+            ),
+            None,
+        ),
+        CompactMergerKind::NeutronStarBlackHole => (
+            "🌊",
+            format!(
+                "🌊 NS–BH TIDAL MERGER & KILONOVA! Kerr BH grew to {:.2} M☉ + short-GRB jets (ΔE_GW={:.3} M☉c², {:.0} Hz)!",
+                ev.remnant_mass_solar, ev.radiated_gw_mass_solar, ev.peak_gw_frequency_hz
+            ),
+            Some(ev.merged_entity),
+        ),
+        _ => {
+            let label = crate::game::telemetry_format::format_body_inspector_type(
+                ev.remnant_type,
+                ev.remnant_mass_solar,
+            );
+            (
+                "🌊",
+                format!(
+                    "🌊 GRAVITATIONAL-WAVE MERGER! {:.2} M☉ {} formed (ΔE_GW={:.3} M☉c², {:.0} Hz)!",
+                    ev.remnant_mass_solar,
+                    label,
+                    ev.radiated_gw_mass_solar,
+                    ev.peak_gw_frequency_hz
+                ),
+                Some(ev.merged_entity),
+            )
+        }
+    }
+}
+
+pub fn format_supernova_toast(
+    ev: &crate::simulation::components::SupernovaEvent,
+) -> (String, Option<Entity>) {
+    if ev.remnant_mass_solar <= 1e-6 {
+        (
+            format!(
+                "🌟 TYPE Ia SUPERNOVA! \"{}\" completely disrupted (0 remnant core, {:.0} km/s shock)!",
+                ev.star_name, ev.shockwave_velocity_km_s
+            ),
+            None,
+        )
+    } else {
+        let label = crate::game::telemetry_format::format_body_inspector_type(
+            ev.remnant_type,
+            ev.remnant_mass_solar,
+        );
+        (
+            format!(
+                "🌟 SUPERNOVA DETONATION! \"{}\" collapsed to {:.2} M☉ {} ({:.0} km/s shock)!",
+                ev.star_name, ev.remnant_mass_solar, label, ev.shockwave_velocity_km_s
+            ),
+            Some(ev.star_entity),
+        )
+    }
+}

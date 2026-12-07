@@ -374,7 +374,7 @@ fn handle_star_interaction_actions(
             toast.message = format!("⚡ Inflow Rate: {mode} on {}", body.name);
             toast.timer = 4.5;
         }
-        if keyboard.just_pressed(KeyCode::KeyB) {
+        if !is_shift && keyboard.just_pressed(KeyCode::KeyB) {
             qs.trigger_blowout();
             toast.message =
                 "💥 COCOON BLOWOUT: Radiation pressure shedding hydrogen envelope into Quasar!"
@@ -506,14 +506,15 @@ fn handle_planet_interaction_actions(
 ) {
     handle_planet_hydrosphere_hotkeys(commands, keyboard, entity, comp, body_name, toast);
     let shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
-    if keyboard.just_pressed(KeyCode::KeyB) && !shift {
+    let alt = keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight);
+    if keyboard.just_pressed(KeyCode::KeyB) && !shift && !alt {
         let rel_vel = vel.0 - primary_vel;
         let speed = rel_vel.length();
         if speed > 0.0 {
             vel.0 = primary_vel + rel_vel + (rel_vel / speed) * (speed * 0.15);
         }
     }
-    if keyboard.just_pressed(KeyCode::KeyB) && shift {
+    if keyboard.just_pressed(KeyCode::KeyB) && alt && !shift {
         let rel_vel = vel.0 - primary_vel;
         let speed = rel_vel.length();
         if speed > 0.0 {

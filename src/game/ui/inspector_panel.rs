@@ -491,7 +491,7 @@ fn spawn_orbit_tracking_row(actions: &mut ChildSpawnerCommands) {
                         ),
                         (
                             UiButtonAction::BrakeDeltaV,
-                            "-Δv [Shift-B]",
+                            "-Δv [Alt-B]",
                             Color::srgba(0.18, 0.12, 0.06, 0.9),
                             Color::srgb(0.95, 0.65, 0.25),
                         ),

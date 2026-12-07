@@ -23,6 +23,7 @@ fn close_other_modals(
     hr_diagram: Option<&mut crate::game::ui::types::HrDiagramPanelState>,
     visibility: Option<&mut crate::game::ui::types::HudVisibilityState>,
     saves: Option<&mut crate::game::ui::SavesPanelState>,
+    observatory: Option<&mut crate::simulation::observatory::ObservatoryState>,
 ) -> bool {
     let mut states = crate::game::ui::ModalPanelStates {
         builder: Some(builder),
@@ -35,6 +36,7 @@ fn close_other_modals(
         hr_diagram,
         visibility,
         saves,
+        observatory,
     };
     states.close_conflicting_modals(keep_open)
 }
@@ -56,6 +58,7 @@ fn handle_escape_priority_stack(
     hr_diagram: Option<&mut crate::game::ui::types::HrDiagramPanelState>,
     mut visibility: Option<&mut crate::game::ui::types::HudVisibilityState>,
     saves: Option<&mut crate::game::ui::SavesPanelState>,
+    observatory: Option<&mut crate::simulation::observatory::ObservatoryState>,
     toast: &mut crate::game::ui::NotificationToast,
 ) {
     // Priority 1: If Surface Horizon Mode is active on any camera, exit surface mode back to orbital view
@@ -97,6 +100,7 @@ fn handle_escape_priority_stack(
         hr_diagram,
         visibility,
         saves,
+        observatory,
     ) {
         toast.message = "✕ Closed Drawer / Modal Window [Esc]".to_string();
         toast.timer = 2.5;
@@ -140,6 +144,7 @@ pub fn handle_viewport_and_tool_hotkeys(
     mut opt_trophies: Option<&mut crate::game::ui::types::TrophiesPanelState>,
     mut opt_visibility: Option<&mut crate::game::ui::types::HudVisibilityState>,
     mut opt_saves: Option<&mut crate::game::ui::SavesPanelState>,
+    mut opt_observatory: Option<&mut crate::simulation::observatory::ObservatoryState>,
 ) {
     if keyboard.just_pressed(KeyCode::KeyN)
         && !is_star_selected
@@ -165,6 +170,7 @@ pub fn handle_viewport_and_tool_hotkeys(
         opt_hr_state.as_deref_mut(),
         opt_visibility.as_deref_mut(),
         opt_saves.as_deref_mut(),
+        opt_observatory.as_deref_mut(),
         toast,
     );
     let is_shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
@@ -201,6 +207,7 @@ pub fn handle_viewport_and_tool_hotkeys(
             opt_hr_state.as_deref_mut(),
             opt_visibility.as_deref_mut(),
             opt_saves.as_deref_mut(),
+            opt_observatory.as_deref_mut(),
             toast,
         );
     }
@@ -246,6 +253,7 @@ pub fn handle_viewport_and_tool_hotkeys(
                 opt_trophies,
                 opt_visibility,
                 opt_saves,
+                opt_observatory,
                 toast,
             );
         }
@@ -267,6 +275,7 @@ fn handle_modal_toggle_hotkeys(
     mut opt_hr_state: Option<&mut crate::game::ui::types::HrDiagramPanelState>,
     mut opt_visibility: Option<&mut crate::game::ui::types::HudVisibilityState>,
     mut opt_saves: Option<&mut crate::game::ui::SavesPanelState>,
+    mut opt_observatory: Option<&mut crate::simulation::observatory::ObservatoryState>,
     toast: &mut crate::game::ui::NotificationToast,
 ) {
     if keyboard.just_pressed(KeyCode::KeyP) {
@@ -284,6 +293,7 @@ fn handle_modal_toggle_hotkeys(
                 opt_hr_state.as_deref_mut(),
                 opt_visibility.as_deref_mut(),
                 opt_saves.as_deref_mut(),
+                opt_observatory.as_deref_mut(),
             );
         }
         toast.message = if builder_state.is_open {
@@ -309,6 +319,7 @@ fn handle_modal_toggle_hotkeys(
                 opt_hr_state.as_deref_mut(),
                 opt_visibility.as_deref_mut(),
                 opt_saves.as_deref_mut(),
+                opt_observatory.as_deref_mut(),
             );
         }
         toast.message = if telemetry_state.is_open {
@@ -328,20 +339,49 @@ fn handle_modal_toggle_hotkeys(
                 crate::game::ui::ActiveModalKind::EpochScrubber,
                 builder_state,
                 telemetry_state,
-                opt_trophies,
-                opt_tech_tree,
-                opt_campaign_panel,
-                opt_hazards_panel,
+                opt_trophies.as_deref_mut(),
+                opt_tech_tree.as_deref_mut(),
+                opt_campaign_panel.as_deref_mut(),
+                opt_hazards_panel.as_deref_mut(),
                 Some(scrubber),
-                opt_hr_state,
-                opt_visibility,
-                opt_saves,
+                opt_hr_state.as_deref_mut(),
+                opt_visibility.as_deref_mut(),
+                opt_saves.as_deref_mut(),
+                opt_observatory.as_deref_mut(),
             );
         }
         toast.message = if scrubber.is_open {
             "⏳ Geological Epoch Scrubber Opened [F11]".to_string()
         } else {
             "⏳ Geological Epoch Scrubber Closed [F11]".to_string()
+        };
+        toast.timer = 2.5;
+    }
+    if is_shift
+        && keyboard.just_pressed(KeyCode::KeyB)
+        && let Some(ref mut obs) = opt_observatory
+    {
+        obs.is_open = !obs.is_open;
+        if obs.is_open {
+            close_other_modals(
+                crate::game::ui::ActiveModalKind::Observatory,
+                builder_state,
+                telemetry_state,
+                opt_trophies,
+                opt_tech_tree,
+                opt_campaign_panel,
+                opt_hazards_panel,
+                opt_scrubber,
+                opt_hr_state,
+                opt_visibility,
+                opt_saves,
+                Some(obs),
+            );
+        }
+        toast.message = if obs.is_open {
+            "🔭 Exoplanet Transit & Spectroscopy Observatory Opened [Shift-B]".to_string()
+        } else {
+            "🔭 Observatory Closed [Shift-B]".to_string()
         };
         toast.timer = 2.5;
     }
@@ -409,6 +449,7 @@ fn handle_shift_tool_hotkeys(
     mut opt_trophies: Option<&mut crate::game::ui::types::TrophiesPanelState>,
     mut opt_visibility: Option<&mut crate::game::ui::types::HudVisibilityState>,
     mut opt_saves: Option<&mut crate::game::ui::SavesPanelState>,
+    mut opt_observatory: Option<&mut crate::simulation::observatory::ObservatoryState>,
     toast: &mut crate::game::ui::NotificationToast,
 ) {
     if keyboard.just_pressed(KeyCode::KeyT) {
@@ -427,6 +468,7 @@ fn handle_shift_tool_hotkeys(
                     opt_hr_state.as_deref_mut(),
                     opt_visibility.as_deref_mut(),
                     opt_saves.as_deref_mut(),
+                    opt_observatory.as_deref_mut(),
                 );
             }
             toast.message = if tech_state.is_open {
@@ -452,6 +494,7 @@ fn handle_shift_tool_hotkeys(
                     opt_hr_state.as_deref_mut(),
                     opt_visibility.as_deref_mut(),
                     opt_saves.as_deref_mut(),
+                    opt_observatory.as_deref_mut(),
                 );
             }
             toast.message = if campaign_panel.is_open {
@@ -477,6 +520,7 @@ fn handle_shift_tool_hotkeys(
                     opt_hr_state.as_deref_mut(),
                     opt_visibility.as_deref_mut(),
                     opt_saves.as_deref_mut(),
+                    opt_observatory.as_deref_mut(),
                 );
             }
             toast.message = if hazards_panel.is_open {
@@ -502,6 +546,7 @@ fn handle_shift_tool_hotkeys(
                     Some(hr),
                     opt_visibility.as_deref_mut(),
                     opt_saves,
+                    opt_observatory,
                 );
             }
             toast.message = if hr.is_open {

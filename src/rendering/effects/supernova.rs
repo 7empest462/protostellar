@@ -471,14 +471,12 @@ fn advance_explosion_kinematics(exp: &mut SupernovaExplosionInstance, dt: f32) {
         // Flash decays sharply in the first second
         exp.flash_intensity = (-3.5 * exp.timer).exp();
 
-        // Expanding blast radius from prompt breakout front (r ~ t^0.65)
-        let prompt_breakout_au = match exp.explosion_type {
-            SupernovaType::QuasarBlowout => exp.initial_radius_au,
-            SupernovaType::Hypernova => 3.0,
-            SupernovaType::TypeII => 2.5,
-            SupernovaType::TypeIa => 0.8,
-            SupernovaType::PlanetaryNebula => 0.5,
-        };
+        // Expanding blast radius from initial breakout radius (r ~ t^0.65).
+        // Respects compact binary scaling (e.g. Type Ia max_radius_au ~ 0.014 AU) while preserving
+        // prompt 1.8 AU breakout for full-scale core-collapse supernovae.
+        let min_breakout = exp.initial_radius_au.max(1e-6);
+        let max_breakout = 1.8_f32.min(exp.max_radius_au * 0.25).max(min_breakout);
+        let prompt_breakout_au = (exp.max_radius_au * 0.08).clamp(min_breakout, max_breakout);
         let blast_progress = progress.powf(0.65);
         exp.current_radius_au =
             prompt_breakout_au + (exp.max_radius_au - prompt_breakout_au) * blast_progress;
@@ -636,7 +634,8 @@ pub fn draw_supernova_explosions(
         // 1. Prompt Core Detonation Flash (Shock Breakout Fireball)
         // QuasarBlowout renders real 3D multi-shell volumetric WGSL meshes + HDR shards instead of wireframe cages.
         if !is_quasar_blowout && exp.flash_intensity > 0.01 {
-            let flash_r = (exp.timer * 4.5).min(2.5);
+            let max_flash = (exp.max_radius_au * 0.08).clamp(1e-5, 2.5);
+            let flash_r = (exp.timer * max_flash * 2.2).min(max_flash);
             gizmos.sphere(
                 Isometry3d::from_translation(center),
                 flash_r,
@@ -771,7 +770,7 @@ fn supernova_explosion_uniforms(
         jet_color,
     };
 
-    let scale_r = exp.current_radius_au.max(0.05);
+    let scale_r = exp.current_radius_au.max(1e-6);
     (uniforms, scale_r)
 }
 
@@ -821,7 +820,7 @@ fn persistent_remnant_uniforms(
         jet_color: Vec4::new(0.65, 0.35, 1.0, 0.95),
     };
 
-    let scale_r = rem.current_radius_au.max(0.05);
+    let scale_r = rem.current_radius_au.max(1e-6);
     (uniforms, scale_r)
 }
 

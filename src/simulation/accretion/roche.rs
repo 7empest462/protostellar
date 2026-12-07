@@ -31,13 +31,31 @@ fn compute_eggleton_roche_overflow(
     m_accretor: f64,
     r_donor: f64,
     separation_au: f64,
+    donor_type: crate::simulation::components::BodyType,
     accretor_type: crate::simulation::components::BodyType,
 ) -> Option<(f64, f64)> {
+    use crate::simulation::components::BodyType;
     let q = (m_donor / m_accretor.max(1e-12)).max(1e-12);
     let q_cbrt = q.cbrt();
     let q_23 = q_cbrt * q_cbrt;
     let r_l = (0.49 * q_23) / (0.6 * q_23 + (1.0 + q_cbrt).ln()) * separation_au;
-    let eff_r_donor = if accretor_type == crate::simulation::components::BodyType::BlackHole {
+
+    // Compact NS/Pulsar/Magnetar inspiraling into a stellar-mass Black Hole produces a continuous
+    // magnetized tidal accretion stream inside ~2e-4 AU prior to tidal disruption.
+    if accretor_type == BodyType::BlackHole
+        && matches!(
+            donor_type,
+            BodyType::NeutronStar | BodyType::Pulsar | BodyType::Magnetar
+        )
+        && separation_au <= 2.5e-4
+    {
+        let prox = (2.5e-4 / separation_au.max(1e-9)).clamp(1.0, 20.0);
+        return Some((r_l, (1.0e-5 * prox).clamp(1e-8, 2.0e-4)));
+    }
+
+    let eff_r_donor = if accretor_type == BodyType::BlackHole
+        || (donor_type == BodyType::WhiteDwarf && accretor_type == BodyType::WhiteDwarf)
+    {
         r_donor * 1.15
     } else {
         r_donor
@@ -270,6 +288,7 @@ fn apply_roche_mass_transfer(
     }
 
     if transferred > 0.0
+        && !donor_type.is_remnant()
         && initial_accretor_type == crate::simulation::components::BodyType::WhiteDwarf
         && accretor_body.body_type == crate::simulation::components::BodyType::WhiteDwarf
     {
@@ -364,7 +383,7 @@ pub fn process_roche_lobe_overflow(
             };
 
             let dist_sq = pos1.0.distance_squared(pos2.0);
-            if dist_sq > 64.0 || dist_sq < 1e-8 {
+            if dist_sq > 64.0 || dist_sq < 1e-18 {
                 continue;
             }
             let a = dist_sq.sqrt();
@@ -372,7 +391,7 @@ pub fn process_roche_lobe_overflow(
             let m2 = mass2.0;
 
             if let Some((r_l1, m_dot)) =
-                compute_eggleton_roche_overflow(m1, m2, r1.0, a, body2.body_type)
+                compute_eggleton_roche_overflow(m1, m2, r1.0, a, body1.body_type, body2.body_type)
             {
                 active_donors.insert(e1);
                 let donor_type = body1.body_type;
@@ -397,7 +416,7 @@ pub fn process_roche_lobe_overflow(
             }
 
             if let Some((r_l2, m_dot)) =
-                compute_eggleton_roche_overflow(m2, m1, r2.0, a, body1.body_type)
+                compute_eggleton_roche_overflow(m2, m1, r2.0, a, body2.body_type, body1.body_type)
             {
                 active_donors.insert(e2);
                 let donor_type = body2.body_type;

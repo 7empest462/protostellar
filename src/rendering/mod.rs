@@ -139,10 +139,12 @@ fn register_rendering_update_systems(app: &mut App) {
             sync_black_hole_accretion_disks.after(sync_camera_adaptive_body_scales),
             sync_cometary_tails.after(sync_camera_adaptive_body_scales),
             sync_quasar_beams.after(sync_camera_adaptive_body_scales),
-            sync_pulsar_beams.after(sync_camera_adaptive_body_scales),
+            sync_relativistic_jets.after(sync_camera_adaptive_body_scales),
+            sync_pulsar_beams
+                .after(sync_camera_adaptive_body_scales)
+                .after(sync_relativistic_jets),
             sync_magnetar_structures.after(sync_camera_adaptive_body_scales),
             sync_magnetic_field_overlays.after(sync_camera_adaptive_body_scales),
-            sync_relativistic_jets.after(sync_camera_adaptive_body_scales),
             sync_supernova_visuals
                 .after(update_supernova_explosions)
                 .after(update_persistent_remnants),
@@ -186,7 +188,8 @@ fn register_rendering_update_systems(app: &mut App) {
             update_tidal_disruption_streams
                 .after(crate::simulation::accretion::process_accretion_and_collisions),
             update_supernova_explosions
-                .after(crate::simulation::thermodynamics::update_thermodynamics),
+                .after(crate::simulation::thermodynamics::update_thermodynamics)
+                .after(crate::simulation::relativity::update_relativity_evolution),
             sync_quasar_blowout_visuals.after(update_supernova_explosions),
             update_persistent_remnants.after(update_supernova_explosions),
             update_kilonova_effects.after(crate::simulation::physics::step_physics_simulation),

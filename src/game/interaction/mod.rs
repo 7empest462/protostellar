@@ -29,6 +29,23 @@ pub struct PlayerToolsEvents<'w> {
     pub focus: Option<Res<'w, bevy::input_focus::InputFocus>>,
 }
 
+/// Optional floating drawer and overlay resources for `handle_player_tools`.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct PlayerToolPanels<'w> {
+    pub scrubber: Option<ResMut<'w, crate::simulation::geology::types::TimelineScrubber>>,
+    pub tech_tree: Option<ResMut<'w, crate::game::ui::types::TechTreePanelState>>,
+    pub campaign: Option<ResMut<'w, crate::game::ui::types::CampaignPanelState>>,
+    pub hazards: Option<ResMut<'w, crate::game::ui::hazards_panel::HazardsPanelState>>,
+    pub hazard_mgr: Option<ResMut<'w, crate::simulation::events::CosmicEventManager>>,
+    pub hr_diagram: Option<ResMut<'w, crate::game::ui::types::HrDiagramPanelState>>,
+    pub lagrange: Option<ResMut<'w, crate::simulation::resources::LagrangeOverlayConfig>>,
+    pub hz: Option<ResMut<'w, crate::simulation::resources::HabitableZoneConfig>>,
+    pub trophies: Option<ResMut<'w, crate::game::ui::types::TrophiesPanelState>>,
+    pub visibility: Option<ResMut<'w, crate::game::ui::types::HudVisibilityState>>,
+    pub saves: Option<ResMut<'w, crate::game::ui::SavesPanelState>>,
+    pub observatory: Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
+}
+
 /// Handles player tool activation and direct live editing of celestial bodies.
 #[allow(clippy::type_complexity, reason = "bevy ECS query is complex")]
 pub fn handle_player_tools(
@@ -41,31 +58,7 @@ pub fn handle_player_tools(
     mut events: PlayerToolsEvents,
     mut builder_state: ResMut<crate::game::ui::PlanetBuilderState>,
     mut telemetry_state: ResMut<crate::game::ui::TelemetryPanelState>,
-    (
-        mut opt_scrubber,
-        mut opt_tech_tree,
-        mut opt_campaign_panel,
-        mut opt_hazards_panel,
-        mut opt_hazard_mgr,
-        mut opt_hr_state,
-        mut opt_lagrange,
-        mut opt_hz,
-        mut opt_trophies_panel,
-        mut opt_hud_visibility,
-        mut opt_saves_panel,
-    ): (
-        Option<ResMut<crate::simulation::geology::types::TimelineScrubber>>,
-        Option<ResMut<crate::game::ui::types::TechTreePanelState>>,
-        Option<ResMut<crate::game::ui::types::CampaignPanelState>>,
-        Option<ResMut<crate::game::ui::hazards_panel::HazardsPanelState>>,
-        Option<ResMut<crate::simulation::events::CosmicEventManager>>,
-        Option<ResMut<crate::game::ui::types::HrDiagramPanelState>>,
-        Option<ResMut<crate::simulation::resources::LagrangeOverlayConfig>>,
-        Option<ResMut<crate::simulation::resources::HabitableZoneConfig>>,
-        Option<ResMut<crate::game::ui::types::TrophiesPanelState>>,
-        Option<ResMut<crate::game::ui::types::HudVisibilityState>>,
-        Option<ResMut<crate::game::ui::SavesPanelState>>,
-    ),
+    mut panels: PlayerToolPanels,
     mut toast: ResMut<crate::game::ui::NotificationToast>,
     mut camera_query: Query<(&Transform, &mut PanOrbitCamera)>,
     mut opt_predictor: Option<ResMut<crate::simulation::predictor::TrajectoryPredictorState>>,
@@ -110,21 +103,22 @@ pub fn handle_player_tools(
         &mut player_state,
         &mut builder_state,
         &mut telemetry_state,
-        opt_scrubber.as_deref_mut(),
-        opt_tech_tree.as_deref_mut(),
-        opt_campaign_panel.as_deref_mut(),
-        opt_hazards_panel.as_deref_mut(),
-        opt_hazard_mgr.as_deref_mut(),
-        opt_hr_state.as_deref_mut(),
-        opt_lagrange.as_deref_mut(),
-        opt_hz.as_deref_mut(),
+        panels.scrubber.as_deref_mut(),
+        panels.tech_tree.as_deref_mut(),
+        panels.campaign.as_deref_mut(),
+        panels.hazards.as_deref_mut(),
+        panels.hazard_mgr.as_deref_mut(),
+        panels.hr_diagram.as_deref_mut(),
+        panels.lagrange.as_deref_mut(),
+        panels.hz.as_deref_mut(),
         &mut toast,
         &mut camera_query,
         opt_predictor.as_deref_mut(),
         is_star_selected,
-        opt_trophies_panel.as_deref_mut(),
-        opt_hud_visibility.as_deref_mut(),
-        opt_saves_panel.as_deref_mut(),
+        panels.trophies.as_deref_mut(),
+        panels.visibility.as_deref_mut(),
+        panels.saves.as_deref_mut(),
+        panels.observatory.as_deref_mut(),
     );
     if prev_tractor.is_none()
         && let Some(tp) = player_state.tractor_position

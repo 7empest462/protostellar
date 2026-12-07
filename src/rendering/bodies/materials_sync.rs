@@ -497,12 +497,18 @@ pub fn compute_body_material_parameters(
         if t.tidal_heating_flux_w_m2 > 0.5 {
             // Frozen/cryogenic Snowball worlds and ocean worlds do not turn into global
             // incandescent lava balls merely from elevated internal tidal heat flux.
-            if is_snowball_regime
-                || ice_frac > 0.35
-                || temp_k < 280.0
-                || (liquid_ocean_frac > 0.05 && temp_k < 380.0)
+            if is_snowball_regime || ice_frac > 0.35 || (liquid_ocean_frac > 0.05 && temp_k < 380.0)
             {
                 0.0
+            } else if temp_k < 280.0 {
+                // Dry tidally heated silicate worlds (e.g., Io at ~110 K with >2 W/m^2 flux)
+                // stay below the 0.65 global magma threshold so discrete volcanic calderas
+                // (Pele/Loki Patera) activate without turning the entire moon molten.
+                if norm_comp.ice_frac <= 0.10 {
+                    ((t.tidal_heating_flux_w_m2 as f32 - 0.5) / 8.0).clamp(0.0, 0.35)
+                } else {
+                    0.0
+                }
             } else {
                 ((t.tidal_heating_flux_w_m2 as f32 - 0.5) / 2.5).clamp(0.0, 0.75)
             }

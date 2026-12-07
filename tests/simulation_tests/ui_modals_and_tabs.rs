@@ -69,6 +69,7 @@ fn test_modal_mutual_exclusion_closes_conflicting_drawers() {
         hr_diagram: Some(&mut hr_diagram),
         visibility: Some(&mut visibility),
         saves: Some(&mut saves),
+        observatory: None,
     };
     let closed = close_conflicting_modals(ActiveModalKind::Telemetry, &mut states);
     assert!(closed);
@@ -91,6 +92,7 @@ fn test_modal_mutual_exclusion_closes_conflicting_drawers() {
         hr_diagram: Some(&mut hr_diagram),
         visibility: Some(&mut visibility),
         saves: Some(&mut saves),
+        observatory: None,
     };
     let closed = states.close_conflicting_modals(ActiveModalKind::Hazards);
     assert!(closed);
@@ -113,6 +115,7 @@ fn test_modal_mutual_exclusion_closes_conflicting_drawers() {
         hr_diagram: Some(&mut hr_diagram),
         visibility: Some(&mut visibility),
         saves: Some(&mut saves),
+        observatory: None,
     };
     let closed = states.close_conflicting_modals(ActiveModalKind::ScenarioPresets);
     assert!(closed);
@@ -135,6 +138,7 @@ fn test_modal_mutual_exclusion_closes_conflicting_drawers() {
             hr_diagram: Some(&mut hr_diagram),
             visibility: Some(&mut visibility),
             saves: Some(&mut saves),
+            observatory: None,
         };
         let closed = states.close_conflicting_modals(ActiveModalKind::None);
         assert!(closed);
@@ -172,6 +176,7 @@ fn test_escape_key_priority_stack_surface_modal_deselect() {
             &mut cam_query,
             None,
             false,
+            None,
             None,
             None,
             None,
@@ -458,6 +463,7 @@ fn escape_saves_runner(
         None,
         None,
         Some(&mut saves_state),
+        None,
     );
 }
 
@@ -486,6 +492,7 @@ fn test_saves_panel_modal_exclusion_and_escape() {
             hr_diagram: None,
             visibility: None,
             saves: Some(&mut saves),
+            observatory: None,
         };
         assert!(states.close_conflicting_modals(ActiveModalKind::SavesManager));
     }
@@ -506,6 +513,7 @@ fn test_saves_panel_modal_exclusion_and_escape() {
             hr_diagram: None,
             visibility: None,
             saves: Some(&mut saves),
+            observatory: None,
         };
         assert!(states.close_conflicting_modals(ActiveModalKind::None));
     }
@@ -831,5 +839,49 @@ fn test_saves_modal_absorbs_clicks_and_button_spawns_ui_click_cue_when_unmuted()
     assert_eq!(
         cue_settings[0].volume,
         bevy::audio::Volume::Linear(0.8 * 0.25)
+    );
+}
+
+#[test]
+fn test_observatory_modal_exclusion_and_escape_stack() {
+    use protostellar::simulation::observatory::ObservatoryState;
+
+    let mut builder = PlanetBuilderState {
+        is_open: true,
+        ..default()
+    };
+    let mut telemetry = TelemetryPanelState::default();
+    let mut observatory = ObservatoryState {
+        is_open: true,
+        ..default()
+    };
+    {
+        let mut states = ModalPanelStates {
+            builder: Some(&mut builder),
+            telemetry: Some(&mut telemetry),
+            observatory: Some(&mut observatory),
+            ..Default::default()
+        };
+        assert!(states.close_conflicting_modals(ActiveModalKind::Observatory));
+    }
+    assert!(
+        !builder.is_open,
+        "Opening Observatory must close PlanetBuilder"
+    );
+    assert!(observatory.is_open, "Observatory must remain open");
+    {
+        let mut states = ModalPanelStates {
+            builder: Some(&mut builder),
+            telemetry: Some(&mut telemetry),
+            observatory: Some(&mut observatory),
+            ..Default::default()
+        };
+        assert!(states.has_any_open_modal());
+        assert!(states.close_conflicting_modals(ActiveModalKind::None));
+        assert!(!states.has_any_open_modal());
+    }
+    assert!(
+        !observatory.is_open,
+        "ActiveModalKind::None (Esc) must close Observatory"
     );
 }

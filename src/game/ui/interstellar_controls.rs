@@ -240,10 +240,12 @@ fn handle_toggle_space_elevator(
     if opt_elev.is_some() {
         if let Ok(mut ec) = commands.get_entity(ent) {
             ec.remove::<SpaceElevator>();
+            ec.insert(crate::simulation::economy::SpaceElevatorDecommissioned);
         }
         toast.message = format!("🗼 Space Elevator decommissioned on {}.", body.name);
     } else {
         if let Ok(mut ec) = commands.get_entity(ent) {
+            ec.remove::<crate::simulation::economy::SpaceElevatorDecommissioned>();
             ec.insert(SpaceElevator {
                 completion_fraction: 1.0,
                 ..Default::default()

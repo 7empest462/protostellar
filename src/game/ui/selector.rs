@@ -848,11 +848,7 @@ pub fn update_quick_body_selector_bar(
         &quick_bar_state,
         opt_scenario.as_deref(),
     );
-    if !toggled_hotkey
-        && !quick_bar_state.is_changed()
-        && last_fp.as_ref() == Some(&current_fp)
-        && !last_state.0.is_empty()
-    {
+    if !toggled_hotkey && !quick_bar_state.is_changed() && last_fp.as_ref() == Some(&current_fp) {
         return;
     }
 
@@ -913,7 +909,7 @@ pub fn update_quick_body_selector_bar(
         quick_bar_state.filter_text.clone(),
     );
 
-    if *last_state == current_state && !major_worlds.is_empty() {
+    if *last_state == current_state && last_fp.is_some() {
         *last_fp = Some(current_fp);
         return;
     }

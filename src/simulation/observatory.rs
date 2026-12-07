@@ -411,6 +411,24 @@ type ObservatoryBodyQueryItem<'a> = (
     Option<&'a PlanetaryClimate>,
 );
 
+/// Computes the observer line-of-sight unit vector in simulation space (`star -> camera`).
+fn resolve_observer_direction(
+    star_pos: DVec3,
+    opt_origin: Option<&crate::rendering::origin::RenderOrigin>,
+    camera_query: &Query<&Transform, With<Camera3d>>,
+) -> DVec3 {
+    let origin = opt_origin.copied().unwrap_or_default();
+    camera_query.iter().next().map_or(DVec3::Z, |tf| {
+        let cam_sim = origin.to_sim(tf.translation);
+        let v = DVec3::new(cam_sim.x - star_pos.x, 0.0, cam_sim.z - star_pos.z);
+        if v.length_squared() > 1e-6 {
+            v.normalize()
+        } else {
+            DVec3::Z
+        }
+    })
+}
+
 /// Updates live exoplanet transit photometry, rolling light curve, and transmission spectrum.
 #[allow(
     clippy::too_many_arguments,
@@ -421,6 +439,8 @@ pub fn update_observatory_system(
     mut state: ResMut<ObservatoryState>,
     time: Res<Time>,
     sim_time: Option<Res<SimTime>>,
+    time_warp: Option<Res<crate::simulation::resources::TimeWarp>>,
+    opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     player_state: Option<Res<PlayerInteractionState>>,
     mut science: Option<ResMut<ScienceData>>,
     camera_query: Query<&Transform, With<Camera3d>>,
@@ -428,23 +448,17 @@ pub fn update_observatory_system(
     bodies_query: Query<ObservatoryBodyQueryItem, Without<CentralStar>>,
 ) {
     let Some((star_body, star_pos, star_rad)) = stars_query.iter().next() else {
+        state.host_star_name.clear();
+        state.current_flux = 1.0;
+        state.current_dip_ppm = 0.0;
+        state.active_transiting_body = None;
+        state.inspected_spectrum = None;
         return;
     };
     state.host_star_name.clone_from(&star_body.name);
 
-    // Observer line of sight: unit vector in the ecliptic plane from star toward camera (or +Z fallback)
-    let observer_dir = camera_query.iter().next().map_or(DVec3::Z, |tf| {
-        let v = DVec3::new(
-            f64::from(tf.translation.x),
-            0.0,
-            f64::from(tf.translation.z),
-        );
-        if v.length_squared() > 1e-6 {
-            v.normalize()
-        } else {
-            DVec3::Z
-        }
-    });
+    // Observer line of sight in true simulation space: star -> camera (accounting for RenderOrigin)
+    let observer_dir = resolve_observer_direction(star_pos.0, opt_origin.as_deref(), &camera_query);
 
     let mut total_flux = 1.0_f64;
     let mut deepest_dip = 0.0_f64;
@@ -476,14 +490,39 @@ pub fn update_observatory_system(
     state.current_dip_ppm = (1.0 - total_flux).max(0.0) * 1.0e6;
     state.active_transiting_body = transiting_name;
 
-    // Sample light curve steadily at ~8 Hz
-    state.sample_accum_secs += time.delta_secs();
-    if state.sample_accum_secs >= 0.125 {
-        state.sample_accum_secs = 0.0;
-        if state.light_curve_flux.len() >= LIGHT_CURVE_CAPACITY {
-            state.light_curve_flux.pop_front();
+    // Sample light curve steadily at ~8 Hz while simulation is flowing (freeze when paused)
+    let is_paused = time_warp
+        .as_deref()
+        .is_some_and(|tw| tw.is_paused && !tw.step_once);
+    if !is_paused {
+        state.sample_accum_secs += time.delta_secs();
+        if state.sample_accum_secs >= 0.125 {
+            state.sample_accum_secs = 0.0;
+            if state.light_curve_flux.len() >= LIGHT_CURVE_CAPACITY {
+                state.light_curve_flux.pop_front();
+            }
+            state.light_curve_flux.push_back(total_flux);
         }
-        state.light_curve_flux.push_back(total_flux);
+    }
+
+    let elapsed_yr = sim_time.as_deref().map_or(0.0, |st| st.elapsed_years);
+    // Always award first-transit Science Data for any transiting world even if another world is selected
+    if let Some(t_ent) = transiting_ent
+        && let Ok((_, t_body, _, t_rad, t_elem, t_vol, t_bio, t_climate)) = bodies_query.get(t_ent)
+        && let Some(ref mut sci) = science
+    {
+        let t_spec = synthesize_transmission_spectrum(
+            &t_body.name,
+            t_body.body_type,
+            t_rad.0,
+            star_rad.0,
+            t_elem,
+            t_vol,
+            t_bio,
+            t_climate,
+        );
+        let t_bio_flag = t_spec.detected_species.iter().any(|s| s.is_biosignature);
+        award_observatory_discoveries(&mut state, sci, &t_body.name, t_bio_flag, elapsed_yr);
     }
 
     // Choose spectrum target: currently selected non-star world, or currently transiting world
@@ -513,23 +552,22 @@ pub fn update_observatory_system(
         );
         let has_bio = spec.detected_species.iter().any(|s| s.is_biosignature);
         if let Some(ref mut sci) = science
-            && (transiting_ent == Some(ent) || state.is_open)
+            && state.is_open
+            && has_bio
+            && state.detected_biosignatures.insert(body.name.clone())
         {
-            let elapsed_yr = sim_time.as_deref().map_or(0.0, |st| st.elapsed_years);
-            if transiting_ent == Some(ent) {
-                award_observatory_discoveries(&mut state, sci, &body.name, has_bio, elapsed_yr);
-            } else if has_bio && state.detected_biosignatures.insert(body.name.clone()) {
-                sci.record_discovery(
-                    format!("Biosignature Spectrum: {}", body.name),
-                    format!(
-                        "O2/O3 atmospheric absorption bands detected on {}",
-                        body.name
-                    ),
-                    FIRST_BIOSIGNATURE_SCIENCE_BONUS,
-                    elapsed_yr,
-                );
-            }
+            sci.record_discovery(
+                format!("Biosignature Spectrum: {}", body.name),
+                format!(
+                    "O2/O3 atmospheric absorption bands detected on {}",
+                    body.name
+                ),
+                FIRST_BIOSIGNATURE_SCIENCE_BONUS,
+                elapsed_yr,
+            );
         }
         state.inspected_spectrum = Some(spec);
+    } else {
+        state.inspected_spectrum = None;
     }
 }

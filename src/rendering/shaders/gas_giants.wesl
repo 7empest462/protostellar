@@ -1,5 +1,9 @@
 import protostellar::rendering::shaders::noise::fbm;
 
+fn sq_f32(x: f32) -> f32 {
+    return x * x;
+}
+
 struct PolarHexagonResult {
     inside_mask: f32,
     jet_mask: f32,
@@ -36,8 +40,8 @@ fn evaluate_polar_hexagon(
     let r_hex = r0 * (1.0 + hex_amplitude * cos(wave_phase) + (hex_amplitude * 0.22) * cos(2.0 * wave_phase));
     let delta_r = colatitude - r_hex;
 
-    let jet = exp(-pow(delta_r / 0.016, 2.0));
-    let outer_halo = exp(-pow((delta_r - 0.022) / 0.028, 2.0));
+    let jet = exp(-sq_f32(delta_r / 0.016));
+    let outer_halo = exp(-sq_f32((delta_r - 0.022) / 0.028));
     let inside = smoothstep(0.022, -0.020, delta_r);
     let eye = smoothstep(0.044, 0.014, colatitude);
     let eyewall = smoothstep(0.014, 0.032, colatitude) * smoothstep(0.056, 0.036, colatitude);
@@ -116,7 +120,7 @@ fn evaluate_anticyclonic_vortices(
     let v = d_lat / (0.68 * spot_size);
     let r_ell = sqrt(u * u + v * v);
 
-    let collar = exp(-pow((r_ell - 0.88) / 0.15, 2.0));
+    let collar = exp(-sq_f32((r_ell - 0.88) / 0.15));
     let body = smoothstep(1.04, 0.84, r_ell);
     let eye = smoothstep(0.35, 0.12, r_ell);
 

@@ -70,7 +70,6 @@ impl Plugin for GamePlugin {
                     update_crisis_alert_banner_ui,
                     update_epoch_scrubber_ui,
                     update_hr_diagram_ui,
-                    handle_observatory_hotkey,
                     update_observatory_panel_ui,
                     update_saves_panel,
                     handle_roche_disruption_toasts,

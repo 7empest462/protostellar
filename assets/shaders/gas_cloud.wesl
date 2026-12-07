@@ -17,6 +17,10 @@ struct GasUniforms {
 var<uniform> gas: GasUniforms;
 
 // Hash & Noise Functions for Procedural Volumetric Turbulence
+fn sq_f32(x: f32) -> f32 {
+    return x * x;
+}
+
 fn hash2(p: vec2<f32>) -> f32 {
     let q = vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)));
     return fract(sin(dot(q, vec2<f32>(12.9898, 78.233))) * 43758.5453);
@@ -165,14 +169,14 @@ fn fragment(
             if (r_cyl < clear_edge) {
                 inner_clear_factor = clamp((r_cyl / max(clear_edge, 0.01)) * 0.4, 0.05, 0.4);
             } else if (r_cyl < shockwave_r + 5.0) {
-                let compression = 1.0 + 1.4 * exp(-pow((r_cyl - (shockwave_r + 1.5)) / 2.5, 2.0));
+                let compression = 1.0 + 1.4 * exp(-sq_f32((r_cyl - (shockwave_r + 1.5)) / 2.5));
                 inner_clear_factor = compression;
             }
         } else {
             if (r_cyl < shockwave_r) {
                 inner_clear_factor = 0.02;
             } else if (r_cyl < shockwave_r + 15.0) {
-                let compression = 1.0 + 1.8 * exp(-pow((r_cyl - (shockwave_r + 5.0)) / 8.0, 2.0));
+                let compression = 1.0 + 1.8 * exp(-sq_f32((r_cyl - (shockwave_r + 5.0)) / 8.0));
                 inner_clear_factor = compression;
             }
         }
@@ -226,10 +230,10 @@ fn fragment(
         is_massive
     );
     let y_dist = abs(pos_world.y);
-    let vertical_falloff = exp(-0.5 * pow(y_dist / h_scale, 2.0));
+    let vertical_falloff = exp(-0.5 * sq_f32(y_dist / h_scale));
 
     // Subtle darker midplane shadow lane through the densest spiral arm crests to imply optical depth
-    let midplane_core = exp(-pow(y_dist / max(h_scale * 0.36, 0.04), 2.0));
+    let midplane_core = exp(-sq_f32(y_dist / max(h_scale * 0.36, 0.04)));
     let dense_arm_shadow = select(
         midplane_core * smoothstep(0.62, 0.92, spiral_contrast) * 0.42,
         0.0,

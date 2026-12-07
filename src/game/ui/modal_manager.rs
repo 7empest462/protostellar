@@ -27,6 +27,7 @@ pub enum ActiveModalKind {
     HrDiagram,
     ScenarioPresets,
     SavesManager,
+    Observatory,
 }
 
 /// Mutable reference bundle of all floating drawer and modal states.
@@ -42,6 +43,7 @@ pub struct ModalPanelStates<'a> {
     pub hr_diagram: Option<&'a mut HrDiagramPanelState>,
     pub visibility: Option<&'a mut HudVisibilityState>,
     pub saves: Option<&'a mut crate::game::ui::saves_panel::SavesPanelState>,
+    pub observatory: Option<&'a mut crate::simulation::observatory::ObservatoryState>,
 }
 
 impl ModalPanelStates<'_> {
@@ -124,6 +126,13 @@ impl ModalPanelStates<'_> {
             saves.pending_delete_idx = None;
             closed_any = true;
         }
+        if keep_open != ActiveModalKind::Observatory
+            && let Some(ref mut obs) = self.observatory
+            && obs.is_open
+        {
+            obs.is_open = false;
+            closed_any = true;
+        }
 
         closed_any
     }
@@ -143,6 +152,7 @@ impl ModalPanelStates<'_> {
                 .as_ref()
                 .is_some_and(|v| v.scenarios_is_open)
             || self.saves.as_ref().is_some_and(|s| s.is_open)
+            || self.observatory.as_ref().is_some_and(|o| o.is_open)
     }
 
     /// If the given button action opened a modal or drawer, automatically closes all conflicting ones.
@@ -198,6 +208,11 @@ impl ModalPanelStates<'_> {
             }
             UiButtonAction::ToggleSavesPanel if self.saves.as_ref().is_some_and(|s| s.is_open) => {
                 Some(ActiveModalKind::SavesManager)
+            }
+            UiButtonAction::ToggleObservatoryPanel
+                if self.observatory.as_ref().is_some_and(|o| o.is_open) =>
+            {
+                Some(ActiveModalKind::Observatory)
             }
             _ => None,
         };

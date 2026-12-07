@@ -44,6 +44,7 @@ pub(super) fn handle_probe_arrival(
     opt_directive: Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
     opt_policy: Option<&crate::simulation::biology::CivilizationExpansionPolicy>,
     opt_bio: &mut Option<Mut<'_, BiosphereState>>,
+    lineage: &mut Option<ResMut<crate::simulation::interstellar::InterstellarLineage>>,
     toast: &mut Option<ResMut<NotificationToast>>,
 ) {
     let is_giant_world = matches!(
@@ -99,6 +100,7 @@ pub(super) fn handle_probe_arrival(
                     opt_directive,
                     opt_policy,
                     opt_bio.as_deref(),
+                    lineage,
                     toast,
                 );
             }
@@ -149,6 +151,7 @@ fn finalize_special_orbital_vessel_arrival(
     opt_directive: Option<&crate::simulation::biology::PlanetaryExpansionDirective>,
     opt_policy: Option<&crate::simulation::biology::CivilizationExpansionPolicy>,
     opt_bio: Option<&BiosphereState>,
+    lineage: &mut Option<ResMut<crate::simulation::interstellar::InterstellarLineage>>,
     toast: &mut Option<ResMut<NotificationToast>>,
 ) {
     if probe.probe_type == ProbeType::TerraformerShip {
@@ -182,6 +185,11 @@ fn finalize_special_orbital_vessel_arrival(
             opt_policy,
             toast,
         );
+        if probe.probe_type == ProbeType::InterstellarArk
+            && let Some(lin) = lineage.as_deref_mut()
+        {
+            lin.colonies_founded_interstellar = lin.colonies_founded_interstellar.saturating_add(1);
+        }
         probe.latest_assay = format!(
             "Colony Ark #{} settled {} — orbital station & surface colony hub online",
             probe.id, computer.target_name

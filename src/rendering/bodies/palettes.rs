@@ -260,7 +260,11 @@ pub fn compute_terrestrial_body_palette(
         Color::srgb(0.30, 0.32, 0.36)
     } else if contains_ascii_case_insensitive(name, "europa") {
         Color::srgb(0.88, 0.86, 0.82)
-    } else if contains_ascii_case_insensitive(name, "io") {
+    } else if name.eq_ignore_ascii_case("io")
+        || name
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|tok| tok.eq_ignore_ascii_case("io"))
+    {
         Color::srgb(0.88, 0.78, 0.28)
     } else if contains_ascii_case_insensitive(name, "enceladus") {
         Color::srgb(0.96, 0.98, 1.0)

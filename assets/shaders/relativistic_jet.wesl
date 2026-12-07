@@ -46,9 +46,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let r_vec = d_pos - z * jet_dir;
     let r = length(r_vec);
 
-    // Conical-parabolic envelope radius at distance z (scaled proportionally for compact binaries)
+    // Conical-parabolic envelope radius at distance z (matches jets.rs 1.18 cone scale for smooth silhouette)
     let base_r = min(0.0008, jet_len * 0.003);
-    let envelope_r = base_r + z * tan(opening_angle) * (1.0 + 0.25 * t * t);
+    let envelope_r = base_r + z * tan(opening_angle) * (1.0 + 0.20 * t * t);
     let rho = r / max(envelope_r, 1e-9);
 
     if (rho > 1.0) {

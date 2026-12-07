@@ -307,7 +307,7 @@ impl UiButtonAction {
                 "[C]: Cycle composition between Rocky, Metallic, Icy, and Volatile."
             }
             UiButtonAction::BoostDeltaV => "[B]: Prograde orbital velocity acceleration boost.",
-            UiButtonAction::BrakeDeltaV => "[Shift-B]: Retrograde orbital velocity braking burn.",
+            UiButtonAction::BrakeDeltaV => "[Alt-B]: Retrograde orbital velocity braking burn.",
             UiButtonAction::InjectEmbryo => {
                 "[Alt-M]: Trigger Theia-Earth Moon-forming giant impact / intercept trajectory."
             }

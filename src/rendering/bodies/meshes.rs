@@ -288,35 +288,7 @@ pub fn generate_pulsar_beam_mesh() -> Mesh {
         }
     }
 
-    // Single clean tapered polar cone (no nested duplicate inner sheath layer)
-    let fan_offset = positions.len() as u32;
-    positions.push([0.0, 0.0, 0.0]);
-    normals.push([0.0, -1.0, 0.0]);
-    uvs.push([0.5, 0.5]);
-    colors.push([1.0, 1.0, 1.0, 0.9]);
-
-    for j in 0..sectors {
-        let theta = (j as f32 / sectors as f32) * 2.0 * PI;
-        let p_end = [
-            theta.cos() * max_radius * 1.05,
-            total_length,
-            theta.sin() * max_radius * 1.05,
-        ];
-        positions.push(p_end);
-        normals.push([theta.cos(), 0.2, theta.sin()]);
-        uvs.push([j as f32 / sectors as f32, 1.0]);
-        colors.push([1.0, 1.0, 1.0, 0.15]);
-    }
-
-    for j in 0..sectors {
-        let v1 = fan_offset;
-        let v2 = fan_offset + 1 + j as u32;
-        let v3 = fan_offset + 1 + ((j + 1) % sectors) as u32;
-        indices.push(v1);
-        indices.push(v2);
-        indices.push(v3);
-    }
-
+    // Single clean tapered polar cone (no nested inner sheath or redundant outer fan)
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::default(),

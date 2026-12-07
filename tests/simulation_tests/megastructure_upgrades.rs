@@ -284,3 +284,122 @@ fn spherical_elevator_shadow_hugs_dayside_sphere_and_hides_on_nightside() {
         assert_eq!(seg.scale, Vec3::ZERO);
     }
 }
+
+#[test]
+fn dyson_beam_warms_frozen_world_with_thermodynamics_and_decommission_blocks_autobuild() {
+    use protostellar::rendering::effects::DysonSwarm;
+    use protostellar::simulation::biology::CivilizationState;
+    use protostellar::simulation::components::{
+        Composition, IgnitionState, Mass, PlanetaryEngulfmentEvent, SimVelocity, SupernovaEvent,
+    };
+    use protostellar::simulation::economy::{
+        SpaceElevatorDecommissioned, update_orbital_megastructures_system,
+    };
+    use protostellar::simulation::resources::{
+        DiskParameters, SimTime, SimulationConfig, TimeWarp,
+    };
+    use protostellar::simulation::thermodynamics::{StarIgnitionEvent, update_thermodynamics};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(SimTime {
+            elapsed_years: 10.0,
+            current_dt_yr: 1.0,
+            ..default()
+        })
+        .insert_resource(TimeWarp {
+            multiplier: 1.0,
+            is_paused: false,
+            step_once: false,
+        })
+        .init_resource::<SimulationConfig>()
+        .init_resource::<DiskParameters>()
+        .add_message::<StarIgnitionEvent>()
+        .add_message::<PlanetaryEngulfmentEvent>()
+        .add_message::<SupernovaEvent>()
+        .add_systems(
+            Update,
+            (
+                update_thermodynamics,
+                update_orbital_megastructures_system.after(update_thermodynamics),
+            ),
+        );
+
+    let frozen_world = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Europa".into(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            SimPosition(DVec3::new(5.2, 0.0, 0.0)),
+            SimVelocity(DVec3::ZERO),
+            Mass(3.0e-6),
+            Radius(4.2e-5),
+            Temperature(110.0),
+            Composition::rocky(),
+            PlanetaryClimate {
+                surface_temperature_k: 110.0,
+                equilibrium_temperature_k: 110.0,
+                ice_coverage_frac: 0.95,
+                climate_regime: ClimateRegime::SnowballIceAge,
+                ..default()
+            },
+            VolatileInventory {
+                delivered_water_m_earth: 0.02,
+                ocean_coverage_frac: 0.0,
+                atmospheric_pressure_bar: 0.1,
+                ..default()
+            },
+            CivilizationState {
+                kardashev_level: 1.05,
+                ..default()
+            },
+            SpaceElevatorDecommissioned,
+        ))
+        .id();
+
+    app.world_mut().spawn((
+        CentralStar,
+        CelestialBody {
+            name: "Sol".into(),
+            body_type: BodyType::MainSequenceStar,
+        },
+        SimPosition(DVec3::ZERO),
+        SimVelocity(DVec3::ZERO),
+        Mass(1.0),
+        Radius(0.00465),
+        Temperature(5778.0),
+        Luminosity(1.0),
+        IgnitionState {
+            is_ignited: true,
+            ..default()
+        },
+        Composition::default(),
+        DysonSwarm {
+            completion_fraction: 0.80,
+            ..default()
+        },
+        DysonPowerBeam {
+            target_entity: Some(frozen_world),
+            target_name: "Europa".into(),
+            beam_power_fraction: 0.08,
+            is_active: true,
+        },
+    ));
+
+    for _ in 0..12 {
+        app.update();
+    }
+
+    let climate = app.world().get::<PlanetaryClimate>(frozen_world).unwrap();
+    assert!(
+        climate.surface_temperature_k > 220.0,
+        "Dyson Power Beam must warm frozen world without update_thermodynamics clobbering it (got {:.1} K)",
+        climate.surface_temperature_k
+    );
+    assert!(
+        app.world().get::<SpaceElevator>(frozen_world).is_none(),
+        "SpaceElevatorDecommissioned must prevent K1.05 world from auto-rebuilding SpaceElevator"
+    );
+}

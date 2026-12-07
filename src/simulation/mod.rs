@@ -247,7 +247,8 @@ impl Plugin for SimulationPlugin {
                     crate::simulation::biology::civilization::habitability_tracking_system
                         .after(step_physics_simulation)
                         .after(update_thermodynamics)
-                        .after(update_terraforming_atmospheres),
+                        .after(update_terraforming_atmospheres)
+                        .after(crate::simulation::economy::update_orbital_megastructures_system),
                     evolve_civilizations_system
                         .after(
                             crate::simulation::biology::civilization::habitability_tracking_system,
@@ -269,7 +270,10 @@ impl Plugin for SimulationPlugin {
                     crate::simulation::interstellar::handle_launch_interstellar_ark_events
                         .after(step_physics_simulation),
                     crate::simulation::interstellar::monitor_outbound_interstellar_ark_jump
-                        .after(crate::simulation::probes::navigation::probe_navigation_system),
+                        .after(crate::simulation::probes::navigation::probe_navigation_system)
+                        .after(
+                            crate::simulation::interstellar::process_pending_interstellar_arrival,
+                        ),
                     crate::simulation::accretion::ring_shepherding::update_shepherd_moon_ring_gaps
                         .after(cryovolcanic_ring_feeding_system),
                     crate::simulation::biology::systems::update_subsurface_ocean_biospheres

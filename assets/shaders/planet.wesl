@@ -65,6 +65,10 @@ struct PlanetExtension {
 @group(constants::MATERIAL_BIND_GROUP) @binding(101)
 var<uniform> planet: PlanetExtension;
 
+fn sq_f32(x: f32) -> f32 {
+    return x * x;
+}
+
 @if(BODY_CLASS_STAR_REMNANT || BODY_CLASS_GIANT)
 fn get_vertex_displacement(p_surf: vec3<f32>) -> f32 {
     return 0.0;
@@ -976,9 +980,9 @@ fn render_stellar_photosphere(
         let wave_shells = pow(sin(b * 20.0 - t * 2.2 + harmonic * 2.5) * 0.5 + 0.5, 2.4) * exp(-b * 1.4);
 
         // Internal Einstein photon-deflection ring at critical impact parameter b ~ 0.68
-        let einstein_ring = exp(-pow((b - 0.68) / 0.065, 2.0));
-        let chromatic_inner = exp(-pow((b - 0.64) / 0.055, 2.0));
-        let chromatic_outer = exp(-pow((b - 0.72) / 0.055, 2.0));
+        let einstein_ring = exp(-sq_f32((b - 0.68) / 0.065));
+        let chromatic_inner = exp(-sq_f32((b - 0.64) / 0.055));
+        let chromatic_outer = exp(-sq_f32((b - 0.72) / 0.055));
 
         let core_cyan = vec3<f32>(0.75, 1.55, 1.90);
         let shell_aqua = vec3<f32>(0.28, 1.05, 1.38);
@@ -1533,7 +1537,7 @@ fn evaluate_volcanic_calderas(
 
         // Iconic Pele crimson-orange pyroclastic fallout ring (~1,200 km diameter)
         let d_pele = length(p_io - vec3<f32>(0.72, -0.32, 0.61));
-        let pele_ring = exp(-pow((d_pele - 0.22) / 0.065, 2.0)) * (0.75 + 0.25 * fine_s);
+        let pele_ring = exp(-sq_f32((d_pele - 0.22) / 0.065)) * (0.75 + 0.25 * fine_s);
         let pele_vent = smoothstep(0.045, 0.012, d_pele);
         io_base = mix(io_base, vec3<f32>(0.78, 0.20, 0.06), pele_ring * 0.82);
         io_base = mix(io_base, vec3<f32>(0.05, 0.04, 0.05), pele_vent * 0.95);
@@ -1541,7 +1545,7 @@ fn evaluate_volcanic_calderas(
         // Iconic Loki Patera dark basaltic horseshoe lava lake with glowing shoreline
         let d_loki = length(p_io - vec3<f32>(-0.62, 0.22, 0.75));
         let loki_lake = smoothstep(0.11, 0.04, d_loki) * smoothstep(0.015, 0.045, length(p_io - vec3<f32>(-0.58, 0.24, 0.77)));
-        let loki_rim_glow = exp(-pow((d_loki - 0.09) / 0.018, 2.0));
+        let loki_rim_glow = exp(-sq_f32((d_loki - 0.09) / 0.018));
         io_base = mix(io_base, vec3<f32>(0.04, 0.04, 0.05), loki_lake * 0.95);
         res.color = mix(res.color, io_base, 0.85);
         let landmark_glow = (pele_vent * 0.9 + loki_rim_glow * 0.7) * (2.2 + sin(time * 3.2) * 0.4);
@@ -1579,7 +1583,7 @@ fn evaluate_volcanic_calderas(
             res.color = mix(res.color, basalt_dark, caldera_floor * 0.95);
             res.color = mix(res.color, lava_core * 0.5, molten_pit);
 
-            res.emissive = lava_core * molten_pit * 3.2;
+            res.emissive += lava_core * molten_pit * 3.2;
             res.roughness = mix(0.85, 0.18, molten_pit);
         } else {
             // Silicate basaltic volcanism
@@ -1593,7 +1597,7 @@ fn evaluate_volcanic_calderas(
 
             res.color = mix(res.color, mix(sulfur_rim, basalt_dark, 0.65), rim);
             res.color = mix(res.color, lava_core * 0.5, pit);
-            res.emissive = lava_core * pit * 2.8;
+            res.emissive += lava_core * pit * 2.8;
             res.roughness = mix(0.85, 0.22, pit);
         }
     }
@@ -1843,7 +1847,7 @@ fn evaluate_coriolis_cyclones(p_rot: vec3<f32>, t: f32, seed: vec3<f32>) -> Cycl
             let eye_warp = norm_r + (swirl_fbm_fine - 0.5) * 0.016;
             let pinhole_eye = smoothstep(0.008, 0.032, eye_warp);
             // Soft convective eyewall mound around the pinhole eye (heavily modulated by fine FBM)
-            let eyewall_mound = exp(-pow((eye_warp - 0.042) / 0.038, 2.0)) * (0.65 + 0.35 * swirl_fbm_fine) * pinhole_eye;
+            let eyewall_mound = exp(-sq_f32((eye_warp - 0.042) / 0.038)) * (0.65 + 0.35 * swirl_fbm_fine) * pinhole_eye;
 
             cdo_boost = max(cdo_boost, (storm_mass * 0.28 + eyewall_mound * 0.16) * pinhole_eye);
             eye_clearing = min(eye_clearing, mix(0.25, 1.0, pinhole_eye));
@@ -1896,7 +1900,7 @@ fn sample_multilayer_cloud_decks(
             0.45
         );
         let c_low_raw = fbm_lod(p_low * (8.8 * freq_scale) + vec3<f32>(1.3 + t * 0.028, -0.7 - t * 0.022, 2.1 + t * 0.025));
-        let itcz_convergence = exp(-pow(lat / 0.16, 2.0)) * 0.10;
+        let itcz_convergence = exp(-sq_f32(lat / 0.16)) * 0.10;
         low_cumulus = clamp(c_low_raw * 0.92 + itcz_convergence, 0.0, 1.0) * cyc.eye_clearing;
     }
 
@@ -2387,7 +2391,7 @@ fn evaluate_moon_and_mercury_landmarks(
 
         // Global cellular crater rims & fresh ejecta halos across both nearside and farside
         let v_crat = voronoi3(p * 15.0 + vec3<f32>(2.3, -1.7, 0.9), 0.0);
-        let fresh_rim = exp(-pow((v_crat.x - 0.20) / 0.045, 2.0)) * smoothstep(0.48, 0.78, fbm_lod(p * 9.0));
+        let fresh_rim = exp(-sq_f32((v_crat.x - 0.20) / 0.045)) * smoothstep(0.48, 0.78, fbm_lod(p * 9.0));
         col = mix(col, vec3<f32>(0.75, 0.75, 0.76), fresh_rim * 0.35);
 
         // Feathery, non-singular ejecta blankets around Tycho, Copernicus, Aristarchus & farside Jackson
@@ -2399,17 +2403,17 @@ fn evaluate_moon_and_mercury_landmarks(
         let dir_tycho = normalize(p - tycho_c + vec3<f32>(1e-5));
         let tex_tycho = fbm_lod(dir_tycho * 3.8 + p * 14.0);
         let ray_tycho = smoothstep(0.50, 0.78, tex_tycho) * ejecta_clump * smoothstep(0.46, 0.06, d_tycho) * smoothstep(0.032, 0.075, d_tycho);
-        let rim_tycho = exp(-pow((d_tycho - 0.035) / 0.012, 2.0));
+        let rim_tycho = exp(-sq_f32((d_tycho - 0.035) / 0.012));
 
         let cop_c = vec3<f32>(0.92, 0.17, -0.34);
         let d_cop = length(p - cop_c);
         let dir_cop = normalize(p - cop_c + vec3<f32>(1e-5));
         let tex_cop = fbm_lod(dir_cop * 4.0 + p * 16.0);
         let ray_cop = smoothstep(0.48, 0.76, tex_cop) * ejecta_clump * smoothstep(0.32, 0.05, d_cop) * smoothstep(0.034, 0.070, d_cop);
-        let rim_cop = exp(-pow((d_cop - 0.037) / 0.012, 2.0));
+        let rim_cop = exp(-sq_f32((d_cop - 0.037) / 0.012));
 
         let d_aris = length(p - vec3<f32>(0.62, 0.40, -0.67));
-        let aris_bright = exp(-pow((d_aris - 0.024) / 0.018, 2.0)) * (0.5 + 0.5 * ejecta_clump);
+        let aris_bright = exp(-sq_f32((d_aris - 0.024) / 0.018)) * (0.5 + 0.5 * ejecta_clump);
 
         let jack_c = vec3<f32>(-0.86, 0.37, -0.35);
         let d_jack = length(p - jack_c);
@@ -2562,9 +2566,9 @@ fn evaluate_outer_moon_landmarks(
             0.0, 1.0
         );
         let rim_mask = clamp(
-            exp(-pow((v_lg.x - 0.25) / 0.045, 2.0)) * 0.65
-            + exp(-pow((v_md.x - 0.23) / 0.042, 2.0)) * 0.55
-            + exp(-pow((v_sm.x - 0.21) / 0.038, 2.0)) * 0.45,
+            exp(-sq_f32((v_lg.x - 0.25) / 0.045)) * 0.65
+            + exp(-sq_f32((v_md.x - 0.23) / 0.042)) * 0.55
+            + exp(-sq_f32((v_sm.x - 0.21) / 0.038)) * 0.45,
             0.0, 1.0
         );
         col = mix(col, col * 0.56, bowl_mask * 0.75);
@@ -2621,7 +2625,7 @@ fn evaluate_outer_moon_landmarks(
         let v_lg = voronoi3(p * 9.5, 0.0);
         let v_sm = voronoi3(p * 22.0 + vec3<f32>(1.9, -2.4, 0.8), 0.0);
         let c_bowl = (smoothstep(0.20, 0.04, v_lg.x) * 0.6 + smoothstep(0.18, 0.03, v_sm.x) * 0.4) * crater_hemi;
-        let c_rim = (exp(-pow((v_lg.x - 0.23) / 0.042, 2.0)) * 0.6 + exp(-pow((v_sm.x - 0.21) / 0.038, 2.0)) * 0.4) * crater_hemi;
+        let c_rim = (exp(-sq_f32((v_lg.x - 0.23) / 0.042)) * 0.6 + exp(-sq_f32((v_sm.x - 0.21) / 0.038)) * 0.4) * crater_hemi;
         col = mix(col, vec3<f32>(0.72, 0.78, 0.84), c_bowl * 0.52);
         col = mix(col, vec3<f32>(1.0, 1.0, 1.0), c_rim * 0.45);
 
@@ -3092,7 +3096,7 @@ fn fragment(
         
         // Physical zonal jet wind profile:
         // Prograde equatorial super-rotation (+120 to +400 m/s) with alternating mid-latitude jets
-        let eq_jet = exp(-pow(lat_rad / 0.18, 2.0)) * 1.8;
+        let eq_jet = exp(-sq_f32(lat_rad / 0.18)) * 1.8;
         let mid_jets = sin(lat_rad * (16.0 + min(mass_jup, 6.0) * 1.8)) * 0.70;
         let polar_damp = smoothstep(1.25, 0.75, abs_lat);
         let jet_stream = (eq_jet + mid_jets) * polar_damp * (t * 0.006);
@@ -3200,12 +3204,12 @@ fn fragment(
             let sat_grain = (flow_ultra - 0.5) * 0.035 * nano_lod * band_lod;
 
             // Broad luminous creamy Equatorial Zone (|lat| < ~16°)
-            let eq_zone_lift = exp(-pow(g_lat / 0.24, 2.0)) * 0.38;
+            let eq_zone_lift = exp(-sq_f32(g_lat / 0.24)) * 0.38;
             // Subtle warm ochre temperate jet ribbons (~26° and ~41° latitude, iconic in Cassini imagery)
-            let ribbon_26 = exp(-pow((abs(warp_lat) - 0.45) / 0.044, 2.0)) * 0.30 * band_lod;
-            let ribbon_41 = exp(-pow((abs(warp_lat) - 0.72) / 0.038, 2.0)) * 0.24 * band_lod;
+            let ribbon_26 = exp(-sq_f32((abs(warp_lat) - 0.45) / 0.044)) * 0.30 * band_lod;
+            let ribbon_41 = exp(-sq_f32((abs(warp_lat) - 0.72) / 0.038)) * 0.24 * band_lod;
             // Soft bright cream sub-tropical collar just poleward of the equatorial zone
-            let sub_zone = exp(-pow((abs(warp_lat) - 0.34) / 0.065, 2.0)) * 0.16 * band_lod;
+            let sub_zone = exp(-sq_f32((abs(warp_lat) - 0.34) / 0.065)) * 0.16 * band_lod;
 
             raw_bands = clamp(
                 0.38 + sat_broad * 0.34 + sat_mid + sat_fine + sat_grain + eq_zone_lift + sub_zone - ribbon_26 - ribbon_41,
@@ -3354,7 +3358,7 @@ fn fragment(
             let belt_edge = smoothstep(0.28, 0.50, band_composite) * (1.0 - smoothstep(0.50, 0.72, band_composite));
             c3 = mix(c3, mix(c_belt_dark, c_zone, kh_billows), belt_edge * 0.42 * band_lod);
             // Compact dark reddish-brown cyclonic barges along the North Equatorial Belt (~16 deg N)
-            let neb_lat = exp(-pow((lat - 0.28) / 0.045, 2.0));
+            let neb_lat = exp(-sq_f32((lat - 0.28) / 0.045));
             let barge_cell = smoothstep(0.74, 0.90, fbm_lod(vec3<f32>(p_gas.x * 16.0, lat * 42.0, p_gas.z * 16.0)));
             c3 = mix(c3, vec3<f32>(0.24, 0.11, 0.06), neb_lat * barge_cell * 0.65 * band_lod);
         }
@@ -3404,7 +3408,7 @@ fn fragment(
 
         // Strings of Pearls: Jovian chains of high-pressure anticyclonic white storm ovals along temperate belts
         if (!is_saturn) {
-            let temperate_band = exp(-pow((g_abs_lat - 0.62) / 0.06, 2.0));
+            let temperate_band = exp(-sq_f32((g_abs_lat - 0.62) / 0.06));
             let lon_rad = atan2(p_gas.z, p_gas.x);
             let pearl_phase = sin(lon_rad * 8.0 + t * 0.08);
             let pearl_rim = temperate_band * smoothstep(0.68, 0.84, pearl_phase) * cloud_vis;
@@ -3480,7 +3484,8 @@ fn fragment(
         
         // Differentiate Uranus (smooth pale robin's-egg cyan methane haze + bright seasonal polar hood)
         // from Neptune (deep royal-azure / cobalt methane bands + bright cirrus streaks & Great Dark Spot).
-        let is_uranus_like = planet.storm_features.z <= 0.01 && planet.color_seed.g > 0.68;
+        // Note: planet.color_seed is in linear RGB; Uranus srgb(0.42, 0.76, 0.82) -> linear g ≈ 0.54.
+        let is_uranus_like = planet.storm_features.z <= 0.01 && planet.color_seed.g > 0.42;
         let deep_col = select(vec3<f32>(0.05, 0.22, 0.64), vec3<f32>(0.50, 0.80, 0.86), is_uranus_like);
         let bright_col = select(vec3<f32>(0.18, 0.48, 0.90), vec3<f32>(0.68, 0.90, 0.94), is_uranus_like);
         let band_strength = select(1.0, 0.35, is_uranus_like);
@@ -3786,14 +3791,16 @@ fn fragment(
             pbr_input.material.emissive = vec4<f32>(magma.emissive, 1.0);
             pbr_input.material.perceptual_roughness = magma.roughness;
             pbr_input.material.metallic = magma.metallic;
-        } else if (temp > 450.0 || lava_frac > 0.02) {
+        } else if (temp > 450.0 || (lava_frac > 0.02 && temp >= 280.0)) {
             let magma = evaluate_magma_ocean_surface(p_surf, combined_elev, temp, lava_frac, t);
             let magma_blend = clamp((temp - 450.0) / 650.0 + lava_frac * 0.5, 0.0, 1.0);
             let fissure_mask = 1.0 - magma.crust_mask;
-            let active_vent = clamp(magma_blend * 0.70 + fissure_mask * 0.88, 0.0, 1.0);
+            let subaerial_mask = 1.0 - clamp(water_mask, 0.0, 1.0);
+            let active_vent = clamp(magma_blend * 0.70 + fissure_mask * 0.88, 0.0, 1.0) * subaerial_mask;
             color = mix(color, magma.color, active_vent);
             pbr_input.material.emissive = vec4<f32>(
-                pbr_input.material.emissive.rgb + magma.emissive * (magma_blend * 0.60 + fissure_mask * 0.75),
+                pbr_input.material.emissive.rgb
+                    + magma.emissive * (magma_blend * 0.60 + fissure_mask * 0.75) * subaerial_mask,
                 1.0
             );
             pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, magma.roughness, active_vent * 0.5);
@@ -4133,6 +4140,7 @@ fn fragment(
             let sulfur_deck = mix(dark_uv_absorber, bright_sulfur_deck, clamp(band * 0.55 + (1.0 - bow_chevron) * 0.45, 0.0, 1.0));
             let polar_collar = smoothstep(0.68, 0.90, abs(lat));
             color = mix(sulfur_deck * (0.88 + clouds * 0.18 * v_band_lod), vec3<f32>(0.96, 0.92, 0.76), polar_collar * 0.55);
+            cloud_cover_alpha = 0.96;
             pbr_input.material.perceptual_roughness = 0.52;
         }
         // B2. Canonical Solar System Landmarks (Mars, Moon, Mercury, Ganymede, Callisto, Titan, Enceladus)
@@ -4214,7 +4222,7 @@ fn fragment(
             }
 
             // Equatorial cryo-desert: hyper-arid sublimation snow has subtle wind-blown pale titanium tint
-            let eq_sublimation = exp(-pow(sin_lat / 0.32, 2.0)) * (1.0 - smoothstep(0.35, 0.70, sastrugi_macro));
+            let eq_sublimation = exp(-sq_f32(sin_lat / 0.32)) * (1.0 - smoothstep(0.35, 0.70, sastrugi_macro));
             let cryo_dust = vec3<f32>(0.90, 0.88, 0.84);
             color = mix(ice_base, cryo_dust, eq_sublimation * 0.18);
 
@@ -4412,7 +4420,7 @@ fn fragment(
                     let treeline = 0.22 / clamp(sqrt(gravity_g), 0.65, 1.65);
 
                     // Subtropical Hadley-cell arid desert belts (14°..34° latitude) + Earth Sahara/Arabia/Outback ergs
-                    let hadley_belt = exp(-pow((abs(sin_lat) - 0.38) / 0.16, 2.0));
+                    let hadley_belt = exp(-sq_f32((abs(sin_lat) - 0.38) / 0.16));
                     let sahara_arabia_boost = select(
                         0.0,
                         smoothstep(0.55, 0.15, length(p_tectonic - vec3<f32>(0.82, 0.36, 0.42))) * 0.44
@@ -4684,8 +4692,8 @@ fn fragment(
             pbr_input.material.emissive += vec4<f32>(colony_emissive, 0.0);
         }
 
-        // Magma cooling / active volcanism overlay
-        if (temp < 1100.0 && (temp > 450.0 || lava_frac > 0.02)) {
+        // Magma cooling / active volcanism overlay (skip under opaque Venusian cloud decks & cold Io)
+        if (temp < 1100.0 && temp >= 280.0 && cloud_cover_alpha < 0.85 && (temp > 450.0 || lava_frac > 0.02)) {
             let magma = evaluate_magma_ocean_surface(p_surf, elev, temp, lava_frac, t);
             let magma_blend = clamp((temp - 450.0) / 650.0 + lava_frac * 0.5, 0.0, 1.0);
             let fissure_mask = 1.0 - magma.crust_mask;
@@ -4741,8 +4749,8 @@ fn fragment(
             pbr_input.N = normalize(pbr_input.N + c_norm_world * crater_cloud_vis);
         }
 
-        // Active tidal volcanism & caldera hotspots (Io analogs)
-        let is_sulfur_world = (planet.composition.x > 0.40 && planet.composition.y < 0.10 && (lava_frac > 0.02 || (planet.color_seed.r > 0.72 && planet.color_seed.g > 0.62 && planet.color_seed.b < 0.42)));
+        // Active tidal volcanism & caldera hotspots (Io analogs; linear RGB for srgb(0.88,0.78,0.28) is (0.749,0.571,0.064))
+        let is_sulfur_world = (planet.composition.x > 0.40 && planet.composition.y < 0.10 && (lava_frac > 0.02 || (planet.color_seed.r > 0.68 && planet.color_seed.g > 0.50 && planet.color_seed.b < 0.15)));
         if (planet.planet_type != 1u && planet.planet_type != 2u && (lava_frac > 0.012 || is_sulfur_world) && water_mask < 0.2) {
             let caldera_res = evaluate_volcanic_calderas(p_surf, lava_frac, is_sulfur_world, t, color);
             color = caldera_res.color;
@@ -4751,9 +4759,11 @@ fn fragment(
         }
 
         // Active cryotectonic fractures & south polar geyser vents (Europa & Enceladus analogs;
-        // exclude canonical cratered/haze moons Ganymede=6, Callisto=7, Titan=8)
+        // exclude canonical cratered/haze moons Ganymede=6, Callisto=7, Titan=8 and thawed ocean worlds)
         let is_cryotectonic = planet.composition.y > 0.30
             && abs(planet.color_seed.w) < 0.25
+            && water_mask < 0.10
+            && (planet.climate_and_bio.y > 0.20 || temp < 260.0)
             && (planet.planet_type == 4u
                 || planet.planet_type == 3u
                 || planet.planet_type == 8u
@@ -4923,9 +4933,9 @@ fn fragment(
                         let c_ring = mix(0.08, 0.24, clamp(u / 0.24, 0.0, 1.0)) * smoothstep(0.0, 0.025, u) * (1.0 - smoothstep(0.225, 0.25, u));
                         let b_ring = mix(0.76, 0.98, smoothstep(0.24, 0.42, u)) * fine_sh_mod * smoothstep(0.225, 0.25, u) * (1.0 - smoothstep(0.63, 0.648, u));
                         let cassini_floor = 0.04 * smoothstep(0.63, 0.648, u) * (1.0 - smoothstep(0.705, 0.725, u));
-                        let encke_dip = 1.0 - 0.85 * exp(-pow((u - 0.872) / 0.008, 2.0));
+                        let encke_dip = 1.0 - 0.85 * exp(-sq_f32((u - 0.872) / 0.008));
                         let a_ring = 0.70 * encke_dip * fine_sh_mod * smoothstep(0.705, 0.725, u) * (1.0 - smoothstep(0.925, 0.945, u));
-                        let f_ring = 0.24 * exp(-pow((u - 0.982) / 0.007, 2.0));
+                        let f_ring = 0.24 * exp(-sq_f32((u - 0.982) / 0.007));
                         let ring_density = c_ring + b_ring + cassini_floor + a_ring + f_ring;
 
                         let edge_feather = smoothstep(r_inner, r_inner + 0.025, r_int) * (1.0 - smoothstep(r_outer - 0.025, r_outer, r_int));
@@ -4988,7 +4998,7 @@ fn fragment(
 
         // Warm Rayleigh-reddened twilight belt + cool stratospheric scatter along the terminator
         // Gas giants transition smoothly through warm golden-amber aerosol haze without Earth's blue twilight stripe
-        let twilight_band = exp(-pow((geom_NdotL + 0.02) / select(0.10, select(0.16, 0.12, is_gas_giant_lit), has_atmo_wrap), 2.0));
+        let twilight_band = exp(-sq_f32((geom_NdotL + 0.02) / select(0.10, select(0.16, 0.12, is_gas_giant_lit), has_atmo_wrap)));
         let atmo_twilight_tint = select(
             mix(vec3<f32>(1.08, 0.56, 0.30), vec3<f32>(0.48, 0.74, 1.05), smoothstep(0.05, -0.18, geom_NdotL)),
             mix(vec3<f32>(0.94, 0.74, 0.36), vec3<f32>(0.34, 0.28, 0.18), smoothstep(0.05, -0.14, geom_NdotL)),
@@ -5072,7 +5082,7 @@ fn fragment(
             clamp(planet.climate_and_bio.w * 1.4, 0.0, 1.0) * smoothstep(0.10, 0.35, planet.atmosphere_params.x),
             has_atmo_wrap && !is_gas_giant_lit,
         );
-        let airglow_limb = exp(-pow((NdotV - 0.18) / 0.11, 2.0)) * night_mask * oxy_airglow_mask;
+        let airglow_limb = exp(-sq_f32((NdotV - 0.18) / 0.11)) * night_mask * oxy_airglow_mask;
         let oxy_557nm_airglow = vec3<f32>(0.16, 0.92, 0.44) * airglow_limb * 0.24;
         let ambient_floor_coeff = select(0.026, 0.014, is_gas_giant_lit);
         let ambient_boost = base_col * (ambient_floor_coeff * normal_relief) + night_planetshine + night_airglow + oxy_557nm_airglow;
@@ -5130,7 +5140,7 @@ fn fragment(
 
                 let rho_r = exp(-alt / h_r);
                 let rho_m = exp(-alt / h_m);
-                let o3_profile = exp(-pow((alt - h_r * 1.15) / (h_r * 0.72), 2.0));
+                let o3_profile = exp(-sq_f32((alt - h_r * 1.15) / (h_r * 0.72)));
 
                 let d_r = rho_r * step_size;
                 let d_m = rho_m * step_size;

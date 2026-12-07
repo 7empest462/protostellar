@@ -93,28 +93,41 @@ pub fn compute_colony_base_layout(kardashev_level: f32) -> ColonyBaseLayout {
 }
 
 /// Computes the local tangent-frame orientation quaternion where `+Y` aligns with
-/// the outward surface normal `world_up`, `+X` is local east, and `+Z` is local north.
+/// the outward surface normal `world_up`, `+X` is local east, and `+Z` is local north
+/// referenced to `spin_axis`.
 #[must_use]
-pub fn compute_base_tangent_rotation(world_up: Vec3) -> Quat {
+pub fn compute_base_tangent_rotation_with_axis(world_up: Vec3, spin_axis: Vec3) -> Quat {
     let up = world_up.normalize_or_zero();
     if up.length_squared() < 0.5 {
         return Quat::IDENTITY;
     }
-    let (east, u, _) = compute_surface_tangent_basis(up, Vec3::Y);
+    let pole = if spin_axis.length_squared() > 0.25 {
+        spin_axis.normalize_or_zero()
+    } else {
+        Vec3::Y
+    };
+    let (east, u, _) = compute_surface_tangent_basis(up, pole);
     let north = east.cross(u).normalize_or_zero();
     Quat::from_mat3(&Mat3::from_cols(east, u, north))
+}
+
+/// Computes the local tangent-frame orientation quaternion where `+Y` aligns with
+/// the outward surface normal `world_up`, `+X` is local east, and `+Z` is local north.
+#[must_use]
+pub fn compute_base_tangent_rotation(world_up: Vec3) -> Quat {
+    compute_base_tangent_rotation_with_axis(world_up, Vec3::Y)
 }
 
 fn despawn_base_root(commands: &mut Commands, root_ent: Entity, children_query: &Query<&Children>) {
     if let Ok(children) = children_query.get(root_ent) {
         for child in children.iter() {
             if let Ok(mut ec) = commands.get_entity(child) {
-                ec.despawn();
+                ec.try_despawn();
             }
         }
     }
     if let Ok(mut ec) = commands.get_entity(root_ent) {
-        ec.despawn();
+        ec.try_despawn();
     }
 }
 
@@ -123,8 +136,15 @@ struct ColonyBaseMaterials {
     dome_glass: Handle<StandardMaterial>,
     dome_glow: Handle<StandardMaterial>,
     solar_panel: Handle<StandardMaterial>,
-    beacon: Handle<StandardMaterial>,
     fusion_spire: Handle<StandardMaterial>,
+}
+
+fn create_beacon_material(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.32, 0.18),
+        emissive: LinearRgba::new(4.0, 1.1, 0.4, 1.0),
+        ..default()
+    })
 }
 
 fn create_base_materials(
@@ -162,11 +182,6 @@ fn create_base_materials(
             perceptual_roughness: 0.22,
             ..default()
         }),
-        beacon: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.32, 0.18),
-            emissive: LinearRgba::new(4.0, 1.1, 0.4, 1.0),
-            ..default()
-        }),
         fusion_spire: materials.add(StandardMaterial {
             base_color: Color::srgb(0.65, 0.92, 1.0),
             emissive: LinearRgba::new(1.2, 3.2, 4.5, 1.0),
@@ -184,6 +199,9 @@ fn spawn_colony_base_cluster(
     root_tf: Transform,
 ) -> Entity {
     let mats = create_base_materials(materials, is_domed_colony);
+    let pad_beacon_mats: [Handle<StandardMaterial>; 4] =
+        std::array::from_fn(|_| create_beacon_material(materials));
+    let comm_beacon_mat = create_beacon_material(materials);
     let dome_mesh = meshes.add(Sphere::new(1.0).mesh().uv(20, 12));
     let cyl_mesh = meshes.add(Cylinder::new(1.0, 1.0));
     let panel_mesh = meshes.add(Cuboid::new(1.0, 0.06, 0.45));
@@ -272,14 +290,14 @@ fn spawn_colony_base_cluster(
                     Transform::from_xyz(px, 0.08, pz).with_scale(Vec3::new(1.85, 0.16, 1.85)),
                     NotShadowCaster,
                 ));
-                for b in 0..4 {
+                for (b, beacon_mat) in pad_beacon_mats.into_iter().enumerate() {
                     let a = (b as f32) * TAU * 0.25;
                     parent.spawn((
                         SurfaceBaseBeacon {
                             phase_offset: (b as f32) * 1.1,
                         },
                         Mesh3d(beacon_mesh.clone()),
-                        MeshMaterial3d(mats.beacon.clone()),
+                        MeshMaterial3d(beacon_mat),
                         Transform::from_xyz(px + a.cos() * 1.72, 0.24, pz + a.sin() * 1.72)
                             .with_scale(Vec3::splat(0.55)),
                         NotShadowCaster,
@@ -299,7 +317,7 @@ fn spawn_colony_base_cluster(
                 parent.spawn((
                     SurfaceBaseBeacon { phase_offset: 0.0 },
                     Mesh3d(beacon_mesh.clone()),
-                    MeshMaterial3d(mats.beacon.clone()),
+                    MeshMaterial3d(comm_beacon_mat),
                     Transform::from_xyz(tx, 3.9, tz),
                     NotShadowCaster,
                 ));
@@ -407,9 +425,10 @@ pub fn sync_surface_colony_bases(
         let anchor_unspun = (safe_n + east * 0.0045 + north * 0.0075).normalize_or_zero();
         let world_up = (spin_rot * anchor_unspun).normalize_or_zero();
         let base_unit_scale = (vis_rad * 0.00055).max(1e-6);
+        let spin_pole = spin_dir.as_vec3();
         let root_tf = Transform {
             translation: planet_pos + world_up * (vis_rad * 1.0002),
-            rotation: compute_base_tangent_rotation(world_up),
+            rotation: compute_base_tangent_rotation_with_axis(world_up, spin_pole),
             scale: Vec3::splat(base_unit_scale),
         };
         let root_ent = spawn_colony_base_cluster(
@@ -427,15 +446,18 @@ pub fn sync_surface_colony_bases(
     } else if let Some(root_ent) = base_state.root_entity {
         let world_up = (spin_rot * base_state.anchor_unspun).normalize_or_zero();
         let base_unit_scale = (vis_rad * 0.00055).max(1e-6);
+        let spin_pole = spin_dir.as_vec3();
         if let Ok(mut root_tf) = root_tf_query.get_mut(root_ent) {
             root_tf.translation = planet_pos + world_up * (vis_rad * 1.0002);
-            root_tf.rotation = compute_base_tangent_rotation(world_up);
+            root_tf.rotation = compute_base_tangent_rotation_with_axis(world_up, spin_pole);
             root_tf.scale = Vec3::splat(base_unit_scale);
         }
     }
 
-    // Pulse comm tower and landing pad beacon lights
-    let elapsed_secs = time.elapsed_secs();
+    // Pulse comm tower and landing pad beacon lights (pauses cleanly when SimTime is paused)
+    let elapsed_secs = sim_time
+        .as_deref()
+        .map_or_else(|| time.elapsed_secs(), |st| st.visual_time_secs);
     for (beacon, mat_handle) in beacons_query.iter() {
         if let Some(mut mat) = materials.get_mut(&mat_handle.0) {
             let pulse = 0.35 + 0.65 * (elapsed_secs * 3.4 + beacon.phase_offset).sin().max(0.0);

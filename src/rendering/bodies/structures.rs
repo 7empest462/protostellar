@@ -115,12 +115,21 @@ fn compute_ring_geometry(
     }
 }
 
+type RingChildQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static mut Transform,
+        &'static MeshMaterial3d<RingMaterial>,
+    ),
+    (With<VisualRingChild>, Without<CelestialBody>),
+>;
+
 fn update_existing_ring_children(
     opt_children: Option<&Children>,
-    ring_children_query: &mut Query<
-        (&mut Transform, &MeshMaterial3d<RingMaterial>),
-        (With<VisualRingChild>, Without<CelestialBody>),
-    >,
+    ring_children_query: &mut RingChildQuery,
     ring_materials: &mut Assets<RingMaterial>,
     ring_sys: &PlanetaryRingSystem,
     geom: &RingVisualGeometry,
@@ -129,7 +138,7 @@ fn update_existing_ring_children(
     let mut found = false;
     if let Some(children) = opt_children {
         for child in children.iter() {
-            if let Ok((mut transform, mat_handle)) = ring_children_query.get_mut(child) {
+            if let Ok((_, _, mut transform, mat_handle)) = ring_children_query.get_mut(child) {
                 found = true;
                 let target_scale = Vec3::new(geom.outer_scale, 1.0, geom.outer_scale);
                 if transform.scale != target_scale {
@@ -252,10 +261,7 @@ pub fn sync_planetary_rings(
         With<VisualBody>,
     >,
     stars_query: Query<(&SimPosition, &CelestialBody)>,
-    mut ring_children_query: Query<
-        (&mut Transform, &MeshMaterial3d<RingMaterial>),
-        (With<VisualRingChild>, Without<CelestialBody>),
-    >,
+    mut ring_children_query: RingChildQuery,
 ) {
     let elapsed_secs = sim_time
         .as_deref()
@@ -337,6 +343,15 @@ pub fn sync_planetary_rings(
                 &geom,
                 elapsed_secs,
             );
+        }
+    }
+
+    // Despawn orphaned ring meshes whose host lost PlanetaryRingSystem or VisualBody
+    for (ring_ent, child_of, _, _) in ring_children_query.iter() {
+        if !planets_with_rings_query.contains(child_of.parent())
+            && let Ok(mut cmd) = commands.get_entity(ring_ent)
+        {
+            cmd.try_despawn();
         }
     }
 }

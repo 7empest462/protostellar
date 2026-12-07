@@ -625,6 +625,7 @@ fn test_viewport_hotkeys_escape_priority_stack() {
                 None,
                 None,
                 None,
+                None,
             );
         };
 

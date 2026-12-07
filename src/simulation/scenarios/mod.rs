@@ -433,6 +433,9 @@ pub struct ScenarioResetResources<'w, 's> {
         Option<Res<'w, crate::gpu::gmc_fluid::GmcCollapseEventReceiver>>,
         Option<ResMut<'w, crate::simulation::geology::types::TimelineScrubber>>,
         Option<ResMut<'w, crate::rendering::origin::RenderOrigin>>,
+        Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
+        Option<ResMut<'w, crate::simulation::interstellar::InterstellarLineage>>,
+        Option<ResMut<'w, crate::rendering::surface_bases::SurfaceColonyBaseState>>,
     ),
     #[allow(
         clippy::type_complexity,
@@ -448,6 +451,7 @@ pub struct ScenarioResetResources<'w, 's> {
                 With<crate::simulation::neutron_stars::AlfvenBlastWave>,
                 With<crate::rendering::effects::supernova::SupernovaVisualShell>,
                 With<crate::rendering::surface_terrain::PlanetarySurfaceTerrainRoot>,
+                With<crate::rendering::surface_bases::SurfaceColonyBaseRoot>,
                 With<crate::simulation::probes::SpaceProbe>,
                 With<crate::rendering::effects::CivilizationVisualMarker>,
             )>,
@@ -556,6 +560,16 @@ pub fn clear_transient_pools_and_entities(
     }
     if let Some(origin) = extra.gpu_and_reload.5.as_mut() {
         origin.0 = bevy::math::DVec3::ZERO;
+    }
+    if let Some(obs) = extra.gpu_and_reload.6.as_mut() {
+        let was_open = obs.is_open;
+        **obs = crate::simulation::observatory::ObservatoryState {
+            is_open: was_open,
+            ..Default::default()
+        };
+    }
+    if let Some(base_state) = extra.gpu_and_reload.8.as_mut() {
+        **base_state = crate::rendering::surface_bases::SurfaceColonyBaseState::default();
     }
 }
 
@@ -762,6 +776,16 @@ pub fn handle_load_scenario_events(
         }
     }
     clear_transient_pools_and_entities(&mut commands, &mut reset_res);
+    if let Some(ref mut lineage) = reset_res.gpu_and_reload.7 {
+        lineage.active_outbound_destination = None;
+        if lineage
+            .pending_arrival
+            .as_ref()
+            .is_some_and(|p| p.destination != preset)
+        {
+            lineage.pending_arrival = None;
+        }
+    }
 
     reset_scenario_simulation_state(
         &mut sim_time,

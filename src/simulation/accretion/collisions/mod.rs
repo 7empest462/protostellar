@@ -18,6 +18,7 @@ use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
 use crate::simulation::components::*;
+use crate::simulation::relativity::RelativisticState;
 use crate::simulation::resources::*;
 use crate::utils::constants::*;
 
@@ -28,6 +29,7 @@ use super::impact_regimes::{
 
 fn collect_collision_snapshots(
     bodies_query: &AccretionQuery,
+    rel_query: &Query<(), With<RelativisticState>>,
     snapshots: &mut Vec<BodySnapshot>,
 ) -> (f64, f64) {
     let mut star_mass = 1.0;
@@ -55,6 +57,7 @@ fn collect_collision_snapshots(
             name: String::new(),
             is_central: star.is_some(),
             satellite_parent: sat.map(|s| s.parent),
+            has_relativistic_state: rel_query.contains(e),
         });
     }
     (star_mass, max_nonstar_speed)
@@ -76,7 +79,7 @@ pub fn process_accretion_and_collisions(
     mut bounce_events: MessageWriter<CollisionBounceEvent>,
     mut roche_events: MessageWriter<RocheDisruptionEvent>,
     mut tde_events: Option<MessageWriter<TidalDisruptionEvent>>,
-    mut bodies_query: AccretionQuery,
+    (mut bodies_query, rel_query): (AccretionQuery, Query<(), With<RelativisticState>>),
     mut snapshots: Local<Vec<BodySnapshot>>,
     mut merged_away: Local<FxHashSet<Entity>>,
     mut newly_formed_moons: Local<FxHashSet<Entity>>,
@@ -86,7 +89,8 @@ pub fn process_accretion_and_collisions(
         return;
     }
 
-    let (star_mass, max_nonstar_speed) = collect_collision_snapshots(&bodies_query, &mut snapshots);
+    let (star_mass, max_nonstar_speed) =
+        collect_collision_snapshots(&bodies_query, &rel_query, &mut snapshots);
 
     let raw_dt_yr = if sim_time.current_dt_yr > 0.0 {
         sim_time.current_dt_yr
@@ -564,16 +568,24 @@ fn handle_parent_satellite_close_encounter(
     }
 }
 
+/// Returns `true` for stellar-mass compact remnant pairs with [`RelativisticState`] that are
+/// governed by Peters GW inspiral & coalescence in `update_relativity_evolution` rather than
+/// Newtonian swept-chord accretion (SMBH mergers >= 1,000 M☉ and non-GR collisions stay here).
+#[inline]
+fn is_gr_deferred_remnant_pair(b1: &BodySnapshot, b2: &BodySnapshot) -> bool {
+    b1.body_type.is_remnant()
+        && b2.body_type.is_remnant()
+        && (b1.has_relativistic_state || b2.has_relativistic_state)
+        && b1.mass.max(b2.mass) < 1_000.0
+}
+
 fn process_body_pair(
     ctx: &mut CollisionContext,
     config: &SimulationConfig,
     b1: &mut BodySnapshot,
     b2: &mut BodySnapshot,
 ) {
-    // Stellar-mass compact remnant pairs (WD-WD, NS-NS, NS-BH, stellar BBH) are governed by
-    // General Relativistic Peters GW inspiral & coalescence in `update_relativity_evolution`
-    // rather than Newtonian swept-chord accretion (SMBH galaxy mergers >= 1000 M_sun remain here).
-    if b1.body_type.is_remnant() && b2.body_type.is_remnant() && b1.mass.max(b2.mass) < 1_000.0 {
+    if is_gr_deferred_remnant_pair(b1, b2) {
         return;
     }
 

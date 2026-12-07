@@ -149,7 +149,9 @@ pub fn handle_launch_interstellar_ark_events(
     mut commands: Commands,
     mut events: MessageReader<LaunchInterstellarArkEvent>,
     mut lineage: ResMut<InterstellarLineage>,
+    active_scenario: Option<Res<ActiveScenarioState>>,
     sim_time: Res<SimTime>,
+    mut probe_counter: Option<ResMut<crate::simulation::probes::ProbeCounter>>,
     opt_prog: Option<Res<crate::simulation::economy::ProgressionState>>,
     mut toast: Option<ResMut<NotificationToast>>,
     dyson_stars: Query<&DysonSwarm, With<CentralStar>>,
@@ -162,6 +164,19 @@ pub fn handle_launch_interstellar_ark_events(
 
     for ev in events.read() {
         if !is_valid_interstellar_destination(ev.destination) {
+            continue;
+        }
+        if active_scenario
+            .as_deref()
+            .is_some_and(|s| s.current_preset == ev.destination)
+        {
+            if let Some(ref mut t) = toast {
+                t.message = format!(
+                    "🚀 Already in {} — choose a different star system!",
+                    ev.destination.short_label()
+                );
+                t.timer = 3.5;
+            }
             continue;
         }
         let Ok((origin_body, origin_pos, opt_civ)) = worlds.get(ev.origin_world) else {
@@ -191,8 +206,13 @@ pub fn handle_launch_interstellar_ark_events(
         let launch_pos = origin_pos.0 + outward * 0.05;
         let launch_vel = outward * 6.5;
 
-        let mut probe =
-            SpaceProbe::new(ProbeType::InterstellarArk, 9000 + lineage.hop_history.len());
+        let next_id = if let Some(ref mut ctr) = probe_counter {
+            ctr.0 += 1;
+            ctr.0
+        } else {
+            9000 + lineage.hop_history.len()
+        };
+        let mut probe = SpaceProbe::new(ProbeType::InterstellarArk, next_id);
         probe.deep_space_escape = true;
         probe.manual_speed_boost = 4.5;
         probe.guidance_mode = ProbeGuidanceMode::FastKinematic;
@@ -245,21 +265,30 @@ pub fn monitor_outbound_interstellar_ark_jump(
     mut lineage: ResMut<InterstellarLineage>,
     active_scenario: Res<ActiveScenarioState>,
     sim_time: Res<SimTime>,
+    time_warp: Option<Res<crate::simulation::resources::TimeWarp>>,
     opt_science: Option<Res<ScienceData>>,
     opt_techs: Option<Res<UnlockedTechs>>,
     mut load_events: MessageWriter<LoadScenarioEvent>,
     stars: Query<&SimPosition, With<CentralStar>>,
-    arks: Query<(&SpaceProbe, &SimPosition)>,
+    arks: Query<(&SpaceProbe, &SimPosition, Option<&FlightComputer>)>,
 ) {
+    if time_warp
+        .as_deref()
+        .is_some_and(|tw| tw.is_paused && !tw.step_once)
+    {
+        return;
+    }
     let Some(destination) = lineage.active_outbound_destination else {
         return;
     };
     let star_pos = stars.iter().next().map_or(DVec3::ZERO, |p| p.0);
 
-    let escaped = arks.iter().any(|(probe, pos)| {
+    let escaped = arks.iter().any(|(probe, pos, opt_fc)| {
+        let launch_r = opt_fc.map_or(0.0, |fc| (fc.launch_pos - star_pos).length());
+        let escape_threshold = INTERSTELLAR_JUMP_ESCAPE_RADIUS_AU.max(launch_r + 2.0);
         probe.probe_type == ProbeType::InterstellarArk
             && probe.deep_space_escape
-            && (pos.0 - star_pos).length() >= INTERSTELLAR_JUMP_ESCAPE_RADIUS_AU
+            && (pos.0 - star_pos).length() >= escape_threshold
     });
     if !escaped {
         return;

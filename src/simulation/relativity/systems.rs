@@ -645,10 +645,18 @@ fn apply_relativistic_coalescence_outcome(
 ) {
     let mut merged_name = format!("Merged {remnant_type:?} ({remnant_mass:.2} M☉)");
     let mut updated_body_in_place = false;
-    if let Some((_, mut s_pos, mut s_vel, mut s_mass, mut s_rad, mut opt_s_body, mut opt_kerr, _)) =
-        star_query
-            .iter_mut()
-            .find(|(star_e, ..)| *star_e == host_entity)
+    if let Some((
+        _,
+        mut s_pos,
+        mut s_vel,
+        mut s_mass,
+        mut s_rad,
+        mut opt_s_body,
+        mut opt_kerr,
+        mut opt_s_rel,
+    )) = star_query
+        .iter_mut()
+        .find(|(star_e, ..)| *star_e == host_entity)
     {
         let total_m = (s_mass.0 + companion_mass).max(1e-12);
         s_pos.0 = (s_pos.0 * s_mass.0 + companion_pos * companion_mass) / total_m;
@@ -668,6 +676,14 @@ fn apply_relativistic_coalescence_outcome(
         }
         if let Some(ref mut kerr) = opt_kerr {
             kerr.recalculate(remnant_mass);
+        }
+        if let Some(ref mut s_rel) = opt_s_rel {
+            s_rel.gw_luminosity_watts = 0.0;
+            s_rel.gw_frequency_hz = 0.0;
+            s_rel.gw_strain = 0.0;
+            s_rel.is_coalescing = false;
+            s_rel.inspiral_timescale_yr = f64::INFINITY;
+            s_rel.orbital_decay_rate_au_per_myr = 0.0;
         }
     }
 
@@ -963,9 +979,16 @@ pub fn update_relativity_evolution(
         }
     }
 
-    if let Some((_, comp_rel)) = central_telemetry
-        && let Some((_, _, _, _, _, _, _, Some(mut star_rel))) = star_query.iter_mut().next()
-    {
-        *star_rel = comp_rel;
+    if let Some((_, _, _, _, _, _, _, Some(mut star_rel))) = star_query.iter_mut().next() {
+        if let Some((_, comp_rel)) = central_telemetry {
+            *star_rel = comp_rel;
+        } else {
+            star_rel.gw_luminosity_watts = 0.0;
+            star_rel.gw_frequency_hz = 0.0;
+            star_rel.gw_strain = 0.0;
+            star_rel.is_coalescing = false;
+            star_rel.inspiral_timescale_yr = f64::INFINITY;
+            star_rel.orbital_decay_rate_au_per_myr = 0.0;
+        }
     }
 }

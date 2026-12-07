@@ -49,6 +49,7 @@ pub fn probe_navigation_system(
     config: Option<Res<SimulationConfig>>,
     opt_techs: Option<Res<crate::simulation::economy::UnlockedTechs>>,
     opt_expansion_policy: Option<Res<crate::simulation::biology::CivilizationExpansionPolicy>>,
+    mut lineage: Option<ResMut<crate::simulation::interstellar::InterstellarLineage>>,
     mut toast: Option<ResMut<NotificationToast>>,
 ) {
     let is_paused = time_warp.is_paused && !time_warp.step_once;
@@ -109,6 +110,7 @@ pub fn probe_navigation_system(
                 config.as_deref(),
                 opt_techs.as_deref(),
                 opt_expansion_policy.as_deref(),
+                &mut lineage,
                 &mut toast,
             );
         } else {
@@ -149,6 +151,7 @@ fn step_targeted_probe(
     config: Option<&SimulationConfig>,
     opt_techs: Option<&crate::simulation::economy::UnlockedTechs>,
     opt_expansion_policy: Option<&crate::simulation::biology::CivilizationExpansionPolicy>,
+    lineage: &mut Option<ResMut<crate::simulation::interstellar::InterstellarLineage>>,
     toast: &mut Option<ResMut<NotificationToast>>,
 ) {
     let distance = (target_pos.0 - probe_pos.0).length();
@@ -203,6 +206,7 @@ fn step_targeted_probe(
             opt_directive,
             opt_expansion_policy,
             &mut opt_bio,
+            lineage,
             toast,
         );
     }

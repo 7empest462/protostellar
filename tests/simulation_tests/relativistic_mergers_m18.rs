@@ -377,3 +377,82 @@ fn m18_scenario_presets_expose_metadata_and_camera_poses() {
         assert!(dist > 0.0 && dist < 0.01);
     }
 }
+
+#[test]
+fn m18_compact_kepler_orbit_stays_bound_below_1e5_au() {
+    use protostellar::simulation::physics::kepler_drift_body;
+    use protostellar::utils::constants::G_ASTRO;
+
+    let m_bh = 9.0;
+    let m_ns = 1.4;
+    let r0 = 5.0e-6; // Below the old 1e-5 AU bailout floor!
+    let v_circ = (G_ASTRO * (m_bh + m_ns) / r0).sqrt();
+    let mut pos = DVec3::new(r0, 0.0, 0.0);
+    let mut vel = DVec3::new(0.0, 0.0, v_circ);
+    let dt_yr = 1.0e-10;
+
+    for _ in 0..50 {
+        kepler_drift_body(&mut pos, &mut vel, DVec3::ZERO, m_bh, m_ns, dt_yr);
+    }
+
+    let r_final = pos.length();
+    assert!(
+        (r_final - r0).abs() / r0 < 1e-4,
+        "Compact NS-BH orbit at 5e-6 AU must stay circular & bound under Kepler drift (r0={r0}, r_final={r_final})"
+    );
+}
+
+#[test]
+fn m18_post_merger_lone_star_zeroes_gw_chirp_strain() {
+    use protostellar::simulation::resources::TimeWarp;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(SimTime {
+            current_dt_yr: 1.0e-6,
+            ..default()
+        })
+        .insert_resource(TimeWarp::default())
+        .init_resource::<SimulationConfig>()
+        .init_resource::<RelativityConfig>()
+        .add_message::<GravitationalWaveMergerEvent>()
+        .add_message::<SupernovaEvent>()
+        .add_systems(Update, update_relativity_evolution);
+
+    let survivor = app
+        .world_mut()
+        .spawn((
+            CentralStar,
+            CelestialBody {
+                name: "Remnant BH".into(),
+                body_type: BodyType::BlackHole,
+            },
+            Mass(10.0),
+            Radius(2.0e-7),
+            SimPosition(DVec3::ZERO),
+            SimVelocity(DVec3::ZERO),
+            SimAcceleration(DVec3::ZERO),
+            Temperature(10.0),
+            Luminosity(0.0),
+            Composition::metal_rich(),
+            RelativisticState {
+                gw_frequency_hz: 420.0,
+                gw_strain: 1.0e-18,
+                gw_luminosity_watts: 1.0e48,
+                ..default()
+            },
+        ))
+        .id();
+
+    app.update();
+
+    let rel = app.world().get::<RelativisticState>(survivor).unwrap();
+    assert_eq!(
+        rel.gw_frequency_hz, 0.0,
+        "Surviving lone remnant must zero GW chirp frequency post-merger"
+    );
+    assert_eq!(
+        rel.gw_strain, 0.0,
+        "Surviving lone remnant must zero GW strain amplitude post-merger"
+    );
+}

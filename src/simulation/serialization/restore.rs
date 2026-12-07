@@ -248,9 +248,6 @@ fn insert_extra_body_components(cmd: &mut EntityCommands, save: &CelestialBodySa
     if let Some(rw) = save.ringworld_segments {
         cmd.insert(rw);
     }
-    if let Some(beam) = save.dyson_power_beam.clone() {
-        cmd.insert(beam);
-    }
     if let Some(tail) = save.atmospheric_escape_tail {
         cmd.insert(tail);
     }
@@ -344,6 +341,9 @@ pub(super) fn restore_progression_and_events(
     save_data: &SystemSaveData,
     reset_res: &mut crate::simulation::scenarios::ScenarioResetResources,
 ) {
+    if let Some(ref mut lineage) = reset_res.gpu_and_reload.7 {
+        **lineage = save_data.interstellar_lineage.clone().unwrap_or_default();
+    }
     if let Some(ref saved) = save_data.progression {
         if let Some(ref mut science) = reset_res.science {
             **science = saved.science_data.clone();
@@ -568,6 +568,18 @@ fn insert_linked_hazards_and_fields(
         );
         if let Ok(mut cmd) = commands.get_entity(ent) {
             cmd.insert(impactor);
+        }
+    }
+
+    if let Some(mut beam) = body_save.dyson_power_beam.clone() {
+        beam.target_entity = resolve_saved_entity(
+            body_save.dyson_power_beam_target_id,
+            &beam.target_name,
+            id_to_entity,
+            name_to_entity,
+        );
+        if let Ok(mut cmd) = commands.get_entity(ent) {
+            cmd.insert(beam);
         }
     }
 }

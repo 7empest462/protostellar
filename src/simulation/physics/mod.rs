@@ -583,6 +583,17 @@ fn compute_effective_softening_au(
     disk_params: &DiskParameters,
     config: &SimulationConfig,
 ) -> f64 {
+    let is_relativistic_compact = scenario_state.is_some_and(|s| {
+        matches!(
+            s.current_preset,
+            ScenarioPreset::RelativisticBinary
+                | ScenarioPreset::BinaryWhiteDwarfTypeIa
+                | ScenarioPreset::NeutronStarBlackHoleMerger
+        )
+    });
+    if is_relativistic_compact {
+        return 1e-8;
+    }
     let is_compact_system = scenario_state
         .is_some_and(|s| s.current_preset == ScenarioPreset::Trappist1System)
         || (disk_params.central_star_mass < 0.25 && disk_params.outer_radius_au < 1.0);

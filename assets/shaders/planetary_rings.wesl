@@ -21,6 +21,10 @@ var<uniform> ring: RingUniforms;
 
 const PI: f32 = 3.14159265359;
 
+fn sq_f32(x: f32) -> f32 {
+    return x * x;
+}
+
 fn hash11(p: f32) -> f32 {
     let p3 = fract(p * 0.1031);
     let p4 = p3 * (p3 + 33.33);
@@ -107,8 +111,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let t = u / 0.24;
         var dens_c = mix(0.05, 0.23, smoothstep(0.0, 0.85, t)) * (0.55 + med_tracks * 0.30 + fine_tracks * 0.25);
         // Colombo & Maxwell narrow translucent gaps + eccentric ringlets inside C Ring
-        let maxwell_gap = 1.0 - 0.85 * exp(-pow((u - 0.165) / 0.0055, 2.0));
-        let colombo_gap = 1.0 - 0.72 * exp(-pow((u - 0.065) / 0.0045, 2.0));
+        let maxwell_gap = 1.0 - 0.85 * exp(-sq_f32((u - 0.165) / 0.0055));
+        let colombo_gap = 1.0 - 0.72 * exp(-sq_f32((u - 0.065) / 0.0045));
         dens_c *= maxwell_gap * colombo_gap;
         base_density = dens_c;
         ring_tone = mix(vec3<f32>(0.29, 0.23, 0.16), vec3<f32>(0.45, 0.37, 0.25), t * 0.70 + med_tracks * 0.30);
@@ -147,7 +151,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // Steep razor-crisp edges at B-ring outer boundary and A-ring inner boundary
         let edge_wall = smoothstep(0.0, 0.055, t) * (1.0 - smoothstep(0.945, 1.0, t));
         // Subtle narrow Huygens Ringlet nestled just inside the inner Cassini edge
-        let huygens_ringlet = 0.15 * exp(-pow((t - 0.15) / 0.032, 2.0));
+        let huygens_ringlet = 0.15 * exp(-sq_f32((t - 0.15) / 0.032));
         let floor_dust = (1.0 - edge_wall * 0.985) * 0.10 + 0.014 * (0.5 + fine_tracks * 0.5);
         base_density = floor_dust + huygens_ringlet;
         ring_tone = mix(vec3<f32>(0.24, 0.20, 0.14), vec3<f32>(0.64, 0.54, 0.36), clamp(huygens_ringlet * 4.0, 0.0, 1.0));
@@ -156,7 +160,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // 4. A Ring (Outer Main Ring: 0.715 to 0.935)
     else if (u < 0.935) {
         let t = (u - 0.715) / (0.935 - 0.715);
-        let a_inner_bright = 1.0 + 0.16 * exp(-pow((t - 0.07) / 0.09, 2.0));
+        let a_inner_bright = 1.0 + 0.16 * exp(-sq_f32((t - 0.07) / 0.09));
         var density_a = 0.62 * a_inner_bright * (0.68 + med_tracks * 0.24 + fine_tracks * 0.20 + groove_wave * 0.12 + spiral_wave * 0.10);
 
         // Encke Gap (Pan shepherd moon razor-clean lane around u = 0.865 to 0.879)
@@ -190,7 +194,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // 6. F Ring / Delicate Gossamer Shepherd-Moon Outer Thread (0.974 to 1.00)
     else {
         let braid = mix(0.88, sin(theta * 9.0 - time * 0.4 + sin(theta * 3.0) * 1.5) * 0.22 + 0.78, graze_lod);
-        let f_core = exp(-pow((u - 0.985) / 0.0032, 2.0));
+        let f_core = exp(-sq_f32((u - 0.985) / 0.0032));
         base_density = f_core * 0.34 * (0.65 + fine_tracks * 0.35) * braid;
         ring_tone = vec3<f32>(0.84, 0.74, 0.52);
         fine_dust_fraction = 0.92;
@@ -213,7 +217,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let g_center = gap_centers[g];
         let g_hw = gap_half_widths[g];
         if (g_center > 0.02 && g_center < 0.98 && g_hw > 0.001) {
-            let phase_freq = 14.0 + f32(g) * 5.0;
+            let phase_freq = 14.0 + f32(g) * 4.0;
             let wake_amp = min(g_hw * 0.22, 0.0022) * micro_lod;
             let wake_shift = sin(theta * phase_freq - time * (0.45 + 0.12 * f32(g))) * wake_amp;
             let du = abs((u + wake_shift) - g_center);

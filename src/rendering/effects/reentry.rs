@@ -75,7 +75,10 @@ pub fn compute_reentry_plasma_intensity(
 )]
 pub fn draw_atmospheric_reentry_trails(
     mut gizmos: Gizmos,
-    time: Res<Time>,
+    (time, sim_time): (
+        Res<Time>,
+        Option<Res<crate::simulation::resources::SimTime>>,
+    ),
     config: Res<SimulationConfig>,
     player_state: Res<PlayerInteractionState>,
     opt_origin: Option<Res<RenderOrigin>>,
@@ -83,6 +86,7 @@ pub fn draw_atmospheric_reentry_trails(
     targets_query: Query<
         (
             &SimPosition,
+            Option<&SimVelocity>,
             &Radius,
             &CelestialBody,
             Option<&Transform>,
@@ -96,10 +100,12 @@ pub fn draw_atmospheric_reentry_trails(
     }
 
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
-    let elapsed = time.elapsed_secs();
+    let elapsed = sim_time
+        .as_deref()
+        .map_or_else(|| time.elapsed_secs(), |st| st.visual_time_secs);
 
     for (probe, computer, probe_pos, probe_vel) in probes_query.iter() {
-        let Ok((target_pos, target_rad, target_body, opt_tf, Some(vol))) =
+        let Ok((target_pos, opt_target_vel, target_rad, target_body, opt_tf, Some(vol))) =
             targets_query.get(computer.target_entity)
         else {
             continue;
@@ -125,7 +131,8 @@ pub fn draw_atmospheric_reentry_trails(
         let probe_world = origin.to_render(probe_pos.0);
         let planet_world = origin.to_render(target_pos.0);
         let radial_out = (probe_world - planet_world).normalize_or_zero();
-        let vel_dir = probe_vel.0.as_vec3().normalize_or_zero();
+        let rel_vel = probe_vel.0 - opt_target_vel.map_or(bevy::math::DVec3::ZERO, |v| v.0);
+        let vel_dir = rel_vel.as_vec3().normalize_or_zero();
         // Descent axis points forward along entry vector (inward toward surface if retro-braking)
         let entry_dir = if probe.landing_altitude_frac > 0.005 {
             (-radial_out).normalize_or_zero()

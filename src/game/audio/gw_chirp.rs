@@ -19,7 +19,7 @@ use crate::simulation::components::{CelestialBody, Mass};
 use crate::simulation::relativity::{
     CompactMergerKind, GravitationalWaveMergerEvent, KerrBlackHole, RelativisticState,
 };
-use crate::simulation::resources::SimTime;
+use crate::simulation::resources::{SimTime, TimeWarp};
 use crate::simulation::scenarios::ScenarioReloadGeneration;
 
 /// Reference fundamental frequency (Hz) of the looping quadrature GW inspiral carrier WAV.
@@ -240,6 +240,7 @@ pub fn update_live_gw_chirp_audio_system(
     mut commands: Commands,
     time: Res<Time>,
     sim_time: Option<Res<SimTime>>,
+    time_warp: Option<Res<TimeWarp>>,
     audio_state: Res<CosmicAudioState>,
     handles: Res<CosmicAudioHandles>,
     mut chirp_state: ResMut<GwChirpSynthState>,
@@ -251,7 +252,7 @@ pub fn update_live_gw_chirp_audio_system(
         Option<&KerrBlackHole>,
     )>,
     mut merger_events: MessageReader<GravitationalWaveMergerEvent>,
-    mut loop_sinks: Query<&mut AudioSink, With<GwChirpLoopPlayer>>,
+    mut loop_sinks: Query<(Entity, Option<&mut AudioSink>), With<GwChirpLoopPlayer>>,
     reload_gen: Option<Res<ScenarioReloadGeneration>>,
     mut last_reload_gen: Local<u64>,
 ) {
@@ -319,15 +320,17 @@ pub fn update_live_gw_chirp_audio_system(
         }
     }
 
-    // 3. Advance continuous synthesizer state
-    let dt = sim_time
+    // 3. Advance continuous synthesizer state (frozen cleanly while paused)
+    let is_paused = time_warp
         .as_deref()
-        .map_or_else(|| time.delta_secs(), |_| time.delta_secs());
+        .is_some_and(|tw| tw.is_paused && !tw.step_once);
+    let _ = sim_time;
+    let dt = if is_paused { 0.0 } else { time.delta_secs() };
     advance_gw_chirp_state(&mut chirp_state, dominant, dt);
 
-    // 4. Modulate or spawn the continuous quadrature GW inspiral oscillator sink
+    // 4. Modulate, deduplicate, or spawn the continuous quadrature GW inspiral oscillator sink
     let should_play_loop =
-        audio_state.enabled && chirp_state.active && chirp_state.strain_norm > 0.02;
+        !is_paused && audio_state.enabled && chirp_state.active && chirp_state.strain_norm > 0.02;
     let target_speed = (chirp_state.audible_freq_hz / GW_LOOP_BASE_FREQ_HZ).clamp(0.45, 5.5);
     let target_vol = if should_play_loop {
         (audio_state.master_volume * 0.42 * chirp_state.strain_norm).clamp(0.0, 0.85)
@@ -335,20 +338,27 @@ pub fn update_live_gw_chirp_audio_system(
         0.0
     };
 
-    let mut has_sink = false;
-    for mut sink in loop_sinks.iter_mut() {
-        has_sink = true;
-        if should_play_loop {
+    let mut kept_player = false;
+    for (ent, opt_sink) in loop_sinks.iter_mut() {
+        if !should_play_loop || kept_player {
+            if let Some(mut sink) = opt_sink {
+                sink.mute();
+                sink.set_volume(Volume::Linear(0.0));
+            }
+            if let Ok(mut cmd) = commands.get_entity(ent) {
+                cmd.try_despawn();
+            }
+            continue;
+        }
+        kept_player = true;
+        if let Some(mut sink) = opt_sink {
             sink.unmute();
             sink.set_volume(Volume::Linear(target_vol));
             sink.set_speed(target_speed);
-        } else {
-            sink.mute();
-            sink.set_volume(Volume::Linear(0.0));
         }
     }
 
-    if !has_sink
+    if !kept_player
         && should_play_loop
         && let Some(ref loop_handle) = handles.gw_inspiral_loop
     {

@@ -4,7 +4,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::rendering::materials::{RelativisticJetMaterial, RelativisticJetUniforms};
 use crate::simulation::components::*;
-use crate::simulation::resources::SimTime;
+use crate::simulation::resources::{SimTime, SimulationConfig};
 
 use super::VisualAssets;
 
@@ -63,7 +63,8 @@ fn compute_jet_mesh_scales(jet_state: &RelativisticJetState, visual_radius: f32)
     let total_len = jet_state.jet_length_au.max(visual_radius * 8.0).max(1e-7);
     let y_scale = (total_len / 50.0).max(1e-9);
     let r_base = (visual_radius * 0.35).clamp(1e-9, 1.5);
-    let max_r = (r_base + total_len * jet_state.opening_angle_rad.tan() * 0.55).max(r_base * 1.4);
+    // Match relativistic_jet.wesl envelope_r (1.0 + 0.20*t^2) so cone silhouette fades cleanly to rho -> 1.0
+    let max_r = (r_base + total_len * jet_state.opening_angle_rad.tan() * 1.18).max(r_base * 1.4);
     let xz_scale = (max_r / 6.5).max(1e-9);
     (xz_scale, y_scale)
 }
@@ -174,23 +175,37 @@ fn spawn_jet_hierarchy(
 fn auto_provision_relativistic_jet_states(
     commands: &mut Commands,
     compact_candidates: &Query<
-        (Entity, &CelestialBody, &Mass, Option<&SpinState>),
+        (
+            Entity,
+            &CelestialBody,
+            &Mass,
+            Option<&SpinState>,
+            Option<&ElectromagneticFieldState>,
+        ),
         (
             Without<RelativisticJetState>,
             Or<(With<CentralStar>, With<CelestialBody>)>,
         ),
     >,
 ) {
-    for (entity, body, mass, opt_spin) in compact_candidates.iter() {
+    for (entity, body, mass, opt_spin, opt_em) in compact_candidates.iter() {
         let auto_state = match body.body_type {
             BodyType::Pulsar | BodyType::QuarkStar => {
                 let period_s = opt_spin.map_or(0.00622, |s| {
                     (s.rotation_period_hours as f32 * 3600.0).max(0.001)
                 });
-                Some(RelativisticJetState::pulsar(period_s))
+                let mut state = RelativisticJetState::pulsar(period_s);
+                if let Some(em) = opt_em {
+                    if em.jet_length_au > 0.0 {
+                        state.jet_length_au = em.jet_length_au;
+                    }
+                    if em.magnetic_inclination_rad > 0.0 {
+                        state.precession_angle_rad = em.magnetic_inclination_rad.min(0.45);
+                    }
+                }
+                Some(state)
             }
             BodyType::Magnetar => Some(RelativisticJetState::magnetar()),
-            BodyType::QuasiStar => Some(RelativisticJetState::quasi_star()),
             BodyType::BlackHole if mass.0 >= 5.0 || body.name.contains("Black Hole") => {
                 Some(RelativisticJetState::black_hole(mass.0))
             }
@@ -306,6 +321,29 @@ fn spawn_missing_jet_hierarchies(
     }
 }
 
+fn resolve_jet_visual_radius(
+    body_type: BodyType,
+    opt_rad: Option<&Radius>,
+    opt_t: Option<&Transform>,
+    config: Option<&SimulationConfig>,
+) -> f32 {
+    let phys_r = opt_rad.map(|r| r.0);
+    if let Some(t) = opt_t {
+        let sx = t.scale.x;
+        let is_unsynced_default = (sx - 1.0).abs() < 1e-6 && phys_r.is_some_and(|r| r < 0.25);
+        if sx.is_finite() && sx > 1e-10 && !is_unsynced_default {
+            return sx;
+        }
+    }
+    if let Some(r) = phys_r {
+        config.map_or(r.max(1e-9) as f32, |c| {
+            c.calc_visual_radius_for_type(r, body_type)
+        })
+    } else {
+        0.05
+    }
+}
+
 /// Automatically provisions [`RelativisticJetState`] for compact remnants and synchronizes 3D meshes.
 #[allow(
     clippy::type_complexity,
@@ -316,10 +354,17 @@ pub fn sync_relativistic_jets(
     mut commands: Commands,
     sim_time: Option<Res<SimTime>>,
     visual_assets: Option<Res<VisualAssets>>,
+    config: Option<Res<SimulationConfig>>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     mut jet_materials: ResMut<Assets<RelativisticJetMaterial>>,
     compact_candidates: Query<
-        (Entity, &CelestialBody, &Mass, Option<&SpinState>),
+        (
+            Entity,
+            &CelestialBody,
+            &Mass,
+            Option<&SpinState>,
+            Option<&ElectromagneticFieldState>,
+        ),
         (
             Without<RelativisticJetState>,
             Or<(With<CentralStar>, With<CelestialBody>)>,
@@ -330,6 +375,7 @@ pub fn sync_relativistic_jets(
             Entity,
             &SimPosition,
             &CelestialBody,
+            Option<&Radius>,
             &RelativisticJetState,
             Option<&SpinState>,
             Option<&Transform>,
@@ -376,8 +422,8 @@ pub fn sync_relativistic_jets(
         ),
     > = active_jets
         .iter()
-        .map(|(e, pos, b, jet, spin, opt_t)| {
-            let vis_r = opt_t.map_or(0.06, |t| t.scale.x.max(1e-9));
+        .map(|(e, pos, b, opt_rad, jet, spin, opt_t)| {
+            let vis_r = resolve_jet_visual_radius(b.body_type, opt_rad, opt_t, config.as_deref());
             (e, (pos, b, jet, spin, vis_r))
         })
         .collect();

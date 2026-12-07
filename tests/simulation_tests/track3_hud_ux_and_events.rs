@@ -383,6 +383,7 @@ fn dispatch_hotkey(app: &mut App, key: KeyCode) {
                                     None,
                                     Some(&mut vis),
                                     None,
+                                    None,
                                 );
                             });
                         });

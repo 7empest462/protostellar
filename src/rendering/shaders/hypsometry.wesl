@@ -1,5 +1,9 @@
 import protostellar::rendering::shaders::noise::{noise, fbm, ridge_noise, voronoi3};
 
+fn sq_f32(x: f32) -> f32 {
+    return x * x;
+}
+
 struct CraterShadingResult {
     color: vec3<f32>,
     roughness: f32,
@@ -116,19 +120,19 @@ fn evaluate_canonical_terrestrial_elevation(p_surf: vec3<f32>, sub: f32) -> f32 
 
         let v_major = voronoi3(p * 6.5, 0.0);
         let c_major_bowl = -0.075 * smoothstep(0.22, 0.06, v_major.x);
-        let c_major_rim = 0.045 * exp(-pow((v_major.x - 0.23) / 0.055, 2.0));
+        let c_major_rim = 0.045 * exp(-sq_f32((v_major.x - 0.23) / 0.055));
         let v_med = voronoi3(p * 15.0 + vec3<f32>(2.3, -1.7, 0.9), 0.0);
         let c_med_bowl = -0.042 * smoothstep(0.20, 0.05, v_med.x);
-        let c_med_rim = 0.026 * exp(-pow((v_med.x - 0.21) / 0.05, 2.0));
+        let c_med_rim = 0.026 * exp(-sq_f32((v_med.x - 0.21) / 0.05));
         let crater_field = (c_major_bowl + c_major_rim + c_med_bowl + c_med_rim) * mix(1.0, 0.22, in_maria);
 
         let d_tycho = length(p - vec3<f32>(0.71, -0.68, -0.18));
         let tycho_elev = -0.055 * smoothstep(0.032, 0.010, d_tycho)
-            + 0.035 * exp(-pow((d_tycho - 0.036) / 0.010, 2.0))
+            + 0.035 * exp(-sq_f32((d_tycho - 0.036) / 0.010))
             + 0.022 * smoothstep(0.008, 0.0, d_tycho);
         let d_cop = length(p - vec3<f32>(0.92, 0.17, -0.34));
         let cop_elev = -0.050 * smoothstep(0.034, 0.011, d_cop)
-            + 0.032 * exp(-pow((d_cop - 0.038) / 0.011, 2.0))
+            + 0.032 * exp(-sq_f32((d_cop - 0.038) / 0.011))
             + 0.020 * smoothstep(0.009, 0.0, d_cop);
 
         return 0.44 + maria_dep + apennine_rim + spa_basin + farside_bulge + crater_field + tycho_elev + cop_elev + fbm(p * 9.0) * 0.11;
@@ -141,7 +145,7 @@ fn evaluate_canonical_terrestrial_elevation(p_surf: vec3<f32>, sub: f32) -> f32 
         let d_remb = length(pw - vec3<f32>(-0.12, -0.54, 0.83));
         let rembrandt = -0.11 * smoothstep(0.18, 0.06, d_remb);
         let v_merc = voronoi3(p * 11.5, 0.0);
-        let merc_craters = -0.055 * smoothstep(0.21, 0.05, v_merc.x) + 0.032 * exp(-pow((v_merc.x - 0.22) / 0.05, 2.0));
+        let merc_craters = -0.055 * smoothstep(0.21, 0.05, v_merc.x) + 0.032 * exp(-sq_f32((v_merc.x - 0.22) / 0.05));
         let lobate_scarps = smoothstep(0.60, 0.82, ridge_noise(p * 7.5 + vec3<f32>(fbm(p * 4.0) * 0.4))) * 0.10;
         return 0.42 + caloris + rembrandt + merc_craters + lobate_scarps + fbm(p * 9.0) * 0.11;
     } else if (sub == 5.0) {
@@ -157,7 +161,7 @@ fn evaluate_canonical_terrestrial_elevation(p_surf: vec3<f32>, sub: f32) -> f32 
         let groove = sin(dot(p, vec3<f32>(16.0, 28.0, -12.0)) + fbm(p * 5.0) * 5.2) * 0.028 * (1.0 - regio_mask);
         let v_reg = voronoi3(p * 10.5, 0.0);
         let reg_craters = (-0.052 * smoothstep(0.22, 0.05, v_reg.x)
-            + 0.032 * exp(-pow((v_reg.x - 0.23) / 0.045, 2.0))) * regio_mask;
+            + 0.032 * exp(-sq_f32((v_reg.x - 0.23) / 0.045))) * regio_mask;
         return 0.42 + groove + reg_craters + (fbm(p * 12.0) - 0.5) * 0.07;
     } else if (sub == 7.0) {
         // CALLISTO (Ancient Saturated Multi-Scale Craters + Valhalla & Asgard Multi-Ring Basins)
@@ -170,25 +174,25 @@ fn evaluate_canonical_terrestrial_elevation(p_surf: vec3<f32>, sub: f32) -> f32 
 
         let d_val = length(pw - vec3<f32>(0.78, 0.26, -0.57));
         let val_basin = -0.045 * smoothstep(0.11, 0.03, d_val)
-            + 0.030 * exp(-pow((d_val - 0.115) / 0.018, 2.0));
+            + 0.030 * exp(-sq_f32((d_val - 0.115) / 0.018));
         let val_rings = sin(d_val * 54.0) * exp(-d_val * 3.4) * 0.052
             * smoothstep(0.46, 0.10, d_val) * smoothstep(0.06, 0.12, d_val);
 
         let d_asg = length(pw - vec3<f32>(-0.52, 0.52, -0.68));
         let asg_basin = -0.035 * smoothstep(0.08, 0.02, d_asg)
-            + 0.024 * exp(-pow((d_asg - 0.085) / 0.015, 2.0));
+            + 0.024 * exp(-sq_f32((d_asg - 0.085) / 0.015));
         let asg_rings = sin(d_asg * 62.0) * exp(-d_asg * 4.5) * 0.038
             * smoothstep(0.30, 0.07, d_asg) * smoothstep(0.04, 0.09, d_asg);
 
         let v_lg = voronoi3(p * 7.5, 0.0);
         let c_lg = -0.085 * smoothstep(0.24, 0.06, v_lg.x)
-            + 0.052 * exp(-pow((v_lg.x - 0.25) / 0.050, 2.0));
+            + 0.052 * exp(-sq_f32((v_lg.x - 0.25) / 0.050));
         let v_md = voronoi3(p * 17.5 + vec3<f32>(2.7, -1.9, 1.3), 0.0);
         let c_md = -0.055 * smoothstep(0.22, 0.05, v_md.x)
-            + 0.036 * exp(-pow((v_md.x - 0.23) / 0.046, 2.0));
+            + 0.036 * exp(-sq_f32((v_md.x - 0.23) / 0.046));
         let v_sm = voronoi3(p * 36.0 + vec3<f32>(-1.4, 3.1, -2.6), 0.0);
         let c_sm = -0.030 * smoothstep(0.20, 0.04, v_sm.x)
-            + 0.022 * exp(-pow((v_sm.x - 0.21) / 0.042, 2.0));
+            + 0.022 * exp(-sq_f32((v_sm.x - 0.21) / 0.042));
 
         return 0.42 + val_basin + val_rings + asg_basin + asg_rings + c_lg + c_md + c_sm
             + (fbm(p * 12.0) - 0.5) * 0.07;
@@ -217,7 +221,7 @@ fn evaluate_canonical_terrestrial_elevation(p_surf: vec3<f32>, sub: f32) -> f32 
         let stripe_coord = pw.x * 18.0 + sin(pw.z * 7.5) * 0.7;
         let stripe_dist = abs(fract(stripe_coord * 0.5 + 0.5) - 0.5) * 2.0;
         let tiger_trench = -0.068 * smoothstep(0.18, 0.02, stripe_dist) * south_mask;
-        let tiger_flank = 0.032 * exp(-pow((stripe_dist - 0.22) / 0.08, 2.0)) * south_mask;
+        let tiger_flank = 0.032 * exp(-sq_f32((stripe_dist - 0.22) / 0.08)) * south_mask;
 
         // Long meridional tectonic chasmata (Samarkand & Harran Sulci) & fine ridged terrain
         let chasma_line = abs(pw.x + 0.18 * sin(pw.y * 4.2) + 0.12 * cos(pw.z * 3.5));
@@ -230,9 +234,9 @@ fn evaluate_canonical_terrestrial_elevation(p_surf: vec3<f32>, sub: f32) -> f32 
         let v_lg = voronoi3(p * 9.5, 0.0);
         let v_sm = voronoi3(p * 22.0 + vec3<f32>(1.9, -2.4, 0.8), 0.0);
         let craters = (-0.062 * smoothstep(0.22, 0.05, v_lg.x)
-            + 0.036 * exp(-pow((v_lg.x - 0.23) / 0.045, 2.0))
+            + 0.036 * exp(-sq_f32((v_lg.x - 0.23) / 0.045))
             - 0.034 * smoothstep(0.20, 0.04, v_sm.x)
-            + 0.020 * exp(-pow((v_sm.x - 0.21) / 0.042, 2.0))) * crater_hemi;
+            + 0.020 * exp(-sq_f32((v_sm.x - 0.21) / 0.042))) * crater_hemi;
 
         return 0.42 + tiger_trench + tiger_flank + chasma_trench + furrows + craters
             + (fbm(p * 12.0) - 0.5) * 0.035;
@@ -295,7 +299,7 @@ fn apply_gas_giant_impact_basin(
         let active_melt = melt_glow * effective_scar;
         if (active_melt > 0.05) {
             let acoustic_u = 0.8 + seismic_phase * 1.35;
-            let acoustic_ring = exp(-pow((u - acoustic_u) / 0.14, 2.0)) * active_melt * (1.0 - seismic_phase * 0.7);
+            let acoustic_ring = exp(-sq_f32((u - acoustic_u) / 0.14)) * active_melt * (1.0 - seismic_phase * 0.7);
             out_res.emissive += vec3<f32>(1.15, 0.55, 0.15) * acoustic_ring * 2.2;
         }
 
@@ -340,7 +344,7 @@ fn apply_ice_giant_impact_basin(
         let active_melt = melt_glow * effective_scar;
         if (active_melt > 0.05) {
             let wave_u = 0.75 + seismic_phase * 1.25;
-            let shock_ring = exp(-pow((u - wave_u) / 0.13, 2.0)) * active_melt * (1.0 - seismic_phase * 0.7);
+            let shock_ring = exp(-sq_f32((u - wave_u) / 0.13)) * active_melt * (1.0 - seismic_phase * 0.7);
             out_res.emissive += vec3<f32>(0.35, 0.88, 1.15) * shock_ring * 2.0;
         }
 

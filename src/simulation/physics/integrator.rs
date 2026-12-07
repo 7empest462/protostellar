@@ -71,7 +71,7 @@ pub fn is_body_bound_to_star(
     }
     let r_rel = pos - star_pos;
     let r = r_rel.length();
-    if r < 1e-5 || r > 50_000.0 {
+    if r < 1e-9 || r > 50_000.0 {
         return false;
     }
     let eff_body_mass = body_mass.max(0.0);
@@ -86,7 +86,7 @@ pub fn is_body_bound_to_star(
         return false;
     }
     let a = -mu / (2.0 * specific_energy);
-    if a <= 1e-5 || !a.is_finite() {
+    if a <= 1e-9 || !a.is_finite() {
         return false;
     }
     let e_vec = vel.cross(h_vec) / mu - r_rel / r;
@@ -123,7 +123,7 @@ pub fn kepler_drift_body(
     body_mass: f64,
     dt: f64,
 ) {
-    if star_mass <= 1e-12 || dt.abs() < 1e-12 {
+    if star_mass <= 1e-12 || dt.abs() < 1e-18 {
         *pos += *vel * dt;
         return;
     }
@@ -133,14 +133,14 @@ pub fn kepler_drift_body(
     let mu = G_ASTRO * (star_mass + eff_body_mass);
     let v_sq = vel.length_squared();
     let specific_energy = 0.5 * v_sq - mu / r;
-    if r < 1e-5 || r > 50_000.0 || specific_energy >= -1e-9 {
+    if r < 1e-9 || r > 50_000.0 || specific_energy >= -1e-9 {
         *pos += *vel * dt;
         return;
     }
     let a = -mu / (2.0 * specific_energy);
     let h_vec = r_rel.cross(*vel);
     let h = h_vec.length();
-    if a <= 1e-5 || !a.is_finite() || h < 1e-8 || !h.is_finite() {
+    if a <= 1e-9 || !a.is_finite() || h < 1e-8 || !h.is_finite() {
         *pos += *vel * dt;
         return;
     }
@@ -204,7 +204,7 @@ pub fn kepler_drift_body(
 
     let (sin_e1, cos_e1) = e1.sin_cos();
     let r1 = a * (1.0 - e * cos_e1);
-    if r1 < 1e-5 || !r1.is_finite() {
+    if r1 < 1e-9 || !r1.is_finite() {
         *pos += *vel * dt;
         return;
     }

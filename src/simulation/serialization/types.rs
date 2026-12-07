@@ -341,6 +341,8 @@ pub struct CelestialBodySave {
     #[serde(default)]
     pub dyson_power_beam: Option<crate::simulation::economy::DysonPowerBeam>,
     #[serde(default)]
+    pub dyson_power_beam_target_id: Option<u64>,
+    #[serde(default)]
     pub roche_lobe_overflow: Option<RocheLobeOverflowSave>,
     #[serde(default)]
     pub lhb_impactor: Option<LhbImpactorSave>,
@@ -420,6 +422,7 @@ impl Default for CelestialBodySave {
             space_elevator: None,
             ringworld_segments: None,
             dyson_power_beam: None,
+            dyson_power_beam_target_id: None,
             roche_lobe_overflow: None,
             lhb_impactor: None,
             bombardment_projectile: None,

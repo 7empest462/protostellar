@@ -270,6 +270,7 @@ pub struct Phase5SerializeQueries<'w, 's> {
         Option<Res<'w, crate::simulation::economy::UnlockedTechs>>,
         Option<Res<'w, crate::simulation::events::CosmicEventManager>>,
         Option<Res<'w, crate::simulation::campaign::CampaignState>>,
+        Option<Res<'w, crate::simulation::interstellar::InterstellarLineage>>,
     ),
 }
 
@@ -290,7 +291,16 @@ fn attach_phase5_body_components(
     save.shkadov_thruster = opt_shkadov.copied();
     save.space_elevator = opt_elev.copied();
     save.ringworld_segments = opt_rw.copied();
-    save.dyson_power_beam = opt_beam.cloned();
+    save.dyson_power_beam_target_id = opt_beam.and_then(|b| b.target_entity.map(Entity::to_bits));
+    save.dyson_power_beam = opt_beam.map(|b| {
+        let mut cloned = b.clone();
+        if let Some(t_ent) = cloned.target_entity
+            && let Some(fresh_name) = entity_to_name.get(&t_ent)
+        {
+            cloned.target_name.clone_from(fresh_name);
+        }
+        cloned
+    });
 
     save.is_gmc_promoted_system = opt_gmc.is_some();
     save.circumstellar_disk = opt_disk.copied();
@@ -592,7 +602,7 @@ fn build_campaign_save(queries: &Phase5SerializeQueries) -> Option<types::Campai
 }
 
 fn build_progression_save(queries: &Phase5SerializeQueries) -> Option<types::ProgressionSave> {
-    let (opt_prog, opt_science, opt_techs, opt_mgr, _) = &queries.progression;
+    let (opt_prog, opt_science, opt_techs, opt_mgr, _, _) = &queries.progression;
     if opt_prog.is_none() && opt_science.is_none() && opt_techs.is_none() && opt_mgr.is_none() {
         return None;
     }
@@ -658,6 +668,7 @@ pub fn handle_save_system_events(
         );
         save_data.progression = build_progression_save(&phase5_queries);
         save_data.campaign_state = build_campaign_save(&phase5_queries);
+        save_data.interstellar_lineage = phase5_queries.progression.5.as_deref().cloned();
 
         match save_system_to_file(&save_data, &path) {
             Ok(()) => {
@@ -839,6 +850,7 @@ pub fn handle_clipboard_seed_export_events(
         );
         save_data.progression = build_progression_save(&phase5_queries);
         save_data.campaign_state = build_campaign_save(&phase5_queries);
+        save_data.interstellar_lineage = phase5_queries.progression.5.as_deref().cloned();
 
         match encode_system_seed_json(&save_data) {
             Ok(seed) => {

@@ -651,6 +651,7 @@ fn test_kdtree_broadphase_matches_exhaustive_pair_search() {
         name: format!("Body-{bits}"),
         is_central: false,
         satellite_parent: None,
+        has_relativistic_state: false,
     };
 
     let snapshots = vec![

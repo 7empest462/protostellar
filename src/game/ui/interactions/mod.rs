@@ -195,6 +195,7 @@ fn enforce_modal_exclusion_for_action(
         hr_diagram: optional.hr_diagram.as_deref_mut(),
         visibility: Some(&mut core.hud_visibility),
         saves: optional.saves_panel.as_deref_mut(),
+        observatory: optional.observatory.as_deref_mut(),
     };
     states.enforce_mutual_exclusion_for_action(action);
 }
@@ -815,6 +816,7 @@ pub fn handle_ui_button_interactions(
                 };
                 core.toast.timer = 2.5;
             }
+            enforce_modal_exclusion_for_action(&action, &mut core, &mut optional, &mut campaign);
             continue;
         }
         dispatch_pressed_button_action(
