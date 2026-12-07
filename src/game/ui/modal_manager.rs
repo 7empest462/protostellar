@@ -28,6 +28,7 @@ pub enum ActiveModalKind {
     ScenarioPresets,
     SavesManager,
     Observatory,
+    TimelineBranches,
 }
 
 /// Mutable reference bundle of all floating drawer and modal states.
@@ -44,6 +45,7 @@ pub struct ModalPanelStates<'a> {
     pub visibility: Option<&'a mut HudVisibilityState>,
     pub saves: Option<&'a mut crate::game::ui::saves_panel::SavesPanelState>,
     pub observatory: Option<&'a mut crate::simulation::observatory::ObservatoryState>,
+    pub timeline: Option<&'a mut crate::simulation::timeline::TimelineBranchTree>,
 }
 
 impl ModalPanelStates<'_> {
@@ -133,6 +135,13 @@ impl ModalPanelStates<'_> {
             obs.is_open = false;
             closed_any = true;
         }
+        if keep_open != ActiveModalKind::TimelineBranches
+            && let Some(ref mut tl) = self.timeline
+            && tl.is_open
+        {
+            tl.is_open = false;
+            closed_any = true;
+        }
 
         closed_any
     }
@@ -153,6 +162,7 @@ impl ModalPanelStates<'_> {
                 .is_some_and(|v| v.scenarios_is_open)
             || self.saves.as_ref().is_some_and(|s| s.is_open)
             || self.observatory.as_ref().is_some_and(|o| o.is_open)
+            || self.timeline.as_ref().is_some_and(|tl| tl.is_open)
     }
 
     /// If the given button action opened a modal or drawer, automatically closes all conflicting ones.
@@ -213,6 +223,11 @@ impl ModalPanelStates<'_> {
                 if self.observatory.as_ref().is_some_and(|o| o.is_open) =>
             {
                 Some(ActiveModalKind::Observatory)
+            }
+            UiButtonAction::ToggleTimelinePanel
+                if self.timeline.as_ref().is_some_and(|tl| tl.is_open) =>
+            {
+                Some(ActiveModalKind::TimelineBranches)
             }
             _ => None,
         };

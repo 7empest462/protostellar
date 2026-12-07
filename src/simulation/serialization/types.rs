@@ -15,6 +15,42 @@ use crate::simulation::tides::TidalState;
 /// Saves with `version < CURRENT_SAVE_SCHEMA_VERSION` may run legacy thermal migration helpers.
 pub const CURRENT_SAVE_SCHEMA_VERSION: u32 = 2;
 
+/// Deterministic run metadata embedded in snapshots, timeline branches, and experiment exports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeterministicRunMetadata {
+    /// Deterministic PRNG seed for reproducible replays and parameter sweeps.
+    #[serde(default)]
+    pub seed: u64,
+    /// Simulator crate version string when the snapshot was captured.
+    #[serde(default = "default_sim_version")]
+    pub sim_version: String,
+    /// Human-readable scenario or experiment identifier.
+    #[serde(default)]
+    pub scenario_id: String,
+    /// Active timeline branch name (defaults to `"Main"`).
+    #[serde(default = "default_branch_name")]
+    pub branch_name: String,
+}
+
+fn default_sim_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+fn default_branch_name() -> String {
+    "Main".to_string()
+}
+
+impl Default for DeterministicRunMetadata {
+    fn default() -> Self {
+        Self {
+            seed: 0,
+            sim_version: default_sim_version(),
+            scenario_id: String::new(),
+            branch_name: default_branch_name(),
+        }
+    }
+}
+
 /// Root serialized structure representing a snapshot of the solar system.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SystemSaveData {
@@ -54,6 +90,9 @@ pub struct SystemSaveData {
     /// Persistent multi-system interstellar lineage across star-system jumps.
     #[serde(default)]
     pub interstellar_lineage: Option<crate::simulation::interstellar::InterstellarLineage>,
+    /// Deterministic seed, version, and branch metadata for reproducible replay & branching.
+    #[serde(default)]
+    pub run_metadata: DeterministicRunMetadata,
 }
 
 /// Serializable snapshot of active campaign mission progress and persistent visited-world IDs.

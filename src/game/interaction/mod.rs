@@ -44,6 +44,7 @@ pub struct PlayerToolPanels<'w> {
     pub visibility: Option<ResMut<'w, crate::game::ui::types::HudVisibilityState>>,
     pub saves: Option<ResMut<'w, crate::game::ui::SavesPanelState>>,
     pub observatory: Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
+    pub timeline: Option<ResMut<'w, crate::simulation::timeline::TimelineBranchTree>>,
 }
 
 /// Handles player tool activation and direct live editing of celestial bodies.
@@ -96,6 +97,17 @@ pub fn handle_player_tools(
                 s.is_some() || b.body_type.is_star_or_remnant()
             })
     });
+
+    if handle_timeline_panel_hotkeys(
+        &keyboard,
+        &camera_query,
+        &mut builder_state,
+        &mut telemetry_state,
+        &mut panels,
+        &mut toast,
+    ) {
+        return;
+    }
 
     handle_viewport_and_tool_hotkeys(
         &keyboard,
@@ -245,4 +257,64 @@ pub fn handle_planet_builder_click_spawn(
             }
         }
     }
+}
+
+fn handle_timeline_panel_hotkeys(
+    keyboard: &ButtonInput<KeyCode>,
+    camera_query: &Query<(&Transform, &mut PanOrbitCamera)>,
+    builder_state: &mut crate::game::ui::PlanetBuilderState,
+    telemetry_state: &mut crate::game::ui::TelemetryPanelState,
+    panels: &mut PlayerToolPanels,
+    toast: &mut crate::game::ui::NotificationToast,
+) -> bool {
+    let is_shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
+    if is_shift
+        && keyboard.just_pressed(KeyCode::KeyY)
+        && let Some(ref mut tl) = panels.timeline
+    {
+        tl.is_open = !tl.is_open;
+        if tl.is_open {
+            let mut states = crate::game::ui::ModalPanelStates {
+                builder: Some(builder_state),
+                telemetry: Some(telemetry_state),
+                trophies: panels.trophies.as_deref_mut(),
+                tech_tree: panels.tech_tree.as_deref_mut(),
+                campaign: panels.campaign.as_deref_mut(),
+                hazards: panels.hazards.as_deref_mut(),
+                scrubber: panels.scrubber.as_deref_mut(),
+                hr_diagram: panels.hr_diagram.as_deref_mut(),
+                visibility: panels.visibility.as_deref_mut(),
+                saves: panels.saves.as_deref_mut(),
+                observatory: panels.observatory.as_deref_mut(),
+                timeline: Some(tl),
+            };
+            states.close_conflicting_modals(crate::game::ui::ActiveModalKind::TimelineBranches);
+        }
+        toast.message = if tl.is_open {
+            "🌳 Timeline Branches, Rewind & Causal History Opened [Shift-Y]".to_string()
+        } else {
+            "🌳 Timeline Drawer Closed [Shift-Y]".to_string()
+        };
+        toast.timer = 2.5;
+        return true;
+    }
+
+    if keyboard.just_pressed(KeyCode::Escape) {
+        let surface_active = camera_query.iter().any(|(_, c)| c.surface_horizon_mode);
+        let cinema_active = panels
+            .visibility
+            .as_deref()
+            .is_some_and(|v| v.is_full_screen_clean);
+        if !surface_active
+            && !cinema_active
+            && let Some(ref mut tl) = panels.timeline
+            && tl.is_open
+        {
+            tl.is_open = false;
+            toast.message = "✕ Closed Drawer / Modal Window [Esc]".to_string();
+            toast.timer = 2.5;
+            return true;
+        }
+    }
+    false
 }

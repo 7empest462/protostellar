@@ -194,6 +194,8 @@ mod thermodynamics_climate;
 mod tides;
 #[path = "simulation_tests/time_warp.rs"]
 mod time_warp;
+#[path = "simulation_tests/timeline_branching.rs"]
+mod timeline_branching;
 #[path = "simulation_tests/track1_visual_spectacle.rs"]
 mod track1_visual_spectacle;
 #[path = "simulation_tests/track2_gpu_nucleation.rs"]

@@ -59,6 +59,7 @@ pub struct UiOptionalState<'w> {
     pub audio_state: Option<ResMut<'w, crate::game::audio::CosmicAudioState>>,
     pub audio_handles: Option<Res<'w, crate::game::audio::CosmicAudioHandles>>,
     pub observatory: Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
+    pub timeline: Option<ResMut<'w, crate::simulation::timeline::TimelineBranchTree>>,
 }
 
 /// Campaign state and mission event writer bundle.
@@ -153,6 +154,10 @@ pub struct UiSerializationWriters<'w> {
         Option<MessageWriter<'w, crate::simulation::serialization::PasteSystemSeedClipboardEvent>>,
     pub slot_state: Option<ResMut<'w, crate::game::ui::widgets::SaveSlotUiState>>,
     pub scenario_state: Option<Res<'w, crate::simulation::scenarios::ActiveScenarioState>>,
+    pub capture_timeline_events:
+        Option<MessageWriter<'w, crate::simulation::timeline::CaptureTimelineSnapshotEvent>>,
+    pub rewind_timeline_events:
+        Option<MessageWriter<'w, crate::simulation::timeline::RewindToTimelineSnapshotEvent>>,
 }
 
 fn handle_hover_interaction(
@@ -196,6 +201,7 @@ fn enforce_modal_exclusion_for_action(
         visibility: Some(&mut core.hud_visibility),
         saves: optional.saves_panel.as_deref_mut(),
         observatory: optional.observatory.as_deref_mut(),
+        timeline: optional.timeline.as_deref_mut(),
     };
     states.enforce_mutual_exclusion_for_action(action);
 }
@@ -806,17 +812,8 @@ pub fn handle_ui_button_interactions(
             core.toast.timer = 2.0;
             continue;
         }
-        if action == UiButtonAction::ToggleObservatoryPanel {
-            if let Some(ref mut obs) = optional.observatory {
-                obs.is_open = !obs.is_open;
-                core.toast.message = if obs.is_open {
-                    "🔭 Exoplanet Transit & Spectroscopy Observatory Opened [Shift-B]".to_string()
-                } else {
-                    "🔭 Observatory Closed [Shift-B]".to_string()
-                };
-                core.toast.timer = 2.5;
-            }
-            enforce_modal_exclusion_for_action(&action, &mut core, &mut optional, &mut campaign);
+        if handle_timeline_button_action(&action, &mut core, &mut optional, &mut ser, &mut campaign)
+        {
             continue;
         }
         dispatch_pressed_button_action(
@@ -848,5 +845,117 @@ pub fn handle_ui_button_interactions(
             AudioPlayer::new(cue.clone()),
             PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(vol)),
         ));
+    }
+}
+
+fn handle_timeline_button_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
+    ser: &mut UiSerializationWriters,
+    campaign: &mut UiCampaignParams,
+) -> bool {
+    match action {
+        UiButtonAction::ToggleObservatoryPanel => {
+            if let Some(ref mut obs) = optional.observatory {
+                obs.is_open = !obs.is_open;
+                core.toast.message = if obs.is_open {
+                    "🔭 Exoplanet Transit & Spectroscopy Observatory Opened [Shift-B]".to_string()
+                } else {
+                    "🔭 Observatory Closed [Shift-B]".to_string()
+                };
+                core.toast.timer = 2.5;
+            }
+            enforce_modal_exclusion_for_action(action, core, optional, campaign);
+            true
+        }
+        UiButtonAction::ToggleTimelinePanel => {
+            if let Some(ref mut tl) = optional.timeline {
+                tl.is_open = !tl.is_open;
+                core.toast.message = if tl.is_open {
+                    "🌳 Timeline Branches, Rewind & Causal History Opened [Shift-Y]".to_string()
+                } else {
+                    "🌳 Timeline Drawer Closed [Shift-Y]".to_string()
+                };
+                core.toast.timer = 2.5;
+            }
+            enforce_modal_exclusion_for_action(action, core, optional, campaign);
+            true
+        }
+        UiButtonAction::TimelineCaptureSnapshot => {
+            if let Some(ref mut w) = ser.capture_timeline_events {
+                w.write(crate::simulation::timeline::CaptureTimelineSnapshotEvent::default());
+            }
+            true
+        }
+        UiButtonAction::TimelineRewindPrevious => {
+            let target_id = optional
+                .timeline
+                .as_deref()
+                .and_then(|tl| tl.previous_snapshot_id().or(tl.active_node_id));
+            if let (Some(id), Some(w)) = (target_id, ser.rewind_timeline_events.as_mut()) {
+                w.write(crate::simulation::timeline::RewindToTimelineSnapshotEvent {
+                    node_id: id,
+                    fork_new_branch: false,
+                });
+            } else {
+                core.toast.message =
+                    "⚠️ Capture a Timeline Snapshot first before rewinding!".to_string();
+                core.toast.timer = 3.0;
+            }
+            true
+        }
+        UiButtonAction::TimelineForkBranch => {
+            let target_id = optional
+                .timeline
+                .as_deref()
+                .and_then(|tl| tl.previous_snapshot_id().or(tl.active_node_id));
+            if let (Some(id), Some(w)) = (target_id, ser.rewind_timeline_events.as_mut()) {
+                w.write(crate::simulation::timeline::RewindToTimelineSnapshotEvent {
+                    node_id: id,
+                    fork_new_branch: true,
+                });
+            } else {
+                core.toast.message =
+                    "⚠️ Capture a Timeline Snapshot first to fork an alternate history!"
+                        .to_string();
+                core.toast.timer = 3.0;
+            }
+            true
+        }
+        UiButtonAction::TimelineCompareRootLatest => {
+            if let Some(ref mut tl) = optional.timeline {
+                let pair = tl
+                    .nodes
+                    .first()
+                    .zip(tl.nodes.last())
+                    .map(|(a, b)| (a.id, a.branch_name.clone(), b.id, b.branch_name.clone()));
+                if let Some((a_id, a_branch, b_id, b_branch)) = pair {
+                    tl.compare_node_a = Some(a_id);
+                    tl.compare_node_b = Some(b_id);
+                    core.toast.message = format!(
+                        "⚖️ Comparing Snapshot #{a_id} [{a_branch}] vs #{b_id} [{b_branch}]"
+                    );
+                } else {
+                    core.toast.message = "⚠️ Need at least 2 snapshots to compare!".to_string();
+                }
+                core.toast.timer = 3.0;
+            }
+            true
+        }
+        UiButtonAction::TimelineToggleAutoSnapshot => {
+            if let Some(ref mut tl) = optional.timeline {
+                if tl.auto_snapshot_interval_yr > 0.0 {
+                    tl.auto_snapshot_interval_yr = 0.0;
+                    core.toast.message = "⏱ Auto-Snapshots: OFF (Manual Only)".to_string();
+                } else {
+                    tl.auto_snapshot_interval_yr = 100.0;
+                    core.toast.message = "⏱ Auto-Snapshots: ON (Every 100 yr)".to_string();
+                }
+                core.toast.timer = 2.5;
+            }
+            true
+        }
+        _ => false,
     }
 }

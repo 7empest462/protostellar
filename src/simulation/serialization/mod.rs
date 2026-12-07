@@ -126,7 +126,7 @@ type ExtraBodyComponents<'w> = (
 );
 
 #[allow(clippy::type_complexity, reason = "Query for full body serialization")]
-type BodySerializeQuery<'w, 's> = Query<
+pub(crate) type BodySerializeQuery<'w, 's> = Query<
     'w,
     's,
     (
@@ -379,7 +379,9 @@ fn attach_phase5_body_components(
     });
 }
 
-fn collect_entity_name_map(bodies_query: &BodySerializeQuery) -> FxHashMap<Entity, String> {
+pub(crate) fn collect_entity_name_map(
+    bodies_query: &BodySerializeQuery,
+) -> FxHashMap<Entity, String> {
     let mut entity_to_name = FxHashMap::default();
     for (ent, body, ..) in bodies_query.iter() {
         entity_to_name.insert(ent, body.name.clone());
@@ -388,7 +390,7 @@ fn collect_entity_name_map(bodies_query: &BodySerializeQuery) -> FxHashMap<Entit
 }
 
 /// Extracts celestial bodies into serializable records.
-fn collect_bodies_save(
+pub(crate) fn collect_bodies_save(
     bodies_query: &BodySerializeQuery,
     entity_to_name: &FxHashMap<Entity, String>,
     extra_q: &Phase5BodyComponentsQuery,
@@ -481,7 +483,7 @@ fn collect_bodies_save(
     bodies
 }
 
-fn collect_probes_save(probes_query: &SpaceProbeSaveQuery) -> Vec<SpaceProbeSave> {
+pub(crate) fn collect_probes_save(probes_query: &SpaceProbeSaveQuery) -> Vec<SpaceProbeSave> {
     probes_query
         .iter()
         .map(
@@ -509,7 +511,7 @@ fn collect_probes_save(probes_query: &SpaceProbeSaveQuery) -> Vec<SpaceProbeSave
         .collect()
 }
 
-fn collect_standalone_alfven_save(
+pub(crate) fn collect_standalone_alfven_save(
     entity_to_name: &FxHashMap<Entity, String>,
     alfven_q: &Query<&crate::simulation::neutron_stars::AlfvenBlastWave, Without<CelestialBody>>,
 ) -> Vec<AlfvenBlastWaveSave> {
@@ -579,13 +581,11 @@ pub fn build_system_save_data(
         scenario_preset: scenario_state.map(|s| s.current_preset),
         probes,
         alfven_waves,
-        progression: None,
-        campaign_state: None,
-        interstellar_lineage: None,
+        ..Default::default()
     }
 }
 
-fn build_campaign_save(queries: &Phase5SerializeQueries) -> Option<types::CampaignSave> {
+pub(crate) fn build_campaign_save(queries: &Phase5SerializeQueries) -> Option<types::CampaignSave> {
     let camp = queries.progression.4.as_deref()?;
     if camp.active_mission.is_none() && camp.completed_missions.is_empty() {
         return None;
@@ -601,7 +601,9 @@ fn build_campaign_save(queries: &Phase5SerializeQueries) -> Option<types::Campai
     })
 }
 
-fn build_progression_save(queries: &Phase5SerializeQueries) -> Option<types::ProgressionSave> {
+pub(crate) fn build_progression_save(
+    queries: &Phase5SerializeQueries,
+) -> Option<types::ProgressionSave> {
     let (opt_prog, opt_science, opt_techs, opt_mgr, _, _) = &queries.progression;
     if opt_prog.is_none() && opt_science.is_none() && opt_techs.is_none() && opt_mgr.is_none() {
         return None;

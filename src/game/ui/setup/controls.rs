@@ -171,21 +171,7 @@ fn spawn_save_slot_row(card: &mut ChildSpawnerCommands) {
     });
 }
 
-fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleScenariosPanel,
-        "🌌 Scenarios",
-        Color::srgba(0.12, 0.06, 0.20, 0.90),
-        Color::srgb(0.75, 0.45, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::TogglePlanetBuilder,
-        "🪐 Builder [P]",
-        Color::srgba(0.08, 0.18, 0.30, 0.90),
-        Color::srgb(0.40, 0.85, 1.0),
-    );
+fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
     create_compact_button(
         col,
         UiButtonAction::ToggleTelemetryPanel,
@@ -207,6 +193,31 @@ fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.04, 0.16, 0.24, 0.90),
         Color::srgb(0.40, 0.90, 1.0),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleTimelinePanel,
+        "🌳 Timeline [Shift-Y]",
+        Color::srgba(0.05, 0.20, 0.17, 0.90),
+        Color::srgb(0.40, 0.92, 0.78),
+    );
+}
+
+fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleScenariosPanel,
+        "🌌 Scenarios",
+        Color::srgba(0.12, 0.06, 0.20, 0.90),
+        Color::srgb(0.75, 0.45, 1.0),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::TogglePlanetBuilder,
+        "🪐 Builder [P]",
+        Color::srgba(0.08, 0.18, 0.30, 0.90),
+        Color::srgb(0.40, 0.85, 1.0),
+    );
+    spawn_science_drawer_shortcuts(col);
     create_compact_button(
         col,
         UiButtonAction::ToggleTrophiesPanel,

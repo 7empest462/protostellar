@@ -293,6 +293,24 @@ impl UiButtonAction {
             UiButtonAction::ToggleObservatoryPanel => {
                 "[Shift-B]: Open or close the Exoplanet Transit & Spectroscopy Observatory (live light curve & 0.6–14 µm transmission spectrum)."
             }
+            UiButtonAction::ToggleTimelinePanel => {
+                "[Shift-Y]: Open or close the Timeline Branches, Rewind & Causal History drawer."
+            }
+            UiButtonAction::TimelineCaptureSnapshot => {
+                "Capture an instant in-memory snapshot of the active system on the current timeline branch."
+            }
+            UiButtonAction::TimelineRewindPrevious => {
+                "Rewind the simulation back to the previous saved snapshot."
+            }
+            UiButtonAction::TimelineForkBranch => {
+                "Fork a new alternate-history timeline branch from the active or previous snapshot."
+            }
+            UiButtonAction::TimelineCompareRootLatest => {
+                "Compare the root snapshot against the latest snapshot (deltas in planets, habitability, and civilizations)."
+            }
+            UiButtonAction::TimelineToggleAutoSnapshot => {
+                "Toggle automatic timeline snapshots every 100 simulated years."
+            }
             UiButtonAction::IncreaseMass => "[U / Shift+=]: Accrete +25% mass into selected body.",
             UiButtonAction::DecreaseMass => {
                 "[J / Shift+-]: Strip -20% outer envelope mass from selected body."

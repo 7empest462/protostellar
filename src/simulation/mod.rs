@@ -29,6 +29,7 @@ pub mod telemetry;
 pub mod terraforming;
 pub mod thermodynamics;
 pub mod tides;
+pub mod timeline;
 
 use bevy::prelude::*;
 
@@ -105,6 +106,11 @@ use crate::simulation::thermodynamics::*;
 pub use crate::simulation::tides::{
     TidalConfig, TidalState, cryovolcanic_ring_feeding_system, update_tidal_evolution,
 };
+pub use crate::simulation::timeline::{
+    CaptureTimelineSnapshotEvent, CausalEventCategory, CausalEventGraph, CausalEventNode,
+    RewindToTimelineSnapshotEvent, SnapshotNode, TimelineBranchTree, TimelineComparisonDelta,
+    TimelinePlugin, TimelineSummaryMetrics,
+};
 
 pub struct SimulationPlugin;
 
@@ -163,7 +169,8 @@ impl Plugin for SimulationPlugin {
             .add_plugins(crate::simulation::campaign::CampaignPlugin)
             .add_plugins(crate::simulation::events::CosmicEventsPlugin)
             .add_plugins(crate::simulation::oort::OortPlugin)
-            .add_plugins(crate::simulation::neutron_stars::NeutronStarPlugin);
+            .add_plugins(crate::simulation::neutron_stars::NeutronStarPlugin)
+            .add_plugins(crate::simulation::timeline::TimelinePlugin);
         register_simulation_resources_and_events(app);
         app.add_systems(Startup, setup_simulation)
             .add_systems(

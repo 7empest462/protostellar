@@ -37,6 +37,7 @@ fn close_other_modals(
         visibility,
         saves,
         observatory,
+        timeline: None,
     };
     states.close_conflicting_modals(keep_open)
 }

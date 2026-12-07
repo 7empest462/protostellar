@@ -71,6 +71,7 @@ impl Plugin for GamePlugin {
                     update_epoch_scrubber_ui,
                     update_hr_diagram_ui,
                     update_observatory_panel_ui,
+                    update_timeline_panel_ui,
                     update_saves_panel,
                     handle_roche_disruption_toasts,
                     handle_cosmic_event_toasts,

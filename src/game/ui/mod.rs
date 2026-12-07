@@ -28,6 +28,7 @@ pub mod setup;
 pub mod tech_tree_panel;
 pub mod telemetry_format;
 pub mod telemetry_panel;
+pub mod timeline_panel;
 pub mod tooltips;
 pub mod trophies_panel;
 pub mod types;
@@ -86,6 +87,7 @@ pub use setup::setup_hud;
 pub use telemetry_panel::{
     handle_telemetry_action, spawn_telemetry_panel, update_telemetry_graph_ui,
 };
+pub use timeline_panel::{TimelinePanel, spawn_timeline_panel, update_timeline_panel_ui};
 pub use types::{
     BeltZone, BuilderPreset, CosmicEventEntry, CosmicEventLog, EpochQuickButton,
     EpochScrubberBodyTitleText, EpochScrubberMetricsText, EpochScrubberPanel,
