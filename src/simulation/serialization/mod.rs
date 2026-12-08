@@ -9,6 +9,7 @@ mod restore;
 pub mod types;
 
 pub use io::*;
+pub use restore::infer_scenario_preset;
 use restore::*;
 pub use types::*;
 
@@ -22,90 +23,6 @@ use crate::simulation::kozai_lidov::KozaiLidovState;
 use crate::simulation::relativity::RelativisticState;
 use crate::simulation::resources::*;
 use crate::simulation::tides::TidalState;
-
-/// Infers the intended scenario preset from the contents of a saved celestial body list
-/// when the save file was created without an explicit `scenario_preset` tag.
-pub fn infer_scenario_preset(
-    bodies: &[CelestialBodySave],
-) -> crate::simulation::scenarios::ScenarioPreset {
-    use crate::simulation::scenarios::ScenarioPreset;
-
-    let star_count = bodies
-        .iter()
-        .filter(|b| b.body_type.is_star_or_remnant())
-        .count();
-
-    if bodies.iter().any(|b| b.name.contains("Genesis")) {
-        ScenarioPreset::AccretionDiskGenesis
-    } else if bodies.iter().any(|b| b.name.contains("TRAPPIST-1")) {
-        ScenarioPreset::Trappist1System
-    } else if bodies.iter().any(|b| b.name.contains("Kepler-16")) {
-        ScenarioPreset::Kepler16Circumbinary
-    } else if bodies.iter().any(|b| b.name.contains("Little Red Dot")) {
-        ScenarioPreset::LittleRedDot
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("PSR B1257+12") || b.name.contains("Lich"))
-    {
-        ScenarioPreset::PulsarSystem
-    } else if bodies.iter().any(|b| b.name.contains("SGR 1806-20")) {
-        ScenarioPreset::MagnetarOutburst
-    } else if bodies.iter().any(|b| b.name.contains("PSR B1913+16")) {
-        ScenarioPreset::RelativisticBinary
-    } else if bodies.iter().any(|b| b.name.contains("HD 80606")) {
-        ScenarioPreset::KozaiLidovTriple
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("Sagittarius A*") || b.name.contains("S2"))
-    {
-        ScenarioPreset::SagittariusAStar
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("Andromeda") || b.name.contains("Milky Way"))
-    {
-        ScenarioPreset::GalacticCollision
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("TDE Supermassive") || b.name.contains("Doomed Red Giant"))
-    {
-        ScenarioPreset::TidalDisruptionEvent
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("Cluster Flyby B-Star") || b.name.contains("Sedna Progenitor"))
-    {
-        ScenarioPreset::StellarFlybyDiskTheft
-    } else if bodies.iter().any(|b| b.name.contains("PDS 70")) {
-        ScenarioPreset::Pds70MoonFactory
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("Alpha Centauri") || b.name.contains("Proxima Centauri"))
-    {
-        ScenarioPreset::AlphaCentauriTriple
-    } else if bodies.iter().any(|b| b.name.contains("Dying Sun")) {
-        ScenarioPreset::DyingSunExodus
-    } else if bodies.iter().any(|b| {
-        b.name.contains("CO White Dwarf Primary") || b.name.contains("CO White Dwarf Donor")
-    }) {
-        ScenarioPreset::BinaryWhiteDwarfTypeIa
-    } else if bodies.iter().any(|b| {
-        b.name.contains("Kerr Black Hole Primary (7.5")
-            || b.name.contains("Magnetized Neutron Star (1.45")
-    }) {
-        ScenarioPreset::NeutronStarBlackHoleMerger
-    } else if star_count > 3
-        || bodies
-            .iter()
-            .any(|b| b.name.contains("SMBH") || b.name.contains("NovaCore"))
-    {
-        ScenarioPreset::MolecularCloudCluster
-    } else if bodies.iter().any(|b| b.name.contains("Rogue")) {
-        ScenarioPreset::RoguePlanetFlyby
-    } else if bodies.iter().any(|b| b.name.contains("Hot Jupiter")) {
-        ScenarioPreset::HotJupiterMigration
-    } else {
-        ScenarioPreset::SolarNebulaMmsn
-    }
-}
 
 #[allow(
     clippy::type_complexity,
@@ -559,6 +476,7 @@ pub fn build_system_save_data(
         time_warp: TimeWarpSave {
             multiplier: time_warp.multiplier,
             is_paused: time_warp.is_paused,
+            is_reversed: time_warp.is_reversed,
         },
         disk_parameters: disk_params.clone(),
         config_save: ConfigSave {
@@ -988,7 +906,12 @@ pub fn handle_clipboard_seed_import_events(
         crate::rendering::particle_swarm::reseed_particle_swarm(swarm_data, &disk_params, &config);
     }
 
-    if let Some(ref mut t) = toast {
+    if let Some(ref mut t) = toast
+        && !(t.timer > 3.0
+            && (t.message.starts_with('⏪')
+                || t.message.starts_with("🌿")
+                || t.message.starts_with("🧪")))
+    {
         t.message = format!(
             "📥 Imported seed ({} bodies) [{}]",
             save_data.bodies.len(),

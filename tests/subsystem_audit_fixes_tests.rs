@@ -266,6 +266,7 @@ fn test_probe_1to1_orbiter_altitude_and_orphan_retarget_or_signal_lost() {
         multiplier: 10.0,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     })
     .insert_resource(SimulationConfig {
         size_exaggeration: 1.0,
@@ -656,6 +657,7 @@ fn test_terraforming_seed_life_rings_and_relative_actions() {
             multiplier: 100.0,
             is_paused: false,
             step_once: false,
+            is_reversed: false,
         })
         .insert_resource(SimulationConfig {
             enable_thermodynamics: true,

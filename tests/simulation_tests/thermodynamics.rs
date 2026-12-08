@@ -412,6 +412,7 @@ fn test_phase7_rover_geodesic_surface_navigation_and_sampling() {
         multiplier: 1.0,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     app.insert_resource(SimulationConfig::default());
     app.add_systems(Update, probe_navigation_system);

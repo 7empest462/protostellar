@@ -158,13 +158,15 @@ fn spawn_time_controls_dock(center_dock: &mut ChildSpawnerCommands) {
                     ..default()
                 })
                 .with_children(|speed_row| {
+                    create_compact_button(
+                        speed_row,
+                        UiButtonAction::TimePause,
+                        "Pause [Space]",
+                        Color::srgba(0.24, 0.08, 0.08, 0.9),
+                        Color::srgb(1.0, 0.4, 0.4),
+                    );
+                    spawn_time_direction_button(speed_row);
                     let buttons = [
-                        (
-                            UiButtonAction::TimePause,
-                            "Pause [Space]",
-                            Color::srgba(0.24, 0.08, 0.08, 0.9),
-                            Color::srgb(1.0, 0.4, 0.4),
-                        ),
                         (
                             UiButtonAction::TimeSpeedRealtime,
                             "Real [1]",
@@ -236,5 +238,43 @@ fn spawn_time_controls_dock(center_dock: &mut ChildSpawnerCommands) {
                         create_compact_button(speed_row, action, label, bg, fg);
                     }
                 });
+        });
+}
+
+fn spawn_time_direction_button(speed_row: &mut ChildSpawnerCommands) {
+    speed_row
+        .spawn((
+            HudButton,
+            UiButtonAction::TimeToggleDirection,
+            TimeDirectionButton,
+            Node {
+                padding: UiRect::new(Val::Px(7.0), Val::Px(6.0), Val::Px(3.0), Val::Px(3.0)),
+                margin: UiRect::all(Val::Px(1.5)),
+                border: UiRect::new(Val::Px(2.5), Val::Px(0.5), Val::Px(0.5), Val::Px(0.5)),
+                border_radius: BorderRadius {
+                    top_left: Val::Px(1.5).into(),
+                    top_right: Val::Px(6.0).into(),
+                    bottom_right: Val::Px(1.5).into(),
+                    bottom_left: Val::Px(6.0).into(),
+                },
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.0,
+                ..default()
+            },
+            BorderColor::all(Color::srgba(0.35, 0.95, 0.78, 0.90)),
+            BackgroundColor(Color::srgba(0.06, 0.22, 0.20, 0.92)),
+        ))
+        .with_children(|btn| {
+            btn.spawn((
+                Text::new("▶ FWD"),
+                TextFont {
+                    font_size: FontSize::Px(10.5),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.92, 0.98, 1.0)),
+                TimeDirectionButtonText,
+                Pickable::IGNORE,
+            ));
         });
 }

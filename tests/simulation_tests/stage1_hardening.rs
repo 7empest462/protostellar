@@ -94,6 +94,7 @@ fn test_stage1_high_eccentricity_tidal_circularization_conserves_h_without_eject
             multiplier: 100.0,
             is_paused: false,
             step_once: false,
+            is_reversed: false,
         })
         .insert_resource(SimTime {
             elapsed_years: 10.0,
@@ -183,6 +184,7 @@ fn test_stage1_kozai_tidal_boost_survives_same_frame_tidal_update() {
                 multiplier: 10.0,
                 is_paused: false,
                 step_once: false,
+                is_reversed: false,
             })
             .insert_resource(SimTime {
                 elapsed_years: 10.0,
@@ -467,6 +469,7 @@ fn build_stage1_biosphere_test_app() -> App {
             multiplier: 100.0,
             is_paused: false,
             step_once: false,
+            is_reversed: false,
         })
         .insert_resource(SimTime {
             elapsed_years: 2_000_000.0,
@@ -836,6 +839,7 @@ fn test_stage1_moon_orbit_slider_stays_parent_relative_and_paused_predictor_inva
             multiplier: 1.0,
             is_paused: true,
             step_once: false,
+            is_reversed: false,
         })
         .insert_resource(SimTime {
             elapsed_years: 5.0,

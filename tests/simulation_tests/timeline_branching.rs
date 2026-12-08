@@ -260,8 +260,14 @@ fn timeline_modal_exclusion_and_ui_formatting() {
     assert!(branches_txt.contains("SNAPSHOTS: 2"));
 
     let cmp_txt = format_timeline_comparison_text(&timeline);
-    assert!(cmp_txt.contains("ΔEpoch: +250.0 yr"));
-    assert!(cmp_txt.contains("ΔMoons: +1"));
+    assert!(
+        cmp_txt.contains("+250.0"),
+        "Comparison table should show +250.0 yr epoch change: {cmp_txt}"
+    );
+    assert!(
+        cmp_txt.contains("New in B: Luna"),
+        "Body-level diff should report newly formed Luna: {cmp_txt}"
+    );
 
     let mut causal = CausalEventGraph::default();
     causal.record_event(
@@ -276,4 +282,176 @@ fn timeline_modal_exclusion_and_ui_formatting() {
     let causal_txt = format_timeline_causal_text(&causal, Some("Earth"));
     assert!(causal_txt.contains("Selected: Earth"));
     assert!(causal_txt.contains("IMPACT] Impact on Earth"));
+}
+
+#[test]
+fn timeline_rewind_pauses_capped_warp_and_branch_navigation_works() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<SimTime>()
+        .insert_resource(TimeWarp {
+            multiplier: TimeWarp::MAX_SPEED,
+            is_paused: false,
+            step_once: false,
+            is_reversed: false,
+        })
+        .init_resource::<DiskParameters>()
+        .init_resource::<SimulationConfig>()
+        .add_message::<ImportSystemSeedJsonEvent>()
+        .add_message::<protostellar::simulation::scenarios::LoadScenarioEvent>()
+        .add_plugins(TimelinePlugin);
+
+    app.world_mut().spawn((
+        CentralStar,
+        CelestialBody {
+            name: "Sol".into(),
+            body_type: BodyType::MainSequenceStar,
+        },
+        Mass(1.0),
+        Radius(0.00465),
+        SimPosition(DVec3::ZERO),
+        SimVelocity(DVec3::ZERO),
+    ));
+
+    // Capture Snapshot #1 while running at 1,000,000x unpaused
+    app.world_mut()
+        .resource_mut::<Messages<CaptureTimelineSnapshotEvent>>()
+        .write(CaptureTimelineSnapshotEvent {
+            label: Some("High Warp".into()),
+        });
+    app.update();
+
+    let snap1_id = app.world().resource::<TimelineBranchTree>().nodes[0].id;
+    app.world_mut()
+        .resource_mut::<Messages<RewindToTimelineSnapshotEvent>>()
+        .write(RewindToTimelineSnapshotEvent {
+            node_id: snap1_id,
+            fork_new_branch: true,
+        });
+    app.update();
+
+    // Decode emitted rewind payload and verify it pauses safely without 1M speed blast
+    let payload = app
+        .world_mut()
+        .resource_mut::<Messages<ImportSystemSeedJsonEvent>>()
+        .drain()
+        .next()
+        .expect("Rewind must emit ImportSystemSeedJsonEvent")
+        .payload;
+    let decoded = protostellar::simulation::serialization::decode_system_seed_json(&payload)
+        .expect("Rewind payload must decode cleanly");
+    assert!(
+        decoded.time_warp.is_paused,
+        "Rewound snapshot must start paused so time does not blast forward"
+    );
+    assert!(
+        decoded.time_warp.multiplier <= 1.0,
+        "Rewound snapshot multiplier must be capped <= 1.0x (got {})",
+        decoded.time_warp.multiplier
+    );
+
+    // Push an Alt-1 snapshot and verify branch switching + disk export
+    let mut tree = app.world().resource::<TimelineBranchTree>().clone();
+    tree.push_snapshot("Alt-1 Future".into(), make_test_save(50.0, true));
+    assert_eq!(tree.branch_names(), vec!["Main", "Alt-1"]);
+    let (next_branch, _) = tree.cycle_branch(1).expect("Should cycle to Main branch");
+    assert_eq!(next_branch, "Main");
+
+    let tmp_dir = std::env::temp_dir().join("protostellar_m21_snap_save_test");
+    let saved_path = tree
+        .save_snapshot_to_disk(snap1_id, &tmp_dir)
+        .expect("Snapshot disk save should succeed");
+    assert!(saved_path.exists());
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn reverse_time_reverses_clock_and_orbital_motion_symplectically() {
+    use protostellar::simulation::physics::{kepler_drift_body, step_physics_simulation};
+    use protostellar::utils::constants::G_ASTRO;
+
+    // 1. Verify human-readable speed & negative clock formatting
+    let tw = TimeWarp {
+        multiplier: 100.0,
+        is_paused: false,
+        step_once: false,
+        is_reversed: true,
+    };
+    assert!(tw.human_readable_speed().starts_with("◀ REV "));
+    assert_eq!(tw.direction_sign(), -1.0);
+
+    let neg_time = SimTime {
+        elapsed_years: -12.5,
+        ..default()
+    };
+    assert!(neg_time.format_visual_clock().starts_with("-12y "));
+
+    // 2. Verify Kepler drift is exact under forward + reverse dt
+    let v_circ = G_ASTRO.sqrt();
+    let mut pos = DVec3::new(1.0, 0.0, 0.0);
+    let mut vel = DVec3::new(0.0, 0.0, v_circ);
+    kepler_drift_body(&mut pos, &mut vel, DVec3::ZERO, 1.0, 3e-6, 0.125);
+    assert!(pos.z > 0.5, "Forward drift should advance orbit");
+    kepler_drift_body(&mut pos, &mut vel, DVec3::ZERO, 1.0, 3e-6, -0.125);
+    assert!(
+        (pos - DVec3::new(1.0, 0.0, 0.0)).length() < 1e-10,
+        "Reverse Kepler drift must return exactly to starting point, got {pos:?}"
+    );
+
+    // 3. Verify live physics_step_system steps SimTime backward when TimeWarp::is_reversed == true
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<SimTime>()
+        .insert_resource(TimeWarp {
+            multiplier: 1.0,
+            is_paused: false,
+            step_once: false,
+            is_reversed: false,
+        })
+        .init_resource::<DiskParameters>()
+        .init_resource::<SimulationConfig>()
+        .init_resource::<protostellar::simulation::resources::EnergyMonitor>()
+        .init_resource::<protostellar::simulation::resources::PlayerInteractionState>()
+        .init_resource::<protostellar::game::phases::LateHeavyBombardmentState>()
+        .add_systems(Update, step_physics_simulation);
+
+    app.world_mut().spawn((
+        CentralStar,
+        CelestialBody {
+            name: "Star".into(),
+            body_type: BodyType::MainSequenceStar,
+        },
+        Mass(1.0),
+        Radius(0.00465),
+        SimPosition(DVec3::ZERO),
+        SimVelocity(DVec3::ZERO),
+        protostellar::simulation::components::SimAcceleration(DVec3::ZERO),
+    ));
+    app.world_mut().spawn((
+        CelestialBody {
+            name: "Earth".into(),
+            body_type: BodyType::TerrestrialPlanet,
+        },
+        Mass(3e-6),
+        Radius(4.26e-5),
+        SimPosition(DVec3::new(1.0, 0.0, 0.0)),
+        SimVelocity(DVec3::new(0.0, 0.0, v_circ)),
+        protostellar::simulation::components::SimAcceleration(DVec3::ZERO),
+    ));
+
+    for _ in 0..5 {
+        app.update();
+    }
+    let forward_yr = app.world().resource::<SimTime>().elapsed_years;
+    assert!(forward_yr > 0.0, "Forward steps must advance SimTime");
+
+    app.world_mut().resource_mut::<TimeWarp>().is_reversed = true;
+    for _ in 0..5 {
+        app.update();
+    }
+    let after_rev_yr = app.world().resource::<SimTime>().elapsed_years;
+    assert!(
+        after_rev_yr < forward_yr,
+        "Reversed steps must move SimTime backward (forward={forward_yr}, after_rev={after_rev_yr})"
+    );
 }

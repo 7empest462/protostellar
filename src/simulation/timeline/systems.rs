@@ -134,7 +134,14 @@ pub fn handle_rewind_timeline_snapshot_system(
         return;
     };
 
-    let payload = match encode_system_seed_json(&node.save_data) {
+    // Pause cleanly at the rewound snapshot and cap extreme warp multipliers so rewinding
+    // never blasts forward at 1M speed past the target moment.
+    let mut restore_save = node.save_data.clone();
+    restore_save.time_warp.is_paused = true;
+    restore_save.time_warp.is_reversed = false;
+    restore_save.time_warp.multiplier = restore_save.time_warp.multiplier.min(1.0);
+
+    let payload = match encode_system_seed_json(&restore_save) {
         Ok(json) => json,
         Err(e) => {
             warn!("Failed to encode timeline snapshot #{}: {e}", node.id);
@@ -143,6 +150,7 @@ pub fn handle_rewind_timeline_snapshot_system(
     };
 
     tree.active_node_id = Some(node.id);
+    tree.selected_node_id = Some(node.id);
     if req.fork_new_branch {
         let forked_branch = tree.allocate_fork_branch_name();
         tree.active_branch.clone_from(&forked_branch);
@@ -161,7 +169,7 @@ pub fn handle_rewind_timeline_snapshot_system(
         );
         if let Some(ref mut t) = toast {
             t.message = format!(
-                "🌿 Forked alternate timeline '{}' from Snapshot #{} ({:.1} yr)",
+                "🌿 Forked '{}' from Snapshot #{} ({:.1} yr — Paused; press Space to run)",
                 forked_branch, node.id, node.epoch_yr
             );
             t.timer = 4.5;
@@ -170,7 +178,7 @@ pub fn handle_rewind_timeline_snapshot_system(
         tree.active_branch.clone_from(&node.branch_name);
         if let Some(ref mut t) = toast {
             t.message = format!(
-                "⏪ Rewound to Snapshot #{} [{} @ {:.1} yr]",
+                "⏪ Rewound to Snapshot #{} [{} @ {:.1} yr — Paused; press Space to resume]",
                 node.id, node.branch_name, node.epoch_yr
             );
             t.timer = 4.0;

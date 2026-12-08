@@ -219,6 +219,7 @@ impl ExperimentDefinition {
             time_warp: TimeWarpSave {
                 multiplier: 1.0,
                 is_paused: false,
+                is_reversed: false,
             },
             bodies: bodies_save,
             run_metadata: DeterministicRunMetadata {

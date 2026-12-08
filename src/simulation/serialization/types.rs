@@ -140,6 +140,8 @@ pub struct ProgressionSave {
 pub struct TimeWarpSave {
     pub multiplier: f64,
     pub is_paused: bool,
+    #[serde(default)]
+    pub is_reversed: bool,
 }
 
 impl Default for TimeWarpSave {
@@ -147,6 +149,7 @@ impl Default for TimeWarpSave {
         Self {
             multiplier: 50.0,
             is_paused: false,
+            is_reversed: false,
         }
     }
 }

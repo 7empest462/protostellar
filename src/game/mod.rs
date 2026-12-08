@@ -90,6 +90,7 @@ impl Plugin for GamePlugin {
             .add_systems(
                 Update,
                 (
+                    sync_time_direction_button_ui.after(handle_ui_button_interactions),
                     handle_inspector_scroll,
                     reset_inspector_scroll_on_target_change,
                     update_hud_visibility,

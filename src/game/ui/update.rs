@@ -513,39 +513,46 @@ fn update_bottom_timer(
     }
 
     let yr = sim_time.elapsed_years;
-    let time_formatted = if yr >= 1_000_000.0 {
+    let abs_yr = yr.abs();
+    let sign = if yr < -1e-9 { "-" } else { "" };
+    let time_formatted = if abs_yr >= 1_000_000.0 {
         format!(
-            "{:.3} Million Years ({:.4} Myr)",
-            yr / 1_000_000.0,
-            yr / 1_000_000.0
+            "{sign}{:.3} Million Years ({sign}{:.4} Myr)",
+            abs_yr / 1_000_000.0,
+            abs_yr / 1_000_000.0
         )
-    } else if yr >= 1_000.0 {
+    } else if abs_yr >= 1_000.0 {
         format!(
-            "{:.1} Thousand Years ({:.2} kyr)",
-            yr / 1_000.0,
-            yr / 1_000.0
+            "{sign}{:.1} Thousand Years ({sign}{:.2} kyr)",
+            abs_yr / 1_000.0,
+            abs_yr / 1_000.0
         )
-    } else if yr < 0.01 {
-        let total_sec = yr * TimeWarp::SECONDS_PER_YEAR;
+    } else if abs_yr < 0.01 {
+        let total_sec = abs_yr * TimeWarp::SECONDS_PER_YEAR;
         if total_sec < 60.0 {
-            format!("{total_sec:.1} Seconds")
+            format!("{sign}{total_sec:.1} Seconds")
         } else if total_sec < 3600.0 {
-            format!("{:.1} Minutes ({total_sec:.0}s)", total_sec / 60.0)
+            format!(
+                "{sign}{:.1} Minutes ({sign}{total_sec:.0}s)",
+                total_sec / 60.0
+            )
         } else if total_sec < 86400.0 * 3.5 {
             let hours = total_sec / 3600.0;
-            format!("{hours:.1} Hours ({hours:.1}h)")
+            format!("{sign}{hours:.1} Hours ({sign}{hours:.1}h)")
         } else {
-            let days = yr * 365.25;
-            format!("{days:.2} Days ({yr:.4} yr)")
+            let days = abs_yr * 365.25;
+            format!("{sign}{days:.2} Days ({sign}{abs_yr:.4} yr)")
         }
     } else {
-        format!("{yr:.2} Years")
+        format!("{sign}{abs_yr:.2} Years")
     };
 
     let status_str = if time_warp.is_paused {
         "PAUSED [Space to Resume]"
+    } else if time_warp.is_reversed {
+        "◀ REVERSING"
     } else {
-        "FLOWING"
+        "▶ FLOWING"
     };
 
     set_text_if_changed(
@@ -554,6 +561,37 @@ fn update_bottom_timer(
             "⏱️ CLOCK: {clock_str}  ({time_formatted})\nSPEED: {speed_str} | STATUS: {status_str}"
         ),
     );
+}
+
+/// Keeps the bottom clock bar's `▶ FWD` / `◀ REV` toggle button label and colors in sync with [`TimeWarp::is_reversed`].
+pub fn sync_time_direction_button_ui(
+    time_warp: Res<TimeWarp>,
+    mut btn_query: Query<(&mut BackgroundColor, &mut BorderColor), With<TimeDirectionButton>>,
+    mut text_query: Query<&mut Text, With<TimeDirectionButtonText>>,
+) {
+    if !time_warp.is_changed() {
+        return;
+    }
+    let (label, bg, border) = if time_warp.is_reversed {
+        (
+            "◀ REV",
+            Color::srgba(0.28, 0.12, 0.24, 0.94),
+            Color::srgba(1.0, 0.55, 0.85, 0.95),
+        )
+    } else {
+        (
+            "▶ FWD",
+            Color::srgba(0.06, 0.22, 0.20, 0.92),
+            Color::srgba(0.35, 0.95, 0.78, 0.90),
+        )
+    };
+    for (mut b_bg, mut b_border) in &mut btn_query {
+        b_bg.0 = bg;
+        *b_border = BorderColor::all(border);
+    }
+    for mut text in &mut text_query {
+        set_text_if_changed(&mut text, label.to_string());
+    }
 }
 
 /// Bundles the 7 domain-specific HUD inspector queries into one `SystemParam`.

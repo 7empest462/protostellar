@@ -175,6 +175,7 @@ fn test_telemetry_ecs_recording_system() {
         multiplier: 1.0,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     app.insert_resource(PlayerInteractionState::default());
     app.insert_resource(DiskParameters::default());

@@ -106,5 +106,8 @@ pub use types::{
     collect_sorted_system_worlds, create_button, create_compact_button,
     create_compact_selectable_button, is_canonical_major_planet, is_embryo_body, is_major_body,
 };
-pub use update::{handle_cosmic_event_toasts, handle_roche_disruption_toasts, update_hud};
+pub use update::{
+    handle_cosmic_event_toasts, handle_roche_disruption_toasts, sync_time_direction_button_ui,
+    update_hud,
+};
 pub use visibility::{update_hud_visibility, update_scenario_contextual_ui};

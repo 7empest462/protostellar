@@ -471,11 +471,20 @@ impl Default for NotificationToast {
     }
 }
 
+/// Marker for the bottom time-bar direction toggle button (`▶ FWD` / `◀ REV`).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct TimeDirectionButton;
+
+/// Marker for the label text inside [`TimeDirectionButton`].
+#[derive(Component, Debug, Clone, Copy)]
+pub struct TimeDirectionButtonText;
+
 /// Identifiers for interactive clickable HUD buttons.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiButtonAction {
     // Time Controls
     TimePause,
+    TimeToggleDirection,
     TimeSpeedRealtime,
     TimeSpeed1Min,
     TimeSpeed5Min,
@@ -543,8 +552,13 @@ pub enum UiButtonAction {
     ObservatoryExportData,
     ToggleTimelinePanel,
     TimelineCaptureSnapshot,
+    TimelineCycleBranch,
+    TimelineSelectSnapshot(i8),
     TimelineRewindPrevious,
     TimelineForkBranch,
+    TimelineSaveSelectedToDisk,
+    TimelineCycleCompareA(i8),
+    TimelineCycleCompareB(i8),
     TimelineCompareRootLatest,
     TimelineToggleAutoSnapshot,
     ToggleExperimentEditorPanel,

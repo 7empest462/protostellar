@@ -80,6 +80,18 @@ pub(super) fn handle_science_drawer_button_action(
             }
             true
         }
+        _ => handle_timeline_button_action(action, core, optional, ser, campaign),
+    }
+}
+
+fn handle_timeline_button_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
+    ser: &mut UiSerializationWriters,
+    campaign: &mut UiCampaignParams,
+) -> bool {
+    match action {
         UiButtonAction::ToggleTimelinePanel => {
             if let Some(ref mut tl) = optional.timeline {
                 tl.is_open = !tl.is_open;
@@ -99,12 +111,46 @@ pub(super) fn handle_science_drawer_button_action(
             }
             true
         }
+        UiButtonAction::TimelineCycleBranch => {
+            if let Some(ref mut tl) = optional.timeline {
+                if let Some((branch, id)) = tl.cycle_branch(1) {
+                    core.toast.message = format!(
+                        "🌿 Selected Branch '{branch}' (Snapshot #{id}) — click [⏪ Jump] to load it"
+                    );
+                } else {
+                    core.toast.message =
+                        "⚠️ Capture a snapshot first to browse branches.".to_string();
+                }
+                core.toast.timer = 3.0;
+            }
+            true
+        }
+        UiButtonAction::TimelineSelectSnapshot(delta) => {
+            if let Some(ref mut tl) = optional.timeline {
+                if let Some(id) = tl.cycle_selected_snapshot(isize::from(*delta))
+                    && let Some(node) = tl.get_node(id)
+                {
+                    core.toast.message = format!(
+                        "🎯 Highlighted Snapshot #{} [{} @ {:.1} yr]",
+                        node.id, node.branch_name, node.epoch_yr
+                    );
+                } else {
+                    core.toast.message = "⚠️ No snapshots captured yet.".to_string();
+                }
+                core.toast.timer = 2.5;
+            }
+            true
+        }
         UiButtonAction::TimelineRewindPrevious | UiButtonAction::TimelineForkBranch => {
             let fork_new_branch = *action == UiButtonAction::TimelineForkBranch;
-            let target_id = optional
-                .timeline
-                .as_deref()
-                .and_then(|tl| tl.previous_snapshot_id().or(tl.active_node_id));
+            let target_id = optional.timeline.as_deref().and_then(|tl| {
+                let sel = tl.effective_selected_id();
+                if !fork_new_branch && sel == tl.active_node_id {
+                    tl.previous_snapshot_id().or(sel)
+                } else {
+                    sel.or_else(|| tl.previous_snapshot_id())
+                }
+            });
             if let (Some(id), Some(w)) = (target_id, ser.rewind_timeline_events.as_mut()) {
                 w.write(crate::simulation::timeline::RewindToTimelineSnapshotEvent {
                     node_id: id,
@@ -117,21 +163,77 @@ pub(super) fn handle_science_drawer_button_action(
             }
             true
         }
+        UiButtonAction::TimelineSaveSelectedToDisk
+        | UiButtonAction::TimelineCycleCompareA(_)
+        | UiButtonAction::TimelineCycleCompareB(_)
+        | UiButtonAction::TimelineCompareRootLatest
+        | UiButtonAction::TimelineToggleAutoSnapshot => {
+            handle_timeline_compare_and_save_action(action, core, optional)
+        }
+        _ => handle_experiment_button_action(action, core, optional, ser, campaign),
+    }
+}
+
+fn handle_timeline_compare_and_save_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
+) -> bool {
+    match action {
+        UiButtonAction::TimelineSaveSelectedToDisk => {
+            if let Some(ref tl) = optional.timeline {
+                if let Some(id) = tl.effective_selected_id() {
+                    match tl.save_snapshot_to_disk(id, std::path::Path::new("saves")) {
+                        Ok(path) => {
+                            core.toast.message =
+                                format!("💾 Saved Snapshot #{id} → {}", path.display());
+                        }
+                        Err(e) => {
+                            core.toast.message = format!("❌ Snapshot Save Failed: {e}");
+                        }
+                    }
+                } else {
+                    core.toast.message = "⚠️ No snapshot selected to save!".to_string();
+                }
+                core.toast.timer = 3.5;
+            }
+            true
+        }
+        UiButtonAction::TimelineCycleCompareA(delta) => {
+            if let Some(ref mut tl) = optional.timeline {
+                if let Some(id) = tl.cycle_compare_a(isize::from(*delta)) {
+                    core.toast.message = format!("⚖️ Compare Slot [A] = Snapshot #{id}");
+                } else {
+                    core.toast.message = "⚠️ Capture snapshots first to compare.".to_string();
+                }
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::TimelineCycleCompareB(delta) => {
+            if let Some(ref mut tl) = optional.timeline {
+                if let Some(id) = tl.cycle_compare_b(isize::from(*delta)) {
+                    core.toast.message = format!("⚖️ Compare Slot [B] = Snapshot #{id}");
+                } else {
+                    core.toast.message = "⚠️ Capture snapshots first to compare.".to_string();
+                }
+                core.toast.timer = 2.0;
+            }
+            true
+        }
         UiButtonAction::TimelineCompareRootLatest => {
             if let Some(ref mut tl) = optional.timeline {
-                let pair = tl
-                    .nodes
-                    .first()
-                    .zip(tl.nodes.last())
-                    .map(|(a, b)| (a.id, a.branch_name.clone(), b.id, b.branch_name.clone()));
-                if let Some((a_id, a_branch, b_id, b_branch)) = pair {
+                if tl.nodes.len() < 2 {
+                    core.toast.message =
+                        "⚠️ Capture at least 2 snapshots before comparing!".to_string();
+                } else if let (Some(a), Some(b)) = (tl.nodes.first(), tl.nodes.last()) {
+                    let (a_id, a_branch, b_id, b_branch) =
+                        (a.id, a.branch_name.clone(), b.id, b.branch_name.clone());
                     tl.compare_node_a = Some(a_id);
                     tl.compare_node_b = Some(b_id);
                     core.toast.message = format!(
-                        "⚖️ Comparing Snapshot #{a_id} [{a_branch}] vs #{b_id} [{b_branch}]"
+                        "⚖️ Comparing [A] #{a_id} ({a_branch}) vs [B] #{b_id} ({b_branch}) — see purple panel"
                     );
-                } else {
-                    core.toast.message = "⚠️ Need at least 2 snapshots to compare!".to_string();
                 }
                 core.toast.timer = 3.0;
             }
@@ -150,7 +252,7 @@ pub(super) fn handle_science_drawer_button_action(
             }
             true
         }
-        _ => handle_experiment_button_action(action, core, optional, ser, campaign),
+        _ => false,
     }
 }
 
@@ -235,6 +337,9 @@ fn handle_experiment_button_action(
             true
         }
         UiButtonAction::ExperimentLaunchSingleRun => {
+            if let Some(ref mut exp) = optional.experiment_editor {
+                exp.is_open = false;
+            }
             if let Some(ref mut w) = ser.launch_experiment_events {
                 w.write(crate::simulation::experiments::LaunchExperimentRunEvent::default());
             }

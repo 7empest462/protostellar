@@ -106,6 +106,7 @@ fn test_system_save_data_serialization_round_trip() {
         time_warp: TimeWarpSave {
             multiplier: 100.0,
             is_paused: false,
+            is_reversed: false,
         },
         disk_parameters: DiskParameters::default(),
         config_save: ConfigSave {

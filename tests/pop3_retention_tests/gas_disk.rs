@@ -25,7 +25,7 @@ fn test_gas_disk_dissipation_does_not_freeze_live_particles() {
         multiplier: 100.0,
         is_paused: false,
         step_once: false,
-    });
+     is_reversed: false, });
     app.insert_resource(ActiveScenarioState {
         current_preset: ScenarioPreset::SolarNebulaMmsn,
         ..default()

@@ -174,6 +174,7 @@ fn create_minimal_physics_app(multiplier: f64, preset: ScenarioPreset) -> App {
         multiplier,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     app.init_resource::<SimTime>();
     app.init_resource::<EnergyMonitor>();

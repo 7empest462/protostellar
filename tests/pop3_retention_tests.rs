@@ -78,6 +78,7 @@ fn build_solar_with_intruder_world(
         multiplier: warp_multiplier,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     world.insert_resource(SimTime::default());
     world.insert_resource(EnergyMonitor::default());

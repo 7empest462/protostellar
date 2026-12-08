@@ -152,6 +152,7 @@ pub struct TimelineBranchTree {
     pub is_open: bool,
     pub nodes: Vec<SnapshotNode>,
     pub active_node_id: Option<u64>,
+    pub selected_node_id: Option<u64>,
     pub active_branch: String,
     pub compare_node_a: Option<u64>,
     pub compare_node_b: Option<u64>,
@@ -167,6 +168,7 @@ impl Default for TimelineBranchTree {
             is_open: false,
             nodes: Vec::new(),
             active_node_id: None,
+            selected_node_id: None,
             active_branch: "Main".to_string(),
             compare_node_a: None,
             compare_node_b: None,
@@ -203,12 +205,120 @@ impl TimelineBranchTree {
             self.nodes.remove(0);
         }
         self.active_node_id = Some(id);
+        self.selected_node_id = Some(id);
         if self.compare_node_a.is_none() {
             self.compare_node_a = Some(id);
         } else {
             self.compare_node_b = Some(id);
         }
         id
+    }
+
+    /// Returns all unique branch names in stable creation order (`"Main"` first, then `"Alt-1"`, etc.).
+    #[must_use]
+    pub fn branch_names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for node in &self.nodes {
+            if !names.iter().any(|n| n == &node.branch_name) {
+                names.push(node.branch_name.clone());
+            }
+        }
+        if !names.iter().any(|n| n == &self.active_branch) {
+            names.push(self.active_branch.clone());
+        }
+        names
+    }
+
+    /// Returns the currently highlighted target snapshot ID for Jump/Fork/Save actions.
+    #[must_use]
+    pub fn effective_selected_id(&self) -> Option<u64> {
+        self.selected_node_id
+            .filter(|id| self.get_node(*id).is_some())
+            .or(self.active_node_id)
+            .or_else(|| self.nodes.last().map(|n| n.id))
+    }
+
+    /// Cycles the highlighted snapshot (`selected_node_id`) forward or backward through all snapshots.
+    pub fn cycle_selected_snapshot(&mut self, delta: isize) -> Option<u64> {
+        let next = self.step_node_id(self.effective_selected_id(), delta)?;
+        self.selected_node_id = Some(next);
+        Some(next)
+    }
+
+    /// Cycles across distinct branches and selects the latest snapshot on that branch.
+    pub fn cycle_branch(&mut self, delta: isize) -> Option<(String, u64)> {
+        let branches: Vec<String> = self
+            .branch_names()
+            .into_iter()
+            .filter(|b| self.nodes.iter().any(|n| &n.branch_name == b))
+            .collect();
+        if branches.is_empty() {
+            return None;
+        }
+        let cur_branch = self
+            .effective_selected_id()
+            .and_then(|id| self.get_node(id))
+            .map_or_else(|| self.active_branch.clone(), |n| n.branch_name.clone());
+        let cur_idx = branches.iter().position(|b| b == &cur_branch).unwrap_or(0);
+        let len = branches.len().cast_signed();
+        let next_idx = ((cur_idx.cast_signed() + delta).rem_euclid(len)).cast_unsigned();
+        let target_branch = branches.get(next_idx)?.clone();
+        let target_node = self
+            .nodes
+            .iter()
+            .rev()
+            .find(|n| n.branch_name == target_branch)?;
+        self.selected_node_id = Some(target_node.id);
+        Some((target_branch, target_node.id))
+    }
+
+    /// Cycles the Compare A slot across all captured snapshots.
+    pub fn cycle_compare_a(&mut self, delta: isize) -> Option<u64> {
+        let next = self.step_node_id(self.compare_node_a, delta)?;
+        self.compare_node_a = Some(next);
+        Some(next)
+    }
+
+    /// Cycles the Compare B slot across all captured snapshots.
+    pub fn cycle_compare_b(&mut self, delta: isize) -> Option<u64> {
+        let next = self.step_node_id(self.compare_node_b, delta)?;
+        self.compare_node_b = Some(next);
+        Some(next)
+    }
+
+    fn step_node_id(&self, current: Option<u64>, delta: isize) -> Option<u64> {
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let len = self.nodes.len().cast_signed();
+        let cur_idx = current
+            .and_then(|id| self.nodes.iter().position(|n| n.id == id))
+            .unwrap_or(self.nodes.len().saturating_sub(1));
+        let next_idx = ((cur_idx.cast_signed() + delta).rem_euclid(len)).cast_unsigned();
+        self.nodes.get(next_idx).map(|n| n.id)
+    }
+
+    /// Writes a captured snapshot's full [`SystemSaveData`] to disk as a standard loadable JSON save file.
+    pub fn save_snapshot_to_disk(
+        &self,
+        node_id: u64,
+        dir: &std::path::Path,
+    ) -> Result<std::path::PathBuf, String> {
+        let node = self
+            .get_node(node_id)
+            .ok_or_else(|| format!("Snapshot #{node_id} not found"))?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("Failed creating {}: {e}", dir.display()))?;
+        let safe_branch: String = node
+            .branch_name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let path = dir.join(format!("timeline_snap_{}_{}.json", node.id, safe_branch));
+        let json = serde_json::to_string_pretty(&node.save_data)
+            .map_err(|e| format!("Serialization failed: {e}"))?;
+        std::fs::write(&path, json).map_err(|e| format!("Write failed: {e}"))?;
+        Ok(path)
     }
 
     /// Looks up a snapshot node by ID.
@@ -276,6 +386,7 @@ impl TimelineBranchTree {
     pub fn reset_for_new_scenario(&mut self) {
         self.nodes.clear();
         self.active_node_id = None;
+        self.selected_node_id = None;
         self.active_branch = "Main".to_string();
         self.compare_node_a = None;
         self.compare_node_b = None;

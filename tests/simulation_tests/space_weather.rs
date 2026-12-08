@@ -138,6 +138,7 @@ fn test_cme_shockwave_propagation_and_arrival() {
         multiplier: 1.0,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     app.add_message::<CmeShockwaveEvent>();
 
@@ -242,6 +243,7 @@ fn test_auroral_oval_ecs_update() {
         multiplier: 1.0,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     app.add_message::<CmeShockwaveEvent>();
 
@@ -329,6 +331,7 @@ fn test_aurora_surges_on_space_weather_events_and_fades_back_to_quiet() {
         multiplier: 1.0,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     app.add_message::<CmeShockwaveEvent>();
 
@@ -454,6 +457,7 @@ fn test_natural_stellar_flare_cycle_and_volcanic_moon_torus() {
         multiplier: 1.0,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     app.add_message::<CmeShockwaveEvent>();
 

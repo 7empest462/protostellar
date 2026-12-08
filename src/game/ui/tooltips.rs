@@ -8,6 +8,7 @@ impl UiButtonAction {
         self.time_and_scenario_tooltip()
             .or_else(|| self.selector_and_builder_tooltip())
             .or_else(|| self.panels_and_geology_tooltip())
+            .or_else(|| self.science_drawer_tooltip())
             .or_else(|| self.view_and_body_manipulation_tooltip())
             .or_else(|| self.biosphere_and_volatiles_tooltip())
             .or_else(|| chrome_saves_and_inspector_tooltip(self))
@@ -18,6 +19,9 @@ impl UiButtonAction {
         Some(match self {
             UiButtonAction::TimePause => {
                 "[Space]: Pause or resume continuous orbital physics flow."
+            }
+            UiButtonAction::TimeToggleDirection => {
+                "Toggle time direction between Forward (▶ FWD) and Reverse (◀ REV) at any selected speed."
             }
             UiButtonAction::TimeSpeedRealtime => "[1]: 1:1 Real-time progression (1s = 1s).",
             UiButtonAction::TimeSpeed1Min => {
@@ -255,6 +259,45 @@ impl UiButtonAction {
         })
     }
 
+    fn science_drawer_tooltip(&self) -> Option<&'static str> {
+        Some(match self {
+            UiButtonAction::ToggleTimelinePanel => {
+                "[Shift-Y]: Open or close the Timeline Branches, Rewind & Causal History drawer."
+            }
+            UiButtonAction::TimelineCaptureSnapshot => {
+                "Capture an instant snapshot of the active system on the current timeline branch (in-memory; use Save Snap to write to disk)."
+            }
+            UiButtonAction::TimelineCycleBranch => {
+                "Cycle between saved timeline branches (Main, Alt-1, Alt-2, ...) and highlight that branch's latest snapshot."
+            }
+            UiButtonAction::TimelineSelectSnapshot(_) => {
+                "Step the highlighted target snapshot (🎯) backward or forward for Jump, Fork, or Save."
+            }
+            UiButtonAction::TimelineRewindPrevious => {
+                "Jump/rewind to the highlighted snapshot (or previous snapshot) paused cleanly so time never blasts forward."
+            }
+            UiButtonAction::TimelineForkBranch => {
+                "Fork a new alternate-history branch (Alt-N) starting from the highlighted snapshot."
+            }
+            UiButtonAction::TimelineSaveSelectedToDisk => {
+                "Save the highlighted snapshot to disk under saves/timeline_snap_*.json."
+            }
+            UiButtonAction::TimelineCycleCompareA(_) => {
+                "Select which snapshot is assigned to Compare Slot [A]."
+            }
+            UiButtonAction::TimelineCycleCompareB(_) => {
+                "Select which snapshot is assigned to Compare Slot [B]."
+            }
+            UiButtonAction::TimelineCompareRootLatest => {
+                "Quickly assign Root (#1) to [A] and Latest to [B] for side-by-side comparison."
+            }
+            UiButtonAction::TimelineToggleAutoSnapshot => {
+                "Toggle automatic timeline snapshots every 100 simulated years."
+            }
+            _ => return None,
+        })
+    }
+
     fn view_and_body_manipulation_tooltip(&self) -> Option<&'static str> {
         Some(match self {
             UiButtonAction::ToggleOrbitMode => {
@@ -307,24 +350,6 @@ impl UiButtonAction {
             }
             UiButtonAction::ObservatoryExportData => {
                 "Export publication-ready CSV time-series, JSON summary, and SVG vector plots to exports/."
-            }
-            UiButtonAction::ToggleTimelinePanel => {
-                "[Shift-Y]: Open or close the Timeline Branches, Rewind & Causal History drawer."
-            }
-            UiButtonAction::TimelineCaptureSnapshot => {
-                "Capture an instant in-memory snapshot of the active system on the current timeline branch."
-            }
-            UiButtonAction::TimelineRewindPrevious => {
-                "Rewind the simulation back to the previous saved snapshot."
-            }
-            UiButtonAction::TimelineForkBranch => {
-                "Fork a new alternate-history timeline branch from the active or previous snapshot."
-            }
-            UiButtonAction::TimelineCompareRootLatest => {
-                "Compare the root snapshot against the latest snapshot (deltas in planets, habitability, and civilizations)."
-            }
-            UiButtonAction::TimelineToggleAutoSnapshot => {
-                "Toggle automatic timeline snapshots every 100 simulated years."
             }
             UiButtonAction::ToggleExperimentEditorPanel => {
                 "[Shift-G]: Open or close the Scenario & Experiment Editor + Monte Carlo Batch Lab."

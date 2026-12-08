@@ -311,6 +311,7 @@ fn dyson_beam_warms_frozen_world_with_thermodynamics_and_decommission_blocks_aut
             multiplier: 1.0,
             is_paused: false,
             step_once: false,
+            is_reversed: false,
         })
         .init_resource::<SimulationConfig>()
         .init_resource::<DiskParameters>()

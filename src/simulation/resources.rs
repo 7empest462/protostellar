@@ -263,6 +263,9 @@ pub struct TimeWarp {
     pub is_paused: bool,
     /// If true, advance the simulation by one physics step and then pause.
     pub step_once: bool,
+    /// If true, time flows backward ($\Delta t < 0$) at the selected speed multiplier.
+    #[serde(default)]
+    pub is_reversed: bool,
 }
 
 impl Default for TimeWarp {
@@ -271,6 +274,7 @@ impl Default for TimeWarp {
             multiplier: 50.0, // 50x speed default so orbits swirl visibly and accretion proceeds smoothly
             is_paused: false,
             step_once: false,
+            is_reversed: false,
         }
     }
 }
@@ -315,50 +319,67 @@ impl TimeWarp {
         self.multiplier = preset.clamp(Self::MIN_SPEED, Self::MAX_SPEED);
     }
 
+    /// Returns `+1.0` when time flows forward, or `-1.0` when reversed.
+    #[must_use]
+    pub const fn direction_sign(&self) -> f64 {
+        if self.is_reversed { -1.0 } else { 1.0 }
+    }
+
     /// Formats the current time warp speed into human-comprehensible units.
     pub fn human_readable_speed(&self) -> String {
         if self.is_paused {
-            return "PAUSED".to_string();
+            return if self.is_reversed {
+                "PAUSED (REV)".to_string()
+            } else {
+                "PAUSED".to_string()
+            };
         }
 
         let years_per_sec = Self::BASE_YEARS_PER_SEC * self.multiplier;
         let sec_per_sec = years_per_sec * Self::SECONDS_PER_YEAR;
+        let prefix = if self.is_reversed { "◀ REV " } else { "" };
 
         if (sec_per_sec - 1.0).abs() < 0.05 {
-            "Real-Time (1s = 1.0s)".to_string()
+            format!("{prefix}Real-Time (1s = 1.0s)")
         } else if sec_per_sec < 60.0 {
-            format!("1s = {sec_per_sec:.1}s")
+            format!("{prefix}1s = {sec_per_sec:.1}s")
         } else if sec_per_sec < 3600.0 {
             let minutes = sec_per_sec / 60.0;
             if (minutes - minutes.round()).abs() < 0.05 {
-                format!("1s = {:.0} min", minutes.round())
+                format!("{prefix}1s = {:.0} min", minutes.round())
             } else {
-                format!("1s = {minutes:.1} min")
+                format!("{prefix}1s = {minutes:.1} min")
             }
         } else if sec_per_sec <= 260_000.0 {
             let hours = sec_per_sec / 3600.0;
             if (hours - hours.round()).abs() < 0.05 {
-                format!("1s = {:.0} hr", hours.round())
+                format!("{prefix}1s = {:.0} hr", hours.round())
             } else {
-                format!("1s = {hours:.1} hr")
+                format!("{prefix}1s = {hours:.1} hr")
             }
         } else if years_per_sec < 0.0833 {
             let days = years_per_sec * 365.25;
-            format!("{:.1}x (1s = {:.1} days)", self.multiplier, days)
+            format!("{prefix}{:.1}x (1s = {:.1} days)", self.multiplier, days)
         } else if years_per_sec < 1.0 {
             let months = years_per_sec * 12.0;
-            format!("{:.0}x (1s = {:.1} months)", self.multiplier, months)
+            format!(
+                "{prefix}{:.0}x (1s = {:.1} months)",
+                self.multiplier, months
+            )
         } else if years_per_sec < 1000.0 {
-            format!("{:.0}x (1s = {:.1} yr)", self.multiplier, years_per_sec)
+            format!(
+                "{prefix}{:.0}x (1s = {:.1} yr)",
+                self.multiplier, years_per_sec
+            )
         } else if years_per_sec < 1_000_000.0 {
             format!(
-                "{:.0}x (1s = {:.1}k yr)",
+                "{prefix}{:.0}x (1s = {:.1}k yr)",
                 self.multiplier,
                 years_per_sec / 1000.0
             )
         } else {
             format!(
-                "{:.0}x (1s = {:.2}M yr)",
+                "{prefix}{:.0}x (1s = {:.2}M yr)",
                 self.multiplier,
                 years_per_sec / 1_000_000.0
             )
@@ -385,8 +406,9 @@ impl SimTime {
     /// Decomposes `elapsed_years` into calendar components: `(years, months, days, hours, minutes, seconds)`.
     /// Uses the standard Julian year (`31,557,600` seconds = `12` months of `2,629,800` seconds).
     pub fn decompose_calendar_clock(&self) -> (u64, u32, u32, u32, u32, u32) {
-        let total_secs = if self.elapsed_years.is_finite() && self.elapsed_years > 0.0 {
-            (self.elapsed_years * TimeWarp::SECONDS_PER_YEAR).floor() as u128
+        let abs_years = self.elapsed_years.abs();
+        let total_secs = if abs_years.is_finite() && abs_years > 0.0 {
+            (abs_years * TimeWarp::SECONDS_PER_YEAR).floor() as u128
         } else {
             0
         };
@@ -407,8 +429,9 @@ impl SimTime {
 
     /// Formats the live visual chronometer showing years, months, days, hours, minutes, and seconds.
     pub fn format_visual_clock(&self) -> String {
+        let sign = if self.elapsed_years < -1e-9 { "-" } else { "" };
         let (years, months, days, hours, minutes, seconds) = self.decompose_calendar_clock();
-        format!("{years}y {months:02}m {days:02}d | {hours:02}h {minutes:02}m {seconds:02}s")
+        format!("{sign}{years}y {months:02}m {days:02}d | {hours:02}h {minutes:02}m {seconds:02}s")
     }
 }
 

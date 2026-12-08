@@ -188,7 +188,8 @@ pub fn update_simulation_visual_time(
         } else {
             1.0
         };
-        sim_time.visual_time_secs += time.delta_secs() * warp_scale;
+        sim_time.visual_time_secs +=
+            time.delta_secs() * warp_scale * (time_warp.direction_sign() as f32);
     }
 }
 

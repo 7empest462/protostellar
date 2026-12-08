@@ -477,6 +477,7 @@ fn test_track4_time_warp_pitch_scaling_and_telemetry_readout() {
             multiplier: 100.0,
             is_paused: true,
             step_once: false,
+            is_reversed: false,
         })),
         0.78
     );
@@ -485,6 +486,7 @@ fn test_track4_time_warp_pitch_scaling_and_telemetry_readout() {
             multiplier: 0.01,
             is_paused: false,
             step_once: false,
+            is_reversed: false,
         })),
         0.75
     );
@@ -493,6 +495,7 @@ fn test_track4_time_warp_pitch_scaling_and_telemetry_readout() {
         multiplier: 1_000_000.0,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     }));
     assert!(
         hyper > 1.25 && hyper <= 1.38,

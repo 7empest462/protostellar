@@ -18,6 +18,7 @@ fn test_time_warp_real_time_progression() {
         multiplier: TimeWarp::SPEED_REAL_TIME,
         is_paused: false,
         step_once: false,
+        is_reversed: false,
     });
     app.add_systems(
         Update,

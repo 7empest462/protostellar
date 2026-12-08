@@ -774,8 +774,9 @@ pub fn step_physics_simulation(
     enforce_dynamic_galactic_nucleus(&mut scratch.body_data, is_gmc_cluster, &mut commands);
 
     if scratch.body_data.is_empty() {
-        sim_time.elapsed_years += target_dt;
-        sim_time.current_dt_yr = target_dt;
+        let signed_dt = target_dt * time_warp.direction_sign();
+        sim_time.elapsed_years += signed_dt;
+        sim_time.current_dt_yr = signed_dt;
         sim_time.step_count += 1;
         return;
     }
@@ -792,7 +793,7 @@ pub fn step_physics_simulation(
                             || vel.0.length_squared() > 1e-10
                     })
             });
-    let ctx = analyze_physics_system(
+    let mut ctx = analyze_physics_system(
         &mut scratch.body_data,
         scenario_state.as_deref(),
         &disk_params,
@@ -804,6 +805,7 @@ pub fn step_physics_simulation(
         has_shkadov_star,
         &mut scratch.massive_indices,
     );
+    ctx.sub_dt *= time_warp.direction_sign();
 
     let tractor = active_tractor_beam(&player_state);
 

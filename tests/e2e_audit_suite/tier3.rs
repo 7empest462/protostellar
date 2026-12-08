@@ -5,7 +5,7 @@ fn tier3_pop3_escaping_solar_plus_gas_dissipation_plus_star_mass_drift_high_warp
         multiplier: 10_000.0,
         is_paused: false,
         step_once: false,
-    });
+     is_reversed: false, });
     {
         let mut sim_time = app.world_mut().resource_mut::<SimTime>();
         sim_time.elapsed_years = 50_000.0;

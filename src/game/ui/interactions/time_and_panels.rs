@@ -49,7 +49,25 @@ pub fn handle_time_action(
             "⏸ Simulation Paused".to_string()
         } else {
             format!(
-                "▶ Simulation Resumed ({})",
+                "{} Simulation Resumed ({})",
+                if time_warp.is_reversed { "◀" } else { "▶" },
+                time_warp.human_readable_speed()
+            )
+        };
+        toast.timer = 3.5;
+        return true;
+    }
+
+    if *action == UiButtonAction::TimeToggleDirection {
+        time_warp.is_reversed = !time_warp.is_reversed;
+        toast.message = if time_warp.is_reversed {
+            format!(
+                "◀ Time Direction: REVERSE ({})",
+                time_warp.human_readable_speed()
+            )
+        } else {
+            format!(
+                "▶ Time Direction: FORWARD ({})",
                 time_warp.human_readable_speed()
             )
         };
@@ -60,7 +78,11 @@ pub fn handle_time_action(
     if let Some((multiplier, msg)) = resolve_time_speed_preset(action) {
         time_warp.multiplier = multiplier;
         time_warp.is_paused = false;
-        toast.message = msg.to_string();
+        toast.message = if time_warp.is_reversed {
+            format!("◀ REV {msg}")
+        } else {
+            msg.to_string()
+        };
         toast.timer = 3.5;
         return true;
     }
