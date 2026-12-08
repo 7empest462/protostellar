@@ -102,6 +102,8 @@ mod molecular_cloud;
 mod molecular_cloud_adversarial;
 #[path = "simulation_tests/moon_probes.rs"]
 mod moon_probes;
+#[path = "simulation_tests/moons_clusters_and_seti.rs"]
+mod moons_clusters_and_seti;
 #[path = "simulation_tests/neutron_stars.rs"]
 mod neutron_stars;
 #[path = "simulation_tests/observatory.rs"]

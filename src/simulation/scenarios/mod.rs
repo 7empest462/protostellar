@@ -8,6 +8,7 @@
 //! - Hayashi Minimum Mass Solar Nebula (Default Solar System)
 
 pub mod alpha_centauri;
+pub mod cluster_evolution;
 pub mod dying_sun;
 pub mod exotic;
 pub mod flyby_theft;
@@ -22,6 +23,7 @@ pub mod solar;
 pub mod trappist;
 
 pub use alpha_centauri::*;
+pub use cluster_evolution::*;
 pub use dying_sun::*;
 pub use exotic::*;
 pub use flyby_theft::*;

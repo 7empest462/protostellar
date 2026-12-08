@@ -464,6 +464,8 @@ pub fn handle_observatory_hotkey(
 )]
 pub fn update_observatory_panel_ui(
     observatory: Option<Res<ObservatoryState>>,
+    seti: Option<Res<crate::simulation::seti::SetiScanState>>,
+    moons: Option<Res<crate::simulation::tides::MoonSystemDynamicsState>>,
     hud_visibility: Res<HudVisibilityState>,
     mut panel_query: Query<&mut Node, With<ObservatoryPanel>>,
     mut lc_text: Query<
@@ -513,7 +515,7 @@ pub fn update_observatory_panel_ui(
         return;
     };
 
-    let (primary_str, spec_str, badge_str) = match obs.view_mode {
+    let (primary_str, spec_str, mut badge_str) = match obs.view_mode {
         ObservatoryViewMode::TransitAndSpectrum => {
             let (sp, bd) = match &obs.inspected_spectrum {
                 Some(spec) => (
@@ -545,6 +547,26 @@ pub fn update_observatory_panel_ui(
             format_rv_chart(obs),
         ),
     };
+    if let Some(seti_state) = seti.as_deref()
+        && !seti_state.active_signals.is_empty()
+    {
+        badge_str.push('\n');
+        badge_str.push_str(&seti_state.format_seti_summary());
+    }
+    if let Some(moon_state) = moons.as_deref()
+        && let Some(ecl) = moon_state.recent_eclipses.last()
+    {
+        use std::fmt::Write as _;
+        let _ = write!(
+            badge_str,
+            "\n🌑 Mutual Eclipse: {} → {} ({:.1}% dip @ {:.2} yr | Locks: {})",
+            ecl.occulter_name,
+            ecl.target_name,
+            ecl.eclipse_depth_frac * 100.0,
+            ecl.epoch_yr,
+            moon_state.resonance_locks.len()
+        );
+    }
     for mut t in lc_text.iter_mut() {
         if t.0 != primary_str {
             t.0.clone_from(&primary_str);

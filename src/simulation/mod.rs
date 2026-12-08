@@ -25,6 +25,7 @@ pub mod relativity;
 pub mod resources;
 pub mod scenarios;
 pub mod serialization;
+pub mod seti;
 pub mod space_weather;
 pub mod telemetry;
 pub mod terraforming;
@@ -135,6 +136,9 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<TheiaImpactState>()
         .init_resource::<crate::simulation::biology::CivilizationExpansionPolicy>()
         .init_resource::<crate::simulation::biology::CivilizationNetwork>()
+        .init_resource::<crate::simulation::tides::MoonSystemDynamicsState>()
+        .init_resource::<crate::simulation::scenarios::ClusterEvolutionState>()
+        .init_resource::<crate::simulation::seti::SetiScanState>()
         .init_resource::<TrajectoryPredictorState>()
         .init_resource::<TidalConfig>()
         .init_resource::<RelativityConfig>()
@@ -301,14 +305,6 @@ impl Plugin for SimulationPlugin {
                         .after(update_thermodynamics),
                     crate::simulation::biology::progress_world_terraforming_directives_system
                         .after(evolve_civilizations_system),
-                    crate::simulation::biology::step_civilization_demographics_and_climate_system
-                        .after(evolve_civilizations_system),
-                    crate::simulation::biology::step_civilization_diplomacy_and_migration_system
-                        .after(crate::simulation::biology::step_civilization_demographics_and_climate_system),
-                    crate::simulation::thermodynamics::update_carbon_cycle_and_photochemistry_system
-                        .after(update_thermodynamics),
-                    crate::simulation::biology::update_astrobiology_assessments_system
-                        .after(crate::simulation::thermodynamics::update_carbon_cycle_and_photochemistry_system),
                 ),
             )
             .add_systems(
@@ -321,7 +317,33 @@ impl Plugin for SimulationPlugin {
             )
             .init_resource::<TimelineScrubber>()
             .init_resource::<crate::simulation::scenarios::ScenarioReloadGeneration>();
+        register_phase2_simulation_systems(app);
     }
+}
+
+fn register_phase2_simulation_systems(app: &mut App) {
+    app.add_systems(
+        Update,
+        (
+            crate::simulation::biology::step_civilization_demographics_and_climate_system
+                .after(evolve_civilizations_system),
+            crate::simulation::biology::step_civilization_diplomacy_and_migration_system.after(
+                crate::simulation::biology::step_civilization_demographics_and_climate_system,
+            ),
+            crate::simulation::thermodynamics::update_carbon_cycle_and_photochemistry_system
+                .after(update_thermodynamics),
+            crate::simulation::biology::update_astrobiology_assessments_system.after(
+                crate::simulation::thermodynamics::update_carbon_cycle_and_photochemistry_system,
+            ),
+            crate::simulation::tides::update_moon_system_dynamics_system
+                .after(step_physics_simulation),
+            crate::simulation::scenarios::update_cluster_evolution_system
+                .after(step_physics_simulation),
+            crate::simulation::seti::update_seti_technosignature_scan_system.after(
+                crate::simulation::biology::step_civilization_demographics_and_climate_system,
+            ),
+        ),
+    );
 }
 
 fn setup_simulation(
