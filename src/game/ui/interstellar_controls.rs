@@ -23,6 +23,46 @@ use super::widgets::ActivatedHudButtons;
 /// button rows inside the Inspector's Civilization / Life tab.
 pub fn spawn_megastructures_and_interstellar_rows(section: &mut ChildSpawnerCommands) {
     section.spawn((
+        Text::new("SHKADOV STELLAR ENGINE & DYSON STEERING:"),
+        TextFont {
+            font_size: FontSize::Px(9.0),
+            ..default()
+        },
+        TextColor(Color::srgb(0.45, 0.95, 1.0)),
+    ));
+    section
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            margin: UiRect::bottom(Val::Px(2.0)),
+            flex_wrap: FlexWrap::Wrap,
+            ..default()
+        })
+        .with_children(|row| {
+            const SHKADOV_BUTTONS: [(UiButtonAction, &str, Color, Color); 3] = [
+                (
+                    UiButtonAction::ShkadovCycleMode,
+                    "🌟 Shkadov Mode",
+                    Color::srgba(0.06, 0.22, 0.28, 0.92),
+                    Color::srgb(0.35, 0.95, 1.0),
+                ),
+                (
+                    UiButtonAction::ShkadovThrottleStep,
+                    "⚡ Thrust +25%",
+                    Color::srgba(0.24, 0.16, 0.04, 0.92),
+                    Color::srgb(1.0, 0.80, 0.25),
+                ),
+                (
+                    UiButtonAction::ShkadovSteerHeading,
+                    "🧭 Steer +45°",
+                    Color::srgba(0.08, 0.16, 0.30, 0.92),
+                    Color::srgb(0.45, 0.85, 1.0),
+                ),
+            ];
+            for (act, label, bg, border) in SHKADOV_BUTTONS {
+                create_compact_button(row, act, label, bg, border);
+            }
+        });
+    section.spawn((
         Text::new("ORBITAL MEGASTRUCTURE UPGRADES:"),
         TextFont {
             font_size: FontSize::Px(9.0),

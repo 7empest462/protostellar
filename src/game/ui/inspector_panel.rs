@@ -851,7 +851,7 @@ fn spawn_exotic_experiments_row(actions: &mut ChildSpawnerCommands) {
                     ..default()
                 })
                 .with_children(|row| {
-                    const CIV_BUTTONS: [(UiButtonAction, &str, Color, Color); 5] = [
+                    const CIV_BUTTONS: [(UiButtonAction, &str, Color, Color); 6] = [
                         (
                             UiButtonAction::ToggleCivOrbitalRing,
                             "🛸 Ring",
@@ -875,6 +875,12 @@ fn spawn_exotic_experiments_row(actions: &mut ChildSpawnerCommands) {
                             "🌿 Flora/Glow",
                             Color::srgba(0.05, 0.20, 0.14, 0.9),
                             Color::srgb(0.30, 0.95, 0.65),
+                        ),
+                        (
+                            UiButtonAction::CycleCivilizationSpecialization,
+                            "🏭 Spec",
+                            Color::srgba(0.16, 0.12, 0.24, 0.9),
+                            Color::srgb(0.80, 0.65, 1.0),
                         ),
                         (
                             UiButtonAction::ClearCivilization,
@@ -947,46 +953,6 @@ fn spawn_colony_expansion_directives_row(section: &mut ChildSpawnerCommands) {
                 ),
             ];
             for (act, label, bg, border) in EXPANSION_BUTTONS {
-                create_compact_button(row, act, label, bg, border);
-            }
-        });
-    section.spawn((
-        Text::new("SHKADOV STELLAR ENGINE & DYSON STEERING:"),
-        TextFont {
-            font_size: FontSize::Px(9.0),
-            ..default()
-        },
-        TextColor(Color::srgb(0.45, 0.95, 1.0)),
-    ));
-    section
-        .spawn(Node {
-            flex_direction: FlexDirection::Row,
-            margin: UiRect::bottom(Val::Px(2.0)),
-            flex_wrap: FlexWrap::Wrap,
-            ..default()
-        })
-        .with_children(|row| {
-            const SHKADOV_BUTTONS: [(UiButtonAction, &str, Color, Color); 3] = [
-                (
-                    UiButtonAction::ShkadovCycleMode,
-                    "🌟 Shkadov Mode",
-                    Color::srgba(0.06, 0.22, 0.28, 0.92),
-                    Color::srgb(0.35, 0.95, 1.0),
-                ),
-                (
-                    UiButtonAction::ShkadovThrottleStep,
-                    "⚡ Thrust +25%",
-                    Color::srgba(0.24, 0.16, 0.04, 0.92),
-                    Color::srgb(1.0, 0.80, 0.25),
-                ),
-                (
-                    UiButtonAction::ShkadovSteerHeading,
-                    "🧭 Steer +45°",
-                    Color::srgba(0.08, 0.16, 0.30, 0.92),
-                    Color::srgb(0.45, 0.85, 1.0),
-                ),
-            ];
-            for (act, label, bg, border) in SHKADOV_BUTTONS {
                 create_compact_button(row, act, label, bg, border);
             }
         });

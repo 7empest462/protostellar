@@ -639,6 +639,7 @@ pub struct HudDomainQueries<'w, 's> {
             Option<&'static crate::simulation::economy::ShkadovThruster>,
         ),
     >,
+    pub civ_network: Option<Res<'w, crate::simulation::biology::CivilizationNetwork>>,
 }
 
 #[allow(
@@ -832,6 +833,13 @@ fn append_inspector_domain_telemetry(
     if let Ok((opt_civ, opt_dir, opt_swarm, opt_shkadov)) = domain.civ.get(selected_entity) {
         if let Some(civ) = opt_civ {
             next_telemetry.push_str(&civ.format_telemetry());
+            if let Some(net) = domain.civ_network.as_deref()
+                && (!net.relations.is_empty()
+                    || !net.recent_migrations.is_empty()
+                    || net.total_refugees_relocated_b > 0.0)
+            {
+                next_telemetry.push_str(&net.format_inspector_summary(&body.name));
+            }
         }
         if let Some(dir) = opt_dir {
             super::inspector_telemetry::append_expansion_directive_telemetry(next_telemetry, dir);

@@ -446,6 +446,9 @@ impl UiButtonAction {
             UiButtonAction::ClearCivilization => {
                 "Remove civilization state, night lights, and orbital megastructures from the selected world."
             }
+            UiButtonAction::CycleCivilizationSpecialization => {
+                "Cycle civilization specialization: Industrial (high minerals/pollution) → Ecological (scrubs CO₂) → Voidfarer (low upkeep) → Research."
+            }
             UiButtonAction::AgeStar => {
                 "[N]: Advance star by mass-dependent lifecycle (<8 M☉ Giant -> Nebula -> White/Black Dwarf; >=8 M☉ Supergiant -> Supernova -> Pulsar/Black Hole; >1.44 M☉ WD -> Type Ia SN)."
             }

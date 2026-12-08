@@ -112,8 +112,62 @@ pub fn kardashev_from_technosignature(t: f32) -> f32 {
     (0.35 + (t.clamp(0.0, 2.0) / 2.0) * 1.65).clamp(0.40, 2.20)
 }
 
+/// Strategic technological & economic specialization of a planetary civilization (Milestone 22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CivilizationSpecialization {
+    /// High mineral extraction & energy output, but elevated greenhouse pollution.
+    #[default]
+    Industrial,
+    /// Active carbon scrubbing & high stability, lower mineral extraction rate.
+    Ecological,
+    /// Reduced megastructure upkeep & colony/ark launch costs, strong orbital infrastructure.
+    Voidfarer,
+    /// Accelerated Kardashev/scientific advancement with low pollution footprint.
+    Research,
+}
+
+impl CivilizationSpecialization {
+    /// Human-readable label for HUD and inspector readouts.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Industrial => "Industrial",
+            Self::Ecological => "Ecological",
+            Self::Voidfarer => "Voidfarer",
+            Self::Research => "Research",
+        }
+    }
+
+    /// Cycles to the next specialization in order.
+    #[must_use]
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::Industrial => Self::Ecological,
+            Self::Ecological => Self::Voidfarer,
+            Self::Voidfarer => Self::Research,
+            Self::Research => Self::Industrial,
+        }
+    }
+}
+
+fn default_online_ratio() -> f32 {
+    1.0
+}
+
+fn default_mineral_stockpile() -> f64 {
+    60.0
+}
+
+fn default_energy_production_tw() -> f64 {
+    25.0
+}
+
+fn default_energy_demand_tw() -> f64 {
+    20.0
+}
+
 /// Living planetary civilization component tracking Kardashev scale, population, stability,
-/// Great Filter stress, autonomous colonies, and active planetary defenses.
+/// Great Filter stress, autonomous colonies, active planetary defenses, and M22 resource economy.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CivilizationState {
     pub kardashev_level: f32,
@@ -142,6 +196,27 @@ pub struct CivilizationState {
     /// Explicit user toggle forcing the Planetary Shield visual on this world.
     #[serde(default)]
     pub force_planetary_shield: bool,
+    /// Strategic technological & economic specialization (M22).
+    #[serde(default)]
+    pub specialization: CivilizationSpecialization,
+    /// Total energy generation capacity in terawatts (`TW`).
+    #[serde(default = "default_energy_production_tw")]
+    pub energy_production_tw: f64,
+    /// Total energy demand (population + industry + megastructure upkeep) in terawatts (`TW`).
+    #[serde(default = "default_energy_demand_tw")]
+    pub energy_demand_tw: f64,
+    /// Refined mineral & structural stockpile available for megastructures and colony ships.
+    #[serde(default = "default_mineral_stockpile")]
+    pub mineral_stockpile: f64,
+    /// Anthropogenic greenhouse pollution burden in ppm CO₂-equivalent (`0..=2500`).
+    #[serde(default)]
+    pub industrial_pollution_ppm: f32,
+    /// Ongoing energy upkeep required by active megastructures (`TW`).
+    #[serde(default)]
+    pub megastructure_upkeep_tw: f64,
+    /// Fraction of megastructure/orbital capacity online (`0.0..=1.0`); drops if energy is overcommitted.
+    #[serde(default = "default_online_ratio")]
+    pub megastructure_online_ratio: f32,
 }
 
 impl Default for CivilizationState {
@@ -164,6 +239,13 @@ impl Default for CivilizationState {
             force_orbital_ring: false,
             force_solar_mirrors: false,
             force_planetary_shield: false,
+            specialization: CivilizationSpecialization::Industrial,
+            energy_production_tw: default_energy_production_tw(),
+            energy_demand_tw: default_energy_demand_tw(),
+            mineral_stockpile: default_mineral_stockpile(),
+            industrial_pollution_ppm: 60.0,
+            megastructure_upkeep_tw: 0.0,
+            megastructure_online_ratio: 1.0,
         }
     }
 }
@@ -202,6 +284,19 @@ impl CivilizationState {
             force_orbital_ring: false,
             force_solar_mirrors: false,
             force_planetary_shield: false,
+            specialization: CivilizationSpecialization::Industrial,
+            energy_production_tw: (10.0 * 10.0_f64.powf(f64::from((k - 0.65).max(0.0)) * 3.0))
+                .clamp(5.0, 1e9),
+            energy_demand_tw: (8.0 * 10.0_f64.powf(f64::from((k - 0.65).max(0.0)) * 3.0))
+                .clamp(4.0, 1e9),
+            mineral_stockpile: 40.0 + f64::from(infra) * 160.0,
+            industrial_pollution_ppm: if (0.60..=0.95).contains(&k) {
+                80.0
+            } else {
+                20.0
+            },
+            megastructure_upkeep_tw: 0.0,
+            megastructure_online_ratio: 1.0,
         }
     }
 
@@ -287,13 +382,23 @@ impl CivilizationState {
         };
         let _ = write!(
             out,
-            "\n▸ Kardashev: K{:.2} ({} | {})\n▸ Population: {} | Stability: {:.0}% | Colonies: {}\n▸ Defense Grid: {:.0}% | Orbital Infra: {:.0}% | Crises Survived: {}",
+            "\n▸ Kardashev: K{:.2} ({} | {} | Spec: {})\n▸ Population: {} | Stability: {:.0}% | Colonies: {}\n▸ Economy: {:.1} / {:.1} TW (Upkeep {:.1} TW | Online {:.0}%) | Minerals: {:.0}\n▸ Pollution: {:.0} ppm (+{:.1} K greenhouse) | Defense: {:.0}% | Infra: {:.0}% | Crises: {}",
             self.kardashev_level,
             self.era().short_badge(),
             role,
+            self.specialization.label(),
             pop_str,
             self.stability * 100.0,
             self.colonies_founded,
+            self.energy_production_tw,
+            self.energy_demand_tw,
+            self.megastructure_upkeep_tw,
+            self.megastructure_online_ratio * 100.0,
+            self.mineral_stockpile,
+            self.industrial_pollution_ppm,
+            super::demographics::compute_pollution_greenhouse_delta_k(
+                self.industrial_pollution_ppm
+            ),
             self.defense_readiness * 100.0,
             self.orbital_infrastructure * 100.0,
             self.crises_survived,

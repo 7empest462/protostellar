@@ -529,51 +529,14 @@ pub fn update_scenario_contextual_ui(
     }
 
     // 2. Synchronize individual buttons according to their scenario correlation
+    let flags = ContextualTargetFlags {
+        is_star_like,
+        is_probe,
+        is_active_star,
+        is_ageable_star,
+    };
     for (action, mut node) in button_nodes.iter_mut() {
-        let target_display = match action {
-            // Relativistic Binary & Compact Merger Scenario actions
-            UiButtonAction::AccelerateInspiral => {
-                flex_or_none(is_relativistic_merger_preset(preset))
-            }
-            // Solar Nebula MMSN Scenario actions
-            UiButtonAction::InjectEmbryo | UiButtonAction::TriggerLhb => flex_or_none(
-                preset == crate::simulation::scenarios::ScenarioPreset::SolarNebulaMmsn,
-            ),
-            // Little Red Dot Scenario actions
-            UiButtonAction::ToggleSuperEddington | UiButtonAction::TriggerBlowoutCocoon => {
-                flex_or_none(preset == crate::simulation::scenarios::ScenarioPreset::LittleRedDot)
-            }
-            // Pop-III Hypergiant, Surface Horizon Camera, and 3D Internal Cutaway are UNIVERSAL (always visible)
-            UiButtonAction::SpawnInfallPop3Star
-            | UiButtonAction::ToggleSurfaceHorizonCamera
-            | UiButtonAction::ToggleInternalCutaway => Display::Flex,
-            // Molecular Cloud Supernova shockwave trigger
-            UiButtonAction::TriggerGmcSupernovaShock => flex_or_none(
-                preset == crate::simulation::scenarios::ScenarioPreset::MolecularCloudCluster,
-            ),
-            // Coronal Mass Ejection: Magnetar Outburst scenario or active stars
-            UiButtonAction::TriggerCoronalMassEjection => flex_or_none(
-                preset == crate::simulation::scenarios::ScenarioPreset::MagnetarOutburst
-                    || is_star_like,
-            ),
-            // Biosphere seeding & universal civilization setup: available on solid non-star, non-probe worlds
-            UiButtonAction::SeedLife
-            | UiButtonAction::ToggleCivOrbitalRing
-            | UiButtonAction::ToggleCivSolarMirrors
-            | UiButtonAction::ToggleCivPlanetaryShield
-            | UiButtonAction::CycleFloraAndBiolum
-            | UiButtonAction::ClearCivilization => flex_or_none(!is_star_like && !is_probe),
-            // Stellar ignition: active stars; Aging: also compact remnants until terminal Black Dwarf / Black Hole
-            UiButtonAction::IgniteStar => flex_or_none(is_active_star),
-            UiButtonAction::AgeStar => flex_or_none(is_ageable_star),
-            // Geological Epoch scrubber: scenarios with planetary era timelines
-            UiButtonAction::ToggleEpochScrubberPanel => flex_or_none(matches!(
-                preset,
-                crate::simulation::scenarios::ScenarioPreset::SolarNebulaMmsn
-                    | crate::simulation::scenarios::ScenarioPreset::AccretionDiskGenesis
-            )),
-            _ => node.display,
-        };
+        let target_display = contextual_button_display(action, preset, flags, node.display);
         if node.display != target_display {
             node.display = target_display;
         }
@@ -589,5 +552,57 @@ pub fn update_scenario_contextual_ui(
         if text.0 != target_header {
             text.0 = target_header.to_string();
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ContextualTargetFlags {
+    is_star_like: bool,
+    is_probe: bool,
+    is_active_star: bool,
+    is_ageable_star: bool,
+}
+
+fn contextual_button_display(
+    action: &UiButtonAction,
+    preset: crate::simulation::scenarios::ScenarioPreset,
+    flags: ContextualTargetFlags,
+    current: Display,
+) -> Display {
+    match action {
+        UiButtonAction::AccelerateInspiral => flex_or_none(is_relativistic_merger_preset(preset)),
+        UiButtonAction::InjectEmbryo | UiButtonAction::TriggerLhb => {
+            flex_or_none(preset == crate::simulation::scenarios::ScenarioPreset::SolarNebulaMmsn)
+        }
+        UiButtonAction::ToggleSuperEddington | UiButtonAction::TriggerBlowoutCocoon => {
+            flex_or_none(preset == crate::simulation::scenarios::ScenarioPreset::LittleRedDot)
+        }
+        UiButtonAction::SpawnInfallPop3Star
+        | UiButtonAction::ToggleSurfaceHorizonCamera
+        | UiButtonAction::ToggleInternalCutaway => Display::Flex,
+        UiButtonAction::TriggerGmcSupernovaShock => flex_or_none(
+            preset == crate::simulation::scenarios::ScenarioPreset::MolecularCloudCluster,
+        ),
+        UiButtonAction::TriggerCoronalMassEjection => flex_or_none(
+            preset == crate::simulation::scenarios::ScenarioPreset::MagnetarOutburst
+                || flags.is_star_like,
+        ),
+        UiButtonAction::SeedLife
+        | UiButtonAction::ToggleCivOrbitalRing
+        | UiButtonAction::ToggleCivSolarMirrors
+        | UiButtonAction::ToggleCivPlanetaryShield
+        | UiButtonAction::CycleFloraAndBiolum
+        | UiButtonAction::ClearCivilization
+        | UiButtonAction::CycleCivilizationSpecialization => {
+            flex_or_none(!flags.is_star_like && !flags.is_probe)
+        }
+        UiButtonAction::IgniteStar => flex_or_none(flags.is_active_star),
+        UiButtonAction::AgeStar => flex_or_none(flags.is_ageable_star),
+        UiButtonAction::ToggleEpochScrubberPanel => flex_or_none(matches!(
+            preset,
+            crate::simulation::scenarios::ScenarioPreset::SolarNebulaMmsn
+                | crate::simulation::scenarios::ScenarioPreset::AccretionDiskGenesis
+        )),
+        _ => current,
     }
 }

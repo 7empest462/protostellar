@@ -622,6 +622,7 @@ pub enum UiButtonAction {
     ToggleCivPlanetaryShield,
     CycleFloraAndBiolum,
     ClearCivilization,
+    CycleCivilizationSpecialization,
     LaunchProbe,
     LaunchBallisticProbe,
     LaunchColonyArk,

@@ -263,6 +263,20 @@ fn handle_flora_or_clear_civ(
             toast.timer = 4.0;
             true
         }
+        UiButtonAction::CycleCivilizationSpecialization => {
+            if let Ok((mut civ, _)) = civ_query.get_mut(ent) {
+                civ.specialization = civ.specialization.cycle();
+                toast.message = format!(
+                    "🏭 {body_name} Specialization → {}",
+                    civ.specialization.label()
+                );
+            } else {
+                toast.message =
+                    format!("⚠️ {body_name} has no civilization yet — seed or uplift one first.");
+            }
+            toast.timer = 3.5;
+            true
+        }
         _ => false,
     }
 }
@@ -424,7 +438,8 @@ pub fn handle_shatter_and_life(
         | UiButtonAction::ToggleCivSolarMirrors
         | UiButtonAction::ToggleCivPlanetaryShield
         | UiButtonAction::CycleFloraAndBiolum
-        | UiButtonAction::ClearCivilization => handle_civ_infrastructure_toggle(
+        | UiButtonAction::ClearCivilization
+        | UiButtonAction::CycleCivilizationSpecialization => handle_civ_infrastructure_toggle(
             action,
             selected_query,
             civ_query,
