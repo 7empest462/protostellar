@@ -8,7 +8,7 @@ impl UiButtonAction {
         self.time_and_scenario_tooltip()
             .or_else(|| self.selector_and_builder_tooltip())
             .or_else(|| self.panels_and_geology_tooltip())
-            .or_else(|| self.science_drawer_tooltip())
+            .or_else(|| science_drawer_tooltip(self))
             .or_else(|| self.view_and_body_manipulation_tooltip())
             .or_else(|| self.biosphere_and_volatiles_tooltip())
             .or_else(|| chrome_saves_and_inspector_tooltip(self))
@@ -254,45 +254,6 @@ impl UiButtonAction {
             }
             UiButtonAction::ToggleScrubAutoAdvance => {
                 "Toggle continuous simulation time auto-advance for the geological clock."
-            }
-            _ => return None,
-        })
-    }
-
-    fn science_drawer_tooltip(&self) -> Option<&'static str> {
-        Some(match self {
-            UiButtonAction::ToggleTimelinePanel => {
-                "[Shift-Y]: Open or close the Timeline Branches, Rewind & Causal History drawer."
-            }
-            UiButtonAction::TimelineCaptureSnapshot => {
-                "Capture an instant snapshot of the active system on the current timeline branch (in-memory; use Save Snap to write to disk)."
-            }
-            UiButtonAction::TimelineCycleBranch => {
-                "Cycle between saved timeline branches (Main, Alt-1, Alt-2, ...) and highlight that branch's latest snapshot."
-            }
-            UiButtonAction::TimelineSelectSnapshot(_) => {
-                "Step the highlighted target snapshot (🎯) backward or forward for Jump, Fork, or Save."
-            }
-            UiButtonAction::TimelineRewindPrevious => {
-                "Jump/rewind to the highlighted snapshot (or previous snapshot) paused cleanly so time never blasts forward."
-            }
-            UiButtonAction::TimelineForkBranch => {
-                "Fork a new alternate-history branch (Alt-N) starting from the highlighted snapshot."
-            }
-            UiButtonAction::TimelineSaveSelectedToDisk => {
-                "Save the highlighted snapshot to disk under saves/timeline_snap_*.json."
-            }
-            UiButtonAction::TimelineCycleCompareA(_) => {
-                "Select which snapshot is assigned to Compare Slot [A]."
-            }
-            UiButtonAction::TimelineCycleCompareB(_) => {
-                "Select which snapshot is assigned to Compare Slot [B]."
-            }
-            UiButtonAction::TimelineCompareRootLatest => {
-                "Quickly assign Root (#1) to [A] and Latest to [B] for side-by-side comparison."
-            }
-            UiButtonAction::TimelineToggleAutoSnapshot => {
-                "Toggle automatic timeline snapshots every 100 simulated years."
             }
             _ => return None,
         })
@@ -664,6 +625,60 @@ fn civilization_and_probe_tooltip(action: &UiButtonAction) -> Option<&'static st
         }
         UiButtonAction::ToggleAudioMute => {
             "[M]: Mute or unmute procedural cosmic sonification audio (muted by default)."
+        }
+        _ => return None,
+    })
+}
+
+fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
+    Some(match action {
+        UiButtonAction::ToggleTimelinePanel => {
+            "[Shift-Y]: Open or close the Timeline Branches, Rewind & Causal History drawer."
+        }
+        UiButtonAction::TimelineCaptureSnapshot => {
+            "Capture an instant snapshot of the active system on the current timeline branch (in-memory; use Save Snap to write to disk)."
+        }
+        UiButtonAction::TimelineCycleBranch => {
+            "Cycle between saved timeline branches (Main, Alt-1, Alt-2, ...) and highlight that branch's latest snapshot."
+        }
+        UiButtonAction::TimelineSelectSnapshot(_) => {
+            "Step the highlighted target snapshot (🎯) backward or forward for Jump, Fork, or Save."
+        }
+        UiButtonAction::TimelineRewindPrevious => {
+            "Jump/rewind to the highlighted snapshot (or previous snapshot) paused cleanly so time never blasts forward."
+        }
+        UiButtonAction::TimelineForkBranch => {
+            "Fork a new alternate-history branch (Alt-N) starting from the highlighted snapshot."
+        }
+        UiButtonAction::TimelineSaveSelectedToDisk => {
+            "Save the highlighted snapshot to disk under saves/timeline_snap_*.json."
+        }
+        UiButtonAction::TimelineCycleCompareA(_) => {
+            "Select which snapshot is assigned to Compare Slot [A]."
+        }
+        UiButtonAction::TimelineCycleCompareB(_) => {
+            "Select which snapshot is assigned to Compare Slot [B]."
+        }
+        UiButtonAction::TimelineCompareRootLatest => {
+            "Quickly assign Root (#1) to [A] and Latest to [B] for side-by-side comparison."
+        }
+        UiButtonAction::TimelineToggleAutoSnapshot => {
+            "Toggle automatic timeline snapshots every 100 simulated years."
+        }
+        UiButtonAction::ToggleGalaxyMapPanel => {
+            "[Shift-J]: Open or close the Persistent Star-Hopping Campaign Map & Interstellar Expedition Planner."
+        }
+        UiButtonAction::GalaxyMapCycleTarget(_) => {
+            "Select the destination star system node on the galactic sector map."
+        }
+        UiButtonAction::GalaxyMapCycleProfile => {
+            "Cycle interstellar ship class: Generation Ship (0.05c) → Hibernation Ark (0.12c) → Relativistic Sail (0.45c)."
+        }
+        UiButtonAction::GalaxyMapBumpShielding => {
+            "Adjust ISM dust & radiation shielding level (35% → 65% → 95%)."
+        }
+        UiButtonAction::GalaxyMapLaunchExpedition => {
+            "Snapshot the active star system and launch the planned interstellar expedition to the selected destination."
         }
         _ => return None,
     })

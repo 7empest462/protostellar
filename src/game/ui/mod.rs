@@ -10,6 +10,7 @@ pub mod cutaway_hud;
 pub mod epoch_scrubber;
 pub mod event_feed;
 pub mod experiment_editor_panel;
+pub mod galaxy_map_panel;
 pub mod hazards_panel;
 pub mod hover_card;
 pub mod hr_diagram_panel;
@@ -63,6 +64,7 @@ pub use event_feed::{
 pub use experiment_editor_panel::{
     ExperimentEditorPanel, spawn_experiment_editor_panel, update_experiment_editor_panel_ui,
 };
+pub use galaxy_map_panel::{GalaxyMapPanel, spawn_galaxy_map_panel, update_galaxy_map_panel_ui};
 pub use hazards_panel::{
     HazardsPanelElement, HazardsPanelState, spawn_hazards_panel, update_hazards_ui,
 };

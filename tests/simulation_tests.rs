@@ -52,6 +52,8 @@ mod engulfment;
 mod experiments_and_batch;
 #[path = "simulation_tests/flyby_disk_theft.rs"]
 mod flyby_disk_theft;
+#[path = "simulation_tests/galaxy_campaign_map.rs"]
+mod galaxy_campaign_map;
 #[path = "simulation_tests/genesis_scenario.rs"]
 mod genesis_scenario;
 #[path = "simulation_tests/geological_epochs.rs"]

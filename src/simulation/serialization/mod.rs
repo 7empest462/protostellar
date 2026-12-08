@@ -924,7 +924,8 @@ pub fn handle_clipboard_seed_import_events(
         && !(t.timer > 3.0
             && (t.message.starts_with('⏪')
                 || t.message.starts_with("🌿")
-                || t.message.starts_with("🧪")))
+                || t.message.starts_with("🧪")
+                || t.message.starts_with("🌌")))
     {
         t.message = format!(
             "📥 Imported seed ({} bodies) [{}]",

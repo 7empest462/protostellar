@@ -30,6 +30,7 @@ pub enum ActiveModalKind {
     Observatory,
     TimelineBranches,
     ExperimentEditor,
+    CampaignMap,
 }
 
 /// Mutable reference bundle of all floating drawer and modal states.
@@ -48,6 +49,7 @@ pub struct ModalPanelStates<'a> {
     pub observatory: Option<&'a mut crate::simulation::observatory::ObservatoryState>,
     pub timeline: Option<&'a mut crate::simulation::timeline::TimelineBranchTree>,
     pub experiment_editor: Option<&'a mut crate::simulation::experiments::ExperimentEditorState>,
+    pub galaxy_map: Option<&'a mut crate::simulation::campaign::GalaxyCampaignMap>,
 }
 
 impl ModalPanelStates<'_> {
@@ -151,6 +153,13 @@ impl ModalPanelStates<'_> {
             exp.is_open = false;
             closed_any = true;
         }
+        if keep_open != ActiveModalKind::CampaignMap
+            && let Some(ref mut gm) = self.galaxy_map
+            && gm.is_open
+        {
+            gm.is_open = false;
+            closed_any = true;
+        }
 
         closed_any
     }
@@ -173,6 +182,7 @@ impl ModalPanelStates<'_> {
             || self.observatory.as_ref().is_some_and(|o| o.is_open)
             || self.timeline.as_ref().is_some_and(|tl| tl.is_open)
             || self.experiment_editor.as_ref().is_some_and(|e| e.is_open)
+            || self.galaxy_map.as_ref().is_some_and(|gm| gm.is_open)
     }
 
     /// If the given button action opened a modal or drawer, automatically closes all conflicting ones.
@@ -243,6 +253,11 @@ impl ModalPanelStates<'_> {
                 if self.experiment_editor.as_ref().is_some_and(|e| e.is_open) =>
             {
                 Some(ActiveModalKind::ExperimentEditor)
+            }
+            UiButtonAction::ToggleGalaxyMapPanel
+                if self.galaxy_map.as_ref().is_some_and(|gm| gm.is_open) =>
+            {
+                Some(ActiveModalKind::CampaignMap)
             }
             _ => None,
         };

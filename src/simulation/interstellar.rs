@@ -414,3 +414,144 @@ pub fn process_pending_interstellar_arrival(
         t.timer = 5.5;
     }
 }
+
+/// Interstellar ship architecture profile for expedition planning (Milestone 23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ExpeditionProfile {
+    /// Slow multi-generational habitat (~0.05 c): high initial population, cultural-drift risk.
+    #[default]
+    GenerationShip,
+    /// Suspended-animation ark (~0.12 c): moderate speed, cryo-failure attrition vs. distance.
+    HibernationArk,
+    /// Beamed-energy relativistic sail (~0.45 c): strong Lorentz time dilation, dust-shielding & laser demand.
+    RelativisticSail,
+}
+
+impl ExpeditionProfile {
+    /// Human-readable ship class label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::GenerationShip => "Generation Ship (0.05c)",
+            Self::HibernationArk => "Hibernation Ark (0.12c)",
+            Self::RelativisticSail => "Relativistic Sail (0.45c)",
+        }
+    }
+
+    /// Cycles to the next ship profile.
+    #[must_use]
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::GenerationShip => Self::HibernationArk,
+            Self::HibernationArk => Self::RelativisticSail,
+            Self::RelativisticSail => Self::GenerationShip,
+        }
+    }
+
+    /// Cruise velocity as a fraction of the speed of light ($\beta = v / c$).
+    #[must_use]
+    pub const fn cruise_beta(self) -> f64 {
+        match self {
+            Self::GenerationShip => 0.05,
+            Self::HibernationArk => 0.12,
+            Self::RelativisticSail => 0.45,
+        }
+    }
+
+    /// Relativistic Lorentz factor $\gamma = 1 / \sqrt{1 - \beta^2}$.
+    #[must_use]
+    pub fn lorentz_gamma(self) -> f64 {
+        let beta = self.cruise_beta();
+        1.0 / (1.0 - beta * beta).sqrt()
+    }
+}
+
+/// Engineering and relativistic transit preview for a planned interstellar expedition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExpeditionPlan {
+    pub profile: ExpeditionProfile,
+    pub distance_ly: f64,
+    pub cruise_beta: f64,
+    pub lorentz_gamma: f64,
+    pub coordinate_travel_years: f64,
+    pub ship_proper_years: f64,
+    pub laser_energy_tw_required: f64,
+    pub survival_probability: f64,
+    pub expected_crew_survival_frac: f64,
+    pub primary_risk_note: String,
+}
+
+/// Computes relativistic transit times, energy requirements, and survival probability for an expedition.
+#[must_use]
+pub fn compute_expedition_plan(
+    profile: ExpeditionProfile,
+    distance_ly: f64,
+    has_dyson_beam: bool,
+    shielding_level: f64,
+) -> ExpeditionPlan {
+    let dist = distance_ly.max(0.1);
+    let beta = profile.cruise_beta();
+    let gamma = profile.lorentz_gamma();
+    let coord_years = dist / beta;
+    let ship_years = coord_years / gamma;
+    let shield = shielding_level.clamp(0.0, 1.0);
+
+    let (laser_tw, base_surv, crew_surv, risk_note) = match profile {
+        ExpeditionProfile::GenerationShip => {
+            let drift_penalty = (coord_years / 1_600.0).clamp(0.0, 0.45);
+            let surv = (0.94 - drift_penalty + 0.08 * shield).clamp(0.25, 0.98);
+            let crew = (0.92 - drift_penalty * 0.4).clamp(0.40, 0.98);
+            (
+                20.0,
+                surv,
+                crew,
+                "Cultural drift & closed-ecology stability over centuries".to_string(),
+            )
+        }
+        ExpeditionProfile::HibernationArk => {
+            let cryo_loss = (ship_years / 750.0).clamp(0.0, 0.50);
+            let surv = (0.92 - cryo_loss * 0.7 + 0.10 * shield).clamp(0.20, 0.97);
+            let crew = (0.96 - cryo_loss * 0.85).clamp(0.25, 0.98);
+            (
+                65.0,
+                surv,
+                crew,
+                "Cryo-stasis attrition scales with transit duration".to_string(),
+            )
+        }
+        ExpeditionProfile::RelativisticSail => {
+            let dust_hazard = (dist / 220.0).clamp(0.0, 0.55) * (1.0 - 0.65 * shield);
+            let beam_bonus = if has_dyson_beam { 0.14 } else { -0.18 };
+            let surv = (0.86 - dust_hazard + beam_bonus).clamp(0.12, 0.98);
+            let crew = (0.94 - dust_hazard * 0.5).clamp(0.35, 0.99);
+            let note = if has_dyson_beam {
+                "Dyson laser array active; relativistic ISM dust shielding nominal"
+            } else {
+                "No Dyson beam: high acceleration risk & ISM dust erosion"
+            };
+            (480.0, surv, crew, note.to_string())
+        }
+    };
+
+    ExpeditionPlan {
+        profile,
+        distance_ly: dist,
+        cruise_beta: beta,
+        lorentz_gamma: gamma,
+        coordinate_travel_years: coord_years,
+        ship_proper_years: ship_years,
+        laser_energy_tw_required: laser_tw,
+        survival_probability: base_surv,
+        expected_crew_survival_frac: crew_surv,
+        primary_risk_note: risk_note,
+    }
+}
+
+/// Recoverable ruins, dormant orbital beacons, and tech artifacts left in an abandoned/collapsed system.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ColonyArchaeologySite {
+    pub site_name: String,
+    pub lore_summary: String,
+    pub science_bonus: f64,
+    pub recovered: bool,
+}

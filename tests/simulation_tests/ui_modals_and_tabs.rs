@@ -72,6 +72,7 @@ fn test_modal_mutual_exclusion_closes_conflicting_drawers() {
         observatory: None,
         timeline: None,
         experiment_editor: None,
+        galaxy_map: None,
     };
     let closed = close_conflicting_modals(ActiveModalKind::Telemetry, &mut states);
     assert!(closed);
@@ -97,6 +98,7 @@ fn test_modal_mutual_exclusion_closes_conflicting_drawers() {
         observatory: None,
         timeline: None,
         experiment_editor: None,
+        galaxy_map: None,
     };
     let closed = states.close_conflicting_modals(ActiveModalKind::Hazards);
     assert!(closed);
@@ -122,6 +124,7 @@ fn test_modal_mutual_exclusion_closes_conflicting_drawers() {
         observatory: None,
         timeline: None,
         experiment_editor: None,
+        galaxy_map: None,
     };
     let closed = states.close_conflicting_modals(ActiveModalKind::ScenarioPresets);
     assert!(closed);
@@ -147,6 +150,7 @@ fn test_modal_mutual_exclusion_closes_conflicting_drawers() {
             observatory: None,
             timeline: None,
             experiment_editor: None,
+            galaxy_map: None,
         };
         let closed = states.close_conflicting_modals(ActiveModalKind::None);
         assert!(closed);
@@ -503,6 +507,7 @@ fn test_saves_panel_modal_exclusion_and_escape() {
             observatory: None,
             timeline: None,
             experiment_editor: None,
+            galaxy_map: None,
         };
         assert!(states.close_conflicting_modals(ActiveModalKind::SavesManager));
     }
@@ -526,6 +531,7 @@ fn test_saves_panel_modal_exclusion_and_escape() {
             observatory: None,
             timeline: None,
             experiment_editor: None,
+            galaxy_map: None,
         };
         assert!(states.close_conflicting_modals(ActiveModalKind::None));
     }

@@ -47,6 +47,7 @@ pub struct PlayerToolPanels<'w> {
     pub timeline: Option<ResMut<'w, crate::simulation::timeline::TimelineBranchTree>>,
     pub experiment_editor:
         Option<ResMut<'w, crate::simulation::experiments::ExperimentEditorState>>,
+    pub galaxy_map: Option<ResMut<'w, crate::simulation::campaign::GalaxyCampaignMap>>,
 }
 
 /// Handles player tool activation and direct live editing of celestial bodies.
@@ -290,6 +291,7 @@ fn handle_timeline_panel_hotkeys(
                 observatory: panels.observatory.as_deref_mut(),
                 timeline: Some(tl),
                 experiment_editor: panels.experiment_editor.as_deref_mut(),
+                galaxy_map: panels.galaxy_map.as_deref_mut(),
             };
             states.close_conflicting_modals(crate::game::ui::ActiveModalKind::TimelineBranches);
         }
@@ -322,6 +324,7 @@ fn handle_timeline_panel_hotkeys(
                 observatory: panels.observatory.as_deref_mut(),
                 timeline: panels.timeline.as_deref_mut(),
                 experiment_editor: Some(exp),
+                galaxy_map: panels.galaxy_map.as_deref_mut(),
             };
             states.close_conflicting_modals(crate::game::ui::ActiveModalKind::ExperimentEditor);
         }
@@ -329,6 +332,39 @@ fn handle_timeline_panel_hotkeys(
             "🧪 Scenario & Experiment Lab Opened [Shift-G]".to_string()
         } else {
             "🧪 Experiment Lab Closed [Shift-G]".to_string()
+        };
+        toast.timer = 2.5;
+        return true;
+    }
+
+    if is_shift
+        && keyboard.just_pressed(KeyCode::KeyJ)
+        && let Some(ref mut gm) = panels.galaxy_map
+    {
+        gm.is_open = !gm.is_open;
+        if gm.is_open {
+            let mut states = crate::game::ui::ModalPanelStates {
+                builder: Some(builder_state),
+                telemetry: Some(telemetry_state),
+                trophies: panels.trophies.as_deref_mut(),
+                tech_tree: panels.tech_tree.as_deref_mut(),
+                campaign: panels.campaign.as_deref_mut(),
+                hazards: panels.hazards.as_deref_mut(),
+                scrubber: panels.scrubber.as_deref_mut(),
+                hr_diagram: panels.hr_diagram.as_deref_mut(),
+                visibility: panels.visibility.as_deref_mut(),
+                saves: panels.saves.as_deref_mut(),
+                observatory: panels.observatory.as_deref_mut(),
+                timeline: panels.timeline.as_deref_mut(),
+                experiment_editor: panels.experiment_editor.as_deref_mut(),
+                galaxy_map: Some(gm),
+            };
+            states.close_conflicting_modals(crate::game::ui::ActiveModalKind::CampaignMap);
+        }
+        toast.message = if gm.is_open {
+            "🌌 Star-Hopping Campaign Map Opened [Shift-J]".to_string()
+        } else {
+            "🌌 Star-Hopping Campaign Map Closed [Shift-J]".to_string()
         };
         toast.timer = 2.5;
         return true;
@@ -353,6 +389,14 @@ fn handle_timeline_panel_hotkeys(
                 && exp.is_open
             {
                 exp.is_open = false;
+                toast.message = "✕ Closed Drawer / Modal Window [Esc]".to_string();
+                toast.timer = 2.5;
+                return true;
+            }
+            if let Some(ref mut gm) = panels.galaxy_map
+                && gm.is_open
+            {
+                gm.is_open = false;
                 toast.message = "✕ Closed Drawer / Modal Window [Esc]".to_string();
                 toast.timer = 2.5;
                 return true;

@@ -39,6 +39,7 @@ fn close_other_modals(
         observatory,
         timeline: None,
         experiment_editor: None,
+        galaxy_map: None,
     };
     states.close_conflicting_modals(keep_open)
 }

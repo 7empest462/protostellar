@@ -63,6 +63,7 @@ pub struct UiOptionalState<'w> {
     pub timeline: Option<ResMut<'w, crate::simulation::timeline::TimelineBranchTree>>,
     pub experiment_editor:
         Option<ResMut<'w, crate::simulation::experiments::ExperimentEditorState>>,
+    pub galaxy_map: Option<ResMut<'w, crate::simulation::campaign::GalaxyCampaignMap>>,
 }
 
 /// Campaign state and mission event writer bundle.
@@ -171,6 +172,8 @@ pub struct UiSerializationWriters<'w> {
         Option<MessageWriter<'w, crate::simulation::experiments::SaveExperimentPackageEvent>>,
     pub export_batch_events:
         Option<MessageWriter<'w, crate::simulation::experiments::ExportExperimentBatchEvent>>,
+    pub launch_galaxy_expedition_events:
+        Option<MessageWriter<'w, crate::simulation::campaign::LaunchGalaxyExpeditionEvent>>,
 }
 
 fn handle_hover_interaction(
@@ -216,6 +219,7 @@ fn enforce_modal_exclusion_for_action(
         observatory: optional.observatory.as_deref_mut(),
         timeline: optional.timeline.as_deref_mut(),
         experiment_editor: optional.experiment_editor.as_deref_mut(),
+        galaxy_map: optional.galaxy_map.as_deref_mut(),
     };
     states.enforce_mutual_exclusion_for_action(action);
 }

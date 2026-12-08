@@ -207,6 +207,13 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.14, 0.08, 0.24, 0.90),
         Color::srgb(0.80, 0.58, 1.0),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleGalaxyMapPanel,
+        "🌌 Star Map [Shift-J]",
+        Color::srgba(0.06, 0.14, 0.28, 0.90),
+        Color::srgb(0.55, 0.85, 1.0),
+    );
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {

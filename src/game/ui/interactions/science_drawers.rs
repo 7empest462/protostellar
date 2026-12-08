@@ -363,6 +363,72 @@ fn handle_experiment_button_action(
             }
             true
         }
+        _ => handle_galaxy_map_button_action(action, core, optional, ser, campaign),
+    }
+}
+
+fn handle_galaxy_map_button_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
+    ser: &mut UiSerializationWriters,
+    campaign: &mut UiCampaignParams,
+) -> bool {
+    match action {
+        UiButtonAction::ToggleGalaxyMapPanel => {
+            if let Some(ref mut gm) = optional.galaxy_map {
+                gm.is_open = !gm.is_open;
+                core.toast.message = if gm.is_open {
+                    "🌌 Star-Hopping Campaign Map Opened [Shift-J]".to_string()
+                } else {
+                    "🌌 Star-Hopping Campaign Map Closed [Shift-J]".to_string()
+                };
+                core.toast.timer = 2.5;
+            }
+            enforce_modal_exclusion_for_action(action, core, optional, campaign);
+            true
+        }
+        UiButtonAction::GalaxyMapCycleTarget(delta) => {
+            if let Some(ref mut gm) = optional.galaxy_map
+                && let Some(node) = gm.cycle_target(isize::from(*delta))
+            {
+                core.toast.message =
+                    format!("🎯 Destination: {} [{}]", node.name, node.status.badge());
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::GalaxyMapCycleProfile => {
+            if let Some(ref mut gm) = optional.galaxy_map {
+                gm.selected_profile = gm.selected_profile.cycle();
+                core.toast.message = format!("🛸 Ship Class: {}", gm.selected_profile.label());
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::GalaxyMapBumpShielding => {
+            if let Some(ref mut gm) = optional.galaxy_map {
+                gm.shielding_level = if gm.shielding_level < 0.50 {
+                    0.65
+                } else if gm.shielding_level < 0.80 {
+                    0.95
+                } else {
+                    0.35
+                };
+                core.toast.message = format!(
+                    "🛡️ Expedition Shielding: {:.0}%",
+                    gm.shielding_level * 100.0
+                );
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::GalaxyMapLaunchExpedition => {
+            if let Some(ref mut w) = ser.launch_galaxy_expedition_events {
+                w.write(crate::simulation::campaign::LaunchGalaxyExpeditionEvent::default());
+            }
+            true
+        }
         _ => false,
     }
 }
