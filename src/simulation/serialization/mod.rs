@@ -710,6 +710,13 @@ pub fn handle_load_system_events(
     // 5. Reseed particle swarm if present
     if let Some(ref mut swarm_data) = swarm {
         crate::rendering::particle_swarm::reseed_particle_swarm(swarm_data, &disk_params, &config);
+        let clear_r = save_data
+            .bodies
+            .iter()
+            .find(|b| b.is_central_star)
+            .and_then(|b| b.ignition_state)
+            .map_or(0.0, |ig| ig.shockwave_radius.min(2.2)) as f32;
+        crate::rendering::particle_swarm::clear_inner_swarm_particles(swarm_data, clear_r);
     }
 
     if let Some(ref mut t) = toast {
@@ -904,6 +911,13 @@ pub fn handle_clipboard_seed_import_events(
 
     if let Some(ref mut swarm_data) = swarm {
         crate::rendering::particle_swarm::reseed_particle_swarm(swarm_data, &disk_params, &config);
+        let clear_r = save_data
+            .bodies
+            .iter()
+            .find(|b| b.is_central_star)
+            .and_then(|b| b.ignition_state)
+            .map_or(0.0, |ig| ig.shockwave_radius.min(2.2)) as f32;
+        crate::rendering::particle_swarm::clear_inner_swarm_particles(swarm_data, clear_r);
     }
 
     if let Some(ref mut t) = toast

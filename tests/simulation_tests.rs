@@ -230,3 +230,21 @@ mod universal_stars;
 mod visuals_and_ui_phase6;
 #[path = "simulation_tests/volcanism.rs"]
 mod volcanism;
+
+pub(crate) fn create_simulation_test_app() -> bevy::prelude::App {
+    use bevy::prelude::AppExtStates;
+    use protostellar::game::phases::{
+        GlobalTrophies, LateHeavyBombardmentState, PhaseManager, SystemPhase,
+    };
+    use protostellar::simulation::SimulationPlugin;
+
+    let mut app = bevy::prelude::App::new();
+    app.add_plugins(bevy::time::TimePlugin);
+    app.add_plugins(bevy::state::app::StatesPlugin);
+    app.init_state::<SystemPhase>();
+    app.init_resource::<PhaseManager>();
+    app.init_resource::<GlobalTrophies>();
+    app.init_resource::<LateHeavyBombardmentState>();
+    app.add_plugins(SimulationPlugin);
+    app
+}

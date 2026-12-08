@@ -175,7 +175,12 @@ pub fn extract_gpu_sim_data(
     mut prev_state: Local<GpuExtractPrevState>,
 ) {
     let reload_generation = reload_gen.as_ref().map_or(0, |g| g.0);
-    reset_prev_state_on_rewind(reload_generation, sim_time.elapsed_years, &mut prev_state);
+    reset_prev_state_on_rewind(
+        reload_generation,
+        sim_time.elapsed_years,
+        time_warp.is_reversed,
+        &mut prev_state,
+    );
 
     let _in_surface_mode = cam_query.iter().any(|c| c.surface_horizon_mode);
     let is_swarm_visible = swarm_vis_query
@@ -190,6 +195,7 @@ pub fn extract_gpu_sim_data(
         commands.insert_resource(GpuSimExtractedParams {
             is_paused: time_warp.is_paused,
             step_once: time_warp.step_once,
+            is_reversed: time_warp.is_reversed,
             enable_gpu_compute: false,
             is_swarm_visible: false,
             particle_render_scale: config.particle_render_scale,
@@ -224,6 +230,7 @@ pub fn extract_gpu_sim_data(
     commands.insert_resource(GpuSimExtractedParams {
         is_paused: time_warp.is_paused,
         step_once: time_warp.step_once,
+        is_reversed: time_warp.is_reversed,
         enable_gpu_compute: config.enable_gpu_compute,
         is_swarm_visible,
         particle_render_scale: config.particle_render_scale,
@@ -260,9 +267,11 @@ pub fn extract_gpu_sim_data(
 fn reset_prev_state_on_rewind(
     reload_generation: u64,
     elapsed_years: f64,
+    is_reversed: bool,
     prev_state: &mut GpuExtractPrevState,
 ) {
-    if reload_generation != prev_state.prev_reload_gen || elapsed_years < prev_state.prev_elapsed_yr
+    if reload_generation != prev_state.prev_reload_gen
+        || (!is_reversed && elapsed_years < prev_state.prev_elapsed_yr)
     {
         prev_state.prev_positions.clear();
         prev_state.prev_star_state = None;

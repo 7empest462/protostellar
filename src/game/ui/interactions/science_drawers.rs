@@ -201,7 +201,7 @@ fn handle_timeline_compare_and_save_action(
         }
         UiButtonAction::TimelineCycleCompareA(delta) => {
             if let Some(ref mut tl) = optional.timeline {
-                if let Some(id) = tl.cycle_compare_a(isize::from(*delta)) {
+                if let Some(id) = tl.cycle_compare_slot(false, isize::from(*delta)) {
                     core.toast.message = format!("⚖️ Compare Slot [A] = Snapshot #{id}");
                 } else {
                     core.toast.message = "⚠️ Capture snapshots first to compare.".to_string();
@@ -212,7 +212,7 @@ fn handle_timeline_compare_and_save_action(
         }
         UiButtonAction::TimelineCycleCompareB(delta) => {
             if let Some(ref mut tl) = optional.timeline {
-                if let Some(id) = tl.cycle_compare_b(isize::from(*delta)) {
+                if let Some(id) = tl.cycle_compare_slot(true, isize::from(*delta)) {
                     core.toast.message = format!("⚖️ Compare Slot [B] = Snapshot #{id}");
                 } else {
                     core.toast.message = "⚠️ Capture snapshots first to compare.".to_string();

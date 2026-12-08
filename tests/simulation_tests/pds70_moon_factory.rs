@@ -3,13 +3,9 @@
 use bevy::math::DVec3;
 use bevy::prelude::*;
 
-use protostellar::game::phases::{
-    GlobalTrophies, LateHeavyBombardmentState, PhaseManager, SystemPhase,
-};
 use protostellar::game::ui::presets_panel::SCENARIOS;
 use protostellar::game::ui::types::UiButtonAction;
 use protostellar::rendering::particle_swarm::ParticleSwarmData;
-use protostellar::simulation::SimulationPlugin;
 use protostellar::simulation::accretion::{
     GiantHostInfo, compute_hill_radius_au, nucleate_circumplanetary_moons_from_swarm,
 };
@@ -23,18 +19,6 @@ use protostellar::simulation::serialization::{CelestialBodySave, infer_scenario_
 use protostellar::utils::constants::EARTH_MASS_SOLAR;
 use protostellar::utils::math::state_vectors_to_orbital_elements;
 
-fn create_pds70_test_app() -> App {
-    let mut app = App::new();
-    app.add_plugins(bevy::time::TimePlugin);
-    app.add_plugins(bevy::state::app::StatesPlugin);
-    app.init_state::<SystemPhase>();
-    app.init_resource::<PhaseManager>();
-    app.init_resource::<GlobalTrophies>();
-    app.init_resource::<LateHeavyBombardmentState>();
-    app.add_plugins(SimulationPlugin);
-    app
-}
-
 #[test]
 fn test_pds70_spawns_resonant_giants_protomoon_and_alma_gap_subdisks() {
     assert!(
@@ -44,7 +28,7 @@ fn test_pds70_spawns_resonant_giants_protomoon_and_alma_gap_subdisks() {
         "SCENARIOS UI catalog must include LoadScenarioPds70MoonFactory"
     );
 
-    let mut app = create_pds70_test_app();
+    let mut app = super::create_simulation_test_app();
     app.world_mut()
         .resource_mut::<Messages<LoadScenarioEvent>>()
         .write(LoadScenarioEvent(ScenarioPreset::Pds70MoonFactory));
@@ -167,7 +151,7 @@ fn test_pds70_spawns_resonant_giants_protomoon_and_alma_gap_subdisks() {
 
 #[test]
 fn test_pds70_multi_century_resonant_stability_and_organic_exomoon_nucleation() {
-    let mut app = create_pds70_test_app();
+    let mut app = super::create_simulation_test_app();
     app.world_mut()
         .resource_mut::<Messages<LoadScenarioEvent>>()
         .write(LoadScenarioEvent(ScenarioPreset::Pds70MoonFactory));

@@ -5,25 +5,9 @@
 
 use bevy::prelude::*;
 
-use protostellar::game::phases::{
-    GlobalTrophies, LateHeavyBombardmentState, PhaseManager, SystemPhase,
-};
-use protostellar::simulation::SimulationPlugin;
 use protostellar::simulation::components::*;
 use protostellar::simulation::resources::*;
 use protostellar::simulation::scenarios::{ActiveScenarioState, LoadScenarioEvent, ScenarioPreset};
-
-fn create_test_app() -> App {
-    let mut app = App::new();
-    app.add_plugins(bevy::time::TimePlugin);
-    app.add_plugins(bevy::state::app::StatesPlugin);
-    app.init_state::<SystemPhase>();
-    app.init_resource::<PhaseManager>();
-    app.init_resource::<GlobalTrophies>();
-    app.init_resource::<LateHeavyBombardmentState>();
-    app.add_plugins(SimulationPlugin);
-    app
-}
 
 const ALL_15_PRESETS: [ScenarioPreset; 21] = [
     ScenarioPreset::GalacticCollision,
@@ -52,7 +36,7 @@ const ALL_15_PRESETS: [ScenarioPreset; 21] = [
 #[test]
 fn test_all_15_scenarios_load_and_step_without_nans_or_panics() {
     for preset in ALL_15_PRESETS {
-        let mut app = create_test_app();
+        let mut app = super::create_simulation_test_app();
 
         // Dispatch scenario loading event
         app.world_mut()
@@ -152,7 +136,7 @@ fn test_all_15_scenarios_load_and_step_without_nans_or_panics() {
 
 #[test]
 fn test_scenario_switching_cleans_up_previous_bodies() {
-    let mut app = create_test_app();
+    let mut app = super::create_simulation_test_app();
 
     // 1. Load Solar System scenario (contains ~1,025 bodies)
     app.world_mut()
@@ -205,7 +189,7 @@ fn test_scenario_switching_cleans_up_previous_bodies() {
 
 #[test]
 fn test_high_speed_time_warp_stability_across_compact_systems() {
-    let mut app = create_test_app();
+    let mut app = super::create_simulation_test_app();
 
     // Load TRAPPIST-1
     app.world_mut()

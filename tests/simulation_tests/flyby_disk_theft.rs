@@ -3,15 +3,11 @@
 use bevy::math::DVec3;
 use bevy::prelude::*;
 
-use protostellar::game::phases::{
-    GlobalTrophies, LateHeavyBombardmentState, PhaseManager, SystemPhase,
-};
 use protostellar::game::ui::presets_panel::SCENARIOS;
 use protostellar::game::ui::types::UiButtonAction;
 use protostellar::rendering::particle_swarm::{
     ParticleIntegrationParams, ParticleSwarmData, integrate_particles_and_collect_accretions,
 };
-use protostellar::simulation::SimulationPlugin;
 use protostellar::simulation::components::*;
 use protostellar::simulation::resources::*;
 use protostellar::simulation::scenarios::{
@@ -20,18 +16,6 @@ use protostellar::simulation::scenarios::{
 use protostellar::simulation::serialization::{CelestialBodySave, infer_scenario_preset};
 use protostellar::utils::constants::G_ASTRO;
 use protostellar::utils::math::state_vectors_to_orbital_elements;
-
-fn create_flyby_test_app() -> App {
-    let mut app = App::new();
-    app.add_plugins(bevy::time::TimePlugin);
-    app.add_plugins(bevy::state::app::StatesPlugin);
-    app.init_state::<SystemPhase>();
-    app.init_resource::<PhaseManager>();
-    app.init_resource::<GlobalTrophies>();
-    app.init_resource::<LateHeavyBombardmentState>();
-    app.add_plugins(SimulationPlugin);
-    app
-}
 
 #[test]
 fn test_hyperbolic_flyby_initial_kinematics_match_q34_e112_i16_r260() {
@@ -86,7 +70,7 @@ fn test_stellar_flyby_disk_theft_loads_and_roundtrips_preset_inference() {
         "SCENARIOS UI catalog must include LoadScenarioStellarFlybyTheft"
     );
 
-    let mut app = create_flyby_test_app();
+    let mut app = super::create_simulation_test_app();
     app.world_mut()
         .resource_mut::<Messages<LoadScenarioEvent>>()
         .write(LoadScenarioEvent(ScenarioPreset::StellarFlybyDiskTheft));
@@ -352,7 +336,7 @@ fn count_flyby_surviving_and_excited_bodies(
 
 #[test]
 fn test_stellar_flyby_periapsis_excites_sedna_orbits_and_captures_disk_around_b_star() {
-    let mut app = create_flyby_test_app();
+    let mut app = super::create_simulation_test_app();
     app.world_mut()
         .resource_mut::<Messages<LoadScenarioEvent>>()
         .write(LoadScenarioEvent(ScenarioPreset::StellarFlybyDiskTheft));

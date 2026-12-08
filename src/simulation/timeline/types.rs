@@ -272,17 +272,19 @@ impl TimelineBranchTree {
         Some((target_branch, target_node.id))
     }
 
-    /// Cycles the Compare A slot across all captured snapshots.
-    pub fn cycle_compare_a(&mut self, delta: isize) -> Option<u64> {
-        let next = self.step_node_id(self.compare_node_a, delta)?;
-        self.compare_node_a = Some(next);
-        Some(next)
-    }
-
-    /// Cycles the Compare B slot across all captured snapshots.
-    pub fn cycle_compare_b(&mut self, delta: isize) -> Option<u64> {
-        let next = self.step_node_id(self.compare_node_b, delta)?;
-        self.compare_node_b = Some(next);
+    /// Cycles Compare Slot A (`is_slot_b == false`) or Compare Slot B (`is_slot_b == true`) across all captured snapshots.
+    pub fn cycle_compare_slot(&mut self, is_slot_b: bool, delta: isize) -> Option<u64> {
+        let current = if is_slot_b {
+            self.compare_node_b
+        } else {
+            self.compare_node_a
+        };
+        let next = self.step_node_id(current, delta)?;
+        if is_slot_b {
+            self.compare_node_b = Some(next);
+        } else {
+            self.compare_node_a = Some(next);
+        }
         Some(next)
     }
 

@@ -505,3 +505,28 @@ pub fn reseed_particle_swarm(
     park_dormant_particles(data);
     data.is_dirty = true;
 }
+
+/// Clears inner CPU swarm particles within `clear_radius_au` after reseeding a post-ignition save.
+pub fn clear_inner_swarm_particles(data: &mut ParticleSwarmData, clear_radius_au: f32) {
+    if clear_radius_au <= 0.0 {
+        return;
+    }
+    let clear_r_sq = clear_radius_au * clear_radius_au;
+    let n = data.count.min(data.positions.len());
+    for (((m, p), v), c) in data
+        .masses
+        .iter_mut()
+        .zip(&mut data.positions)
+        .zip(&mut data.velocities)
+        .zip(&mut data.colors)
+        .take(n)
+    {
+        if p[0] * p[0] + p[2] * p[2] < clear_r_sq {
+            *m = 0.0;
+            *p = [0.0, -5000.0, 0.0];
+            *v = [0.0, 0.0, 0.0];
+            *c = [0.0, 0.0, 0.0, 0.0];
+        }
+    }
+    data.is_dirty = true;
+}

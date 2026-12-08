@@ -72,6 +72,7 @@ pub struct GpuParticleOrbitEngine {
 pub struct GpuSimExtractedParams {
     pub is_paused: bool,
     pub step_once: bool,
+    pub is_reversed: bool,
     pub enable_gpu_compute: bool,
     pub is_swarm_visible: bool,
     pub particle_render_scale: f32,
@@ -171,14 +172,24 @@ pub fn build_gpu_disk_particles(
         let mut rng = fastrand::Rng::with_seed(seed);
         let individual_mass = (disk_mass / f64::from(active)) as f32;
         base_mass = individual_mass;
-        alive_count = active;
 
         if params.is_pds70 {
             extraction::push_pds70_gpu_particles(&mut particles, active, individual_mass, &mut rng);
+            alive_count = active;
         } else {
+            let inner_clear_r = f64::from(params.shockwave_radius.min(2.2));
             for _ in 0..active {
                 let (r, comp_struct) =
                     crate::simulation::disk::sample_disk_radius(&mut rng, &disk_params);
+                if inner_clear_r > 0.0 && r < inner_clear_r {
+                    particles.push(GpuParticle {
+                        pos_mass: [0.0, -5000.0, 0.0, 0.0],
+                        vel_temp: [0.0, 0.0, 0.0, 0.0],
+                        composition: [0.0, 0.0, 0.0, 0.0],
+                    });
+                    continue;
+                }
+                alive_count += 1;
                 let phi = rng.f64_range(0.0, 2.0 * PI);
                 let h_scale = (0.030 * r * (r / 1.0).powf(0.25)).max(1e-4);
                 let z_height: f64 = rng.normal_f64(0.0, h_scale);
@@ -433,8 +444,9 @@ pub fn should_reseed_gpu_scenario(
 ) -> bool {
     let clamped_count = params.count.clamp(50_000, MAX_GPU_PARTICLES);
     let count_changed = params.count > 0 && clamped_count != engine.num_particles;
-    let scenario_restarted = params.reload_generation != engine.last_reload_generation
-        || params.elapsed_years < engine.last_elapsed_years;
+    let rewound_time = !params.is_reversed && params.elapsed_years < engine.last_elapsed_years;
+    let scenario_restarted =
+        params.reload_generation != engine.last_reload_generation || rewound_time;
     scenario_restarted || count_changed
 }
 

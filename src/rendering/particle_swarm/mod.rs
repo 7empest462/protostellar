@@ -23,7 +23,10 @@ pub use promotions::{
     check_clump_promotions, determine_promoted_body_type_and_name, replenish_cleared_particles,
     spawn_promoted_bodies, spawn_promoted_body,
 };
-pub use setup::{create_soft_particle_texture, reseed_particle_swarm, setup_particle_swarm};
+pub use setup::{
+    clear_inner_swarm_particles, create_soft_particle_texture, reseed_particle_swarm,
+    setup_particle_swarm,
+};
 pub use simulation::{
     ParticleIntegrationParams, apply_particle_accretion_to_bodies, build_spatial_hash_bins,
     compute_gas_aerodynamic_drift, integrate_particles_and_collect_accretions,
@@ -561,8 +564,10 @@ fn reset_swarm_tracking_after_reload(
     prev_state: &mut SwarmPrevState,
     reload_generation: u64,
     elapsed_years: f64,
+    is_reversed: bool,
 ) {
-    if reload_generation != prev_state.prev_reload_gen || elapsed_years < prev_state.prev_elapsed_yr
+    if reload_generation != prev_state.prev_reload_gen
+        || (!is_reversed && elapsed_years < prev_state.prev_elapsed_yr)
     {
         prev_state.prev_positions.clear();
         prev_state.prev_star_state = None;
@@ -646,6 +651,7 @@ pub fn update_particle_swarm(
         &mut prev_state,
         reload_gen.as_deref().map_or(0, |g| g.0),
         sim_time.elapsed_years,
+        time_warp.is_reversed,
     );
 
     sync_swarm_render_origin(opt_origin.as_deref(), &mut swarm_mesh_query);

@@ -173,6 +173,7 @@ pub struct GpuGmcFluidEngine {
 pub struct GmcFluidExtractedParams {
     pub is_active: bool,
     pub is_paused: bool,
+    pub is_reversed: bool,
     pub dt: f32,
     pub elapsed_years: f64,
     pub reload_generation: u64,
@@ -389,6 +390,7 @@ pub fn extract_gmc_fluid_data(
     commands.insert_resource(GmcFluidExtractedParams {
         is_active,
         is_paused,
+        is_reversed: time_warp.is_reversed,
         dt,
         elapsed_years,
         reload_generation,
@@ -865,7 +867,7 @@ pub fn step_gmc_fluid_simulation(
     let was_inactive = !engine.was_active;
     engine.was_active = true;
     let scenario_restarted = params.reload_generation != engine.last_reload_generation
-        || params.elapsed_years < engine.last_elapsed_years
+        || (!params.is_reversed && params.elapsed_years < engine.last_elapsed_years)
         || was_inactive;
     engine.last_reload_generation = params.reload_generation;
     engine.last_elapsed_years = params.elapsed_years;

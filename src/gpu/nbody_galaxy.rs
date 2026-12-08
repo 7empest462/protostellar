@@ -60,6 +60,7 @@ pub struct GpuGalaxyExtractedParams {
     pub count: u32,
     pub is_paused: bool,
     pub step_once: bool,
+    pub is_reversed: bool,
     pub enable_gpu_compute: bool,
     pub is_swarm_visible: bool,
     pub particle_render_scale: f32,
@@ -171,6 +172,7 @@ pub fn extract_galaxy_sim_data(
         count,
         is_paused: time_warp.is_paused,
         step_once: time_warp.step_once,
+        is_reversed: time_warp.is_reversed,
         enable_gpu_compute: config.enable_gpu_compute,
         is_swarm_visible,
         particle_render_scale: config.particle_render_scale,
@@ -457,7 +459,7 @@ pub fn step_galaxy_simulation_render_world(
     let clamped_count = params.count.clamp(50_000, MAX_GPU_PARTICLES);
     let count_changed = params.count > 0 && clamped_count != engine.num_particles;
     let scenario_restarted = params.reload_generation != engine.last_reload_generation
-        || params.elapsed_years < engine.last_elapsed_years;
+        || (!params.is_reversed && params.elapsed_years < engine.last_elapsed_years);
     engine.last_reload_generation = params.reload_generation;
     engine.last_elapsed_years = params.elapsed_years;
 

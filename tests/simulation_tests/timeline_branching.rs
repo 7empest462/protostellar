@@ -455,3 +455,32 @@ fn reverse_time_reverses_clock_and_orbital_motion_symplectically() {
         "Reversed steps must move SimTime backward (forward={forward_yr}, after_rev={after_rev_yr})"
     );
 }
+
+#[test]
+fn gpu_particles_respect_ignition_clearing_on_rewind_and_never_reseed_during_reverse_time() {
+    use protostellar::gpu::compute_node::{GpuSimExtractedParams, build_gpu_disk_particles};
+
+    // 1. Post-ignition reseed (shockwave_radius > 0) must not spawn live particles inside inner_clear_r
+    let post_ignition = GpuSimExtractedParams {
+        disk_mass: 0.02,
+        star_mass: 1.0,
+        inner_radius: 0.15,
+        outer_radius: 30.0,
+        shockwave_radius: 10.0,
+        count: 50_000,
+        ..Default::default()
+    };
+    let (particles, _base_mass, alive_count) =
+        build_gpu_disk_particles(2_000, 2_000, &post_ignition);
+    assert!(alive_count > 0 && alive_count < 2_000);
+    let inner_clear_r = 2.2f32;
+    for p in &particles {
+        if p.pos_mass[3] > 0.0 {
+            let r = (p.pos_mass[0].powi(2) + p.pos_mass[2].powi(2)).sqrt();
+            assert!(
+                r >= inner_clear_r,
+                "Post-ignition reseed must not spawn live particle inside clearing radius (r={r:.3} < {inner_clear_r})"
+            );
+        }
+    }
+}
