@@ -160,6 +160,7 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .add_message::<LoadSystemEvent>()
         .add_message::<CopySystemSeedClipboardEvent>()
         .add_message::<PasteSystemSeedClipboardEvent>()
+        .add_message::<crate::simulation::biology::AdvanceAstrobiologyMissionEvent>()
         .add_message::<ImportSystemSeedJsonEvent>()
         .add_message::<BombardmentEvent>()
         .add_message::<GravitationalWaveMergerEvent>()
@@ -304,6 +305,10 @@ impl Plugin for SimulationPlugin {
                         .after(evolve_civilizations_system),
                     crate::simulation::biology::step_civilization_diplomacy_and_migration_system
                         .after(crate::simulation::biology::step_civilization_demographics_and_climate_system),
+                    crate::simulation::thermodynamics::update_carbon_cycle_and_photochemistry_system
+                        .after(update_thermodynamics),
+                    crate::simulation::biology::update_astrobiology_assessments_system
+                        .after(crate::simulation::thermodynamics::update_carbon_cycle_and_photochemistry_system),
                 ),
             )
             .add_systems(

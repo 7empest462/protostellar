@@ -1,8 +1,10 @@
 //! Thermodynamics, Hayashi Track Protostellar Evolution, Core Dynamos, Planetary Climate, Biosphere Genesis, and Far-Future Stellar Metamorphosis.
 
+pub mod carbon_cycle;
 mod climate;
 pub mod stellar_evolution;
 pub mod stellar_lifecycle;
+pub use carbon_cycle::*;
 pub use climate::*;
 pub use stellar_lifecycle::*;
 

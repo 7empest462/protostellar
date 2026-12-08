@@ -6,6 +6,8 @@ mod accretion;
 mod accretion_collisions;
 #[path = "simulation_tests/alpha_centauri_triple.rs"]
 mod alpha_centauri_triple;
+#[path = "simulation_tests/astrobiology_and_carbon_cycle.rs"]
+mod astrobiology_and_carbon_cycle;
 #[path = "simulation_tests/atmosphere_escape.rs"]
 mod atmosphere_escape;
 #[path = "simulation_tests/atmospheres.rs"]

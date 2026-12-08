@@ -174,6 +174,8 @@ pub struct UiSerializationWriters<'w> {
         Option<MessageWriter<'w, crate::simulation::experiments::ExportExperimentBatchEvent>>,
     pub launch_galaxy_expedition_events:
         Option<MessageWriter<'w, crate::simulation::campaign::LaunchGalaxyExpeditionEvent>>,
+    pub advance_astrobio_events:
+        Option<MessageWriter<'w, crate::simulation::biology::AdvanceAstrobiologyMissionEvent>>,
 }
 
 fn handle_hover_interaction(

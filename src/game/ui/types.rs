@@ -628,6 +628,7 @@ pub enum UiButtonAction {
     CycleFloraAndBiolum,
     ClearCivilization,
     CycleCivilizationSpecialization,
+    AdvanceAstrobiologyMission,
     LaunchProbe,
     LaunchBallisticProbe,
     LaunchColonyArk,

@@ -149,3 +149,37 @@ pub fn create_compact_button(
             ));
         });
 }
+
+/// Keeps the bottom clock bar's `▶ FWD` / `◀ REV` toggle button label and colors in sync with `TimeWarp::is_reversed`.
+pub fn sync_time_direction_button_ui(
+    time_warp: Res<crate::simulation::resources::TimeWarp>,
+    mut btn_query: Query<
+        (&mut BackgroundColor, &mut BorderColor),
+        With<super::types::TimeDirectionButton>,
+    >,
+    mut text_query: Query<&mut Text, With<super::types::TimeDirectionButtonText>>,
+) {
+    if !time_warp.is_changed() {
+        return;
+    }
+    let (label, bg, border) = if time_warp.is_reversed {
+        (
+            "◀ REV",
+            Color::srgba(0.28, 0.12, 0.24, 0.94),
+            Color::srgba(1.0, 0.55, 0.85, 0.95),
+        )
+    } else {
+        (
+            "▶ FWD",
+            Color::srgba(0.06, 0.22, 0.20, 0.92),
+            Color::srgba(0.35, 0.95, 0.78, 0.90),
+        )
+    };
+    for (mut b_bg, mut b_border) in &mut btn_query {
+        b_bg.0 = bg;
+        *b_border = BorderColor::all(border);
+    }
+    for mut text in &mut text_query {
+        super::update::set_text_if_changed(&mut text, label.to_string());
+    }
+}

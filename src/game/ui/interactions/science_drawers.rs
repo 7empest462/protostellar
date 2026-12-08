@@ -429,6 +429,19 @@ fn handle_galaxy_map_button_action(
             }
             true
         }
+        UiButtonAction::AdvanceAstrobiologyMission => {
+            if let (Some(ent), Some(w)) = (
+                core.player_state.selected_entity,
+                ser.advance_astrobio_events.as_mut(),
+            ) {
+                w.write(
+                    crate::simulation::biology::AdvanceAstrobiologyMissionEvent {
+                        world_entity: ent,
+                    },
+                );
+            }
+            true
+        }
         _ => false,
     }
 }

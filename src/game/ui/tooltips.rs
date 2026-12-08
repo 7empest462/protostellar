@@ -680,6 +680,9 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::GalaxyMapLaunchExpedition => {
             "Snapshot the active star system and launch the planned interstellar expedition to the selected destination."
         }
+        UiButtonAction::AdvanceAstrobiologyMission => {
+            "Dispatch a follow-up astrobiology mission (Orbiter → Atmospheric Probe → Surface Rover) to resolve biosignature ambiguity."
+        }
         _ => return None,
     })
 }

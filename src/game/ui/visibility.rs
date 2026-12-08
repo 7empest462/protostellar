@@ -593,7 +593,8 @@ fn contextual_button_display(
         | UiButtonAction::ToggleCivPlanetaryShield
         | UiButtonAction::CycleFloraAndBiolum
         | UiButtonAction::ClearCivilization
-        | UiButtonAction::CycleCivilizationSpecialization => {
+        | UiButtonAction::CycleCivilizationSpecialization
+        | UiButtonAction::AdvanceAstrobiologyMission => {
             flex_or_none(!flags.is_star_like && !flags.is_probe)
         }
         UiButtonAction::IgniteStar => flex_or_none(flags.is_active_star),

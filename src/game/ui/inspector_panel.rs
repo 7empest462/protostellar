@@ -835,65 +835,75 @@ fn spawn_exotic_experiments_row(actions: &mut ChildSpawnerCommands) {
                         create_compact_button(row, act, label, bg, border);
                     }
                 });
-            section.spawn((
-                Text::new("CIVILIZATION & BIOSPHERE SETUP:"),
-                TextFont {
-                    font_size: FontSize::Px(9.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.45, 0.92, 0.85)),
-            ));
-            section
-                .spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    margin: UiRect::bottom(Val::Px(2.0)),
-                    flex_wrap: FlexWrap::Wrap,
-                    ..default()
-                })
-                .with_children(|row| {
-                    const CIV_BUTTONS: [(UiButtonAction, &str, Color, Color); 6] = [
-                        (
-                            UiButtonAction::ToggleCivOrbitalRing,
-                            "🛸 Ring",
-                            Color::srgba(0.06, 0.16, 0.24, 0.9),
-                            Color::srgb(0.45, 0.88, 1.0),
-                        ),
-                        (
-                            UiButtonAction::ToggleCivSolarMirrors,
-                            "🪞 Mirrors",
-                            Color::srgba(0.22, 0.18, 0.05, 0.9),
-                            Color::srgb(1.0, 0.85, 0.32),
-                        ),
-                        (
-                            UiButtonAction::ToggleCivPlanetaryShield,
-                            "🛡️ Shield",
-                            Color::srgba(0.05, 0.14, 0.26, 0.9),
-                            Color::srgb(0.35, 0.78, 1.0),
-                        ),
-                        (
-                            UiButtonAction::CycleFloraAndBiolum,
-                            "🌿 Flora/Glow",
-                            Color::srgba(0.05, 0.20, 0.14, 0.9),
-                            Color::srgb(0.30, 0.95, 0.65),
-                        ),
-                        (
-                            UiButtonAction::CycleCivilizationSpecialization,
-                            "🏭 Spec",
-                            Color::srgba(0.16, 0.12, 0.24, 0.9),
-                            Color::srgb(0.80, 0.65, 1.0),
-                        ),
-                        (
-                            UiButtonAction::ClearCivilization,
-                            "✖ Clear Civ",
-                            Color::srgba(0.22, 0.06, 0.08, 0.9),
-                            Color::srgb(0.95, 0.40, 0.45),
-                        ),
-                    ];
-                    for (act, label, bg, border) in CIV_BUTTONS {
-                        create_compact_button(row, act, label, bg, border);
-                    }
-                });
+            spawn_civ_biosphere_setup_row(section);
             spawn_colony_expansion_directives_row(section);
+        });
+}
+
+fn spawn_civ_biosphere_setup_row(section: &mut ChildSpawnerCommands) {
+    section.spawn((
+        Text::new("CIVILIZATION & BIOSPHERE SETUP:"),
+        TextFont {
+            font_size: FontSize::Px(9.0),
+            ..default()
+        },
+        TextColor(Color::srgb(0.45, 0.92, 0.85)),
+    ));
+    section
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            margin: UiRect::bottom(Val::Px(2.0)),
+            flex_wrap: FlexWrap::Wrap,
+            ..default()
+        })
+        .with_children(|row| {
+            const CIV_BUTTONS: [(UiButtonAction, &str, Color, Color); 7] = [
+                (
+                    UiButtonAction::ToggleCivOrbitalRing,
+                    "🛸 Ring",
+                    Color::srgba(0.06, 0.16, 0.24, 0.9),
+                    Color::srgb(0.45, 0.88, 1.0),
+                ),
+                (
+                    UiButtonAction::ToggleCivSolarMirrors,
+                    "🪞 Mirrors",
+                    Color::srgba(0.22, 0.18, 0.05, 0.9),
+                    Color::srgb(1.0, 0.85, 0.32),
+                ),
+                (
+                    UiButtonAction::ToggleCivPlanetaryShield,
+                    "🛡️ Shield",
+                    Color::srgba(0.05, 0.14, 0.26, 0.9),
+                    Color::srgb(0.35, 0.78, 1.0),
+                ),
+                (
+                    UiButtonAction::CycleFloraAndBiolum,
+                    "🌿 Flora/Glow",
+                    Color::srgba(0.05, 0.20, 0.14, 0.9),
+                    Color::srgb(0.30, 0.95, 0.65),
+                ),
+                (
+                    UiButtonAction::CycleCivilizationSpecialization,
+                    "🏭 Spec",
+                    Color::srgba(0.16, 0.12, 0.24, 0.9),
+                    Color::srgb(0.80, 0.65, 1.0),
+                ),
+                (
+                    UiButtonAction::AdvanceAstrobiologyMission,
+                    "🔬 Bio Survey",
+                    Color::srgba(0.06, 0.22, 0.20, 0.9),
+                    Color::srgb(0.42, 0.96, 0.84),
+                ),
+                (
+                    UiButtonAction::ClearCivilization,
+                    "✖ Clear Civ",
+                    Color::srgba(0.22, 0.06, 0.08, 0.9),
+                    Color::srgb(0.95, 0.40, 0.45),
+                ),
+            ];
+            for (act, label, bg, border) in CIV_BUTTONS {
+                create_compact_button(row, act, label, bg, border);
+            }
         });
 }
 
