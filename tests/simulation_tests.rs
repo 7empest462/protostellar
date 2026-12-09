@@ -142,6 +142,8 @@ mod physics_hardening_m2;
 mod precision_events;
 #[path = "simulation_tests/predictor.rs"]
 mod predictor;
+#[path = "simulation_tests/probe_missions_and_observations.rs"]
+mod probe_missions_and_observations;
 #[path = "simulation_tests/pulsar_magnetar.rs"]
 mod pulsar_magnetar;
 #[path = "simulation_tests/qol_tutorial_bookmarks_filters.rs"]

@@ -9,10 +9,12 @@ use crate::simulation::resources::SimulationConfig;
 mod arrival;
 mod gizmos;
 mod meshes;
+pub mod missions;
 pub mod navigation;
 pub mod transfer;
 
 pub use gizmos::draw_probe_navigation_gizmos;
+pub use missions::*;
 pub use transfer::snap_landed_probes_to_adaptive_surface;
 
 use meshes::spawn_probe_mesh_hierarchy;
@@ -92,6 +94,12 @@ pub struct SpaceProbe {
     /// Remaining vertical altitude fraction above host surface during powered rover landing (`0.0` = wheels on ground)
     #[serde(default)]
     pub landing_altitude_frac: f32,
+    /// Structured mission plan (survey target, instruments, power/fuel budgets, objectives)
+    #[serde(default)]
+    pub mission_plan: ProbeMissionPlan,
+    /// Persistent time-series archive of timestamped scientific observations with uncertainty & provenance
+    #[serde(default)]
+    pub observations: Vec<ScientificObservation>,
 }
 
 impl Default for SpaceProbe {
@@ -125,6 +133,12 @@ impl SpaceProbe {
             gravity_assist_count: 0,
             last_assist_body: None,
             landing_altitude_frac: 0.0,
+            mission_plan: ProbeMissionPlan::for_survey_target(
+                probe_type,
+                "Target",
+                ProbeSurveyTarget::FullMultiBandSurvey,
+            ),
+            observations: Vec::new(),
         }
     }
 
@@ -337,6 +351,7 @@ fn process_launch_requests(
     mut opt_tech_mats: Option<ResMut<Assets<crate::rendering::effects::MegastructureMaterial>>>,
     config: Option<Res<SimulationConfig>>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
+    opt_planner: Option<Res<ProbeMissionPlannerState>>,
 ) {
     for (req_ent, req) in requests.iter() {
         if let Ok(mut cmd) = commands.get_entity(req_ent) {
@@ -405,6 +420,13 @@ fn process_launch_requests(
         let is_orbiter = probe_type != ProbeType::Rover;
 
         let mut space_probe = SpaceProbe::new(probe_type, probe_id);
+        let survey_target = opt_planner
+            .as_deref()
+            .map_or(ProbeSurveyTarget::FullMultiBandSurvey, |p| {
+                p.default_survey_target
+            });
+        space_probe.mission_plan =
+            ProbeMissionPlan::for_survey_target(probe_type, &target_name, survey_target);
         let (start_vel, initial_rel_speed) = configure_probe_launch_trajectory(
             req.guidance_mode,
             &mut space_probe,

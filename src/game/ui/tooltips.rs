@@ -714,6 +714,12 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::ToggleSafeMode => {
             "Toggle Safe Mode (CPU fallback, 100k particle cap, paused simulation)."
         }
+        UiButtonAction::CycleProbeMissionPreset => {
+            "Cycle default Probe Mission Survey Plan (Full Multi-Band → Atmosphere & Climate → Surface & Interior → Biosignatures → Magnetosphere)."
+        }
+        UiButtonAction::ExportProbeMissionReport => {
+            "Export the selected probe's complete mission plan, reading comparisons, and time-series observations (JSON + CSV) to exports/missions/."
+        }
         _ => return None,
     })
 }

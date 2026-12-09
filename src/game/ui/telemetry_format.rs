@@ -875,6 +875,12 @@ pub fn append_probe_telemetry(
             probe.samples_collected, probe.latest_assay
         );
     }
+
+    let _ = write!(
+        text,
+        "\n{}",
+        crate::simulation::probes::format_probe_mission_telemetry(probe)
+    );
 }
 
 #[allow(

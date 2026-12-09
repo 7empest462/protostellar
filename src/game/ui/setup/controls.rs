@@ -263,6 +263,20 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.22, 0.10, 0.08, 0.90),
         Color::srgb(1.0, 0.68, 0.55),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::CycleProbeMissionPreset,
+        "🛰️ Mission Plan",
+        Color::srgba(0.06, 0.16, 0.26, 0.90),
+        Color::srgb(0.45, 0.92, 1.0),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::ExportProbeMissionReport,
+        "📋 Mission Report",
+        Color::srgba(0.06, 0.20, 0.16, 0.90),
+        Color::srgb(0.48, 0.96, 0.78),
+    );
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {

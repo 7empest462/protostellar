@@ -739,6 +739,9 @@ pub enum UiButtonAction {
     CrashViewerRefresh,
     CrashViewerCycle(i8),
     ToggleSafeMode,
+    // Probe Mission Plans & Stored Scientific Observations
+    CycleProbeMissionPreset,
+    ExportProbeMissionReport,
 }
 
 pub use super::buttons::*;

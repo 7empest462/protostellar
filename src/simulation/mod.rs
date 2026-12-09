@@ -139,6 +139,8 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<crate::simulation::tides::MoonSystemDynamicsState>()
         .init_resource::<crate::simulation::scenarios::ClusterEvolutionState>()
         .init_resource::<crate::simulation::seti::SetiScanState>()
+        .init_resource::<crate::simulation::probes::ProbeMissionPlannerState>()
+        .add_message::<crate::simulation::probes::ExportProbeMissionReportEvent>()
         .init_resource::<TrajectoryPredictorState>()
         .init_resource::<TidalConfig>()
         .init_resource::<RelativityConfig>()
@@ -344,6 +346,9 @@ fn register_phase2_simulation_systems(app: &mut App) {
             ),
             reset_phase2_resources_on_scenario_load_system
                 .after(crate::simulation::scenarios::handle_load_scenario_events),
+            crate::simulation::probes::credit_probe_mission_science_system
+                .after(crate::simulation::probes::navigation::probe_navigation_system),
+            crate::simulation::probes::handle_export_probe_mission_report_system,
         ),
     );
 }

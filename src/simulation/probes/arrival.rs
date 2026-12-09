@@ -12,8 +12,8 @@ use crate::simulation::components::{
 };
 use crate::utils::constants::{AU_TO_KM, G_ASTRO};
 
+use super::missions::{ObservationTargetContext, record_probe_mission_observation};
 use super::navigation::compute_planet_spin_frame;
-use super::transfer::synthesize_probe_assay;
 use super::{FlightComputer, ProbeStatus, ProbeType, SpaceProbe};
 
 #[allow(
@@ -84,6 +84,7 @@ pub(super) fn handle_probe_arrival(
                 just_arrived,
                 opt_comp,
                 opt_climate,
+                opt_vol,
                 opt_bio,
                 toast,
             );
@@ -122,6 +123,7 @@ pub(super) fn handle_probe_arrival(
             opt_spin,
             opt_comp,
             opt_climate,
+            opt_vol,
             opt_bio,
             toast,
         ),
@@ -216,6 +218,7 @@ fn handle_orbiter_arrival(
     just_arrived: bool,
     opt_comp: Option<&Composition>,
     opt_climate: Option<&PlanetaryClimate>,
+    opt_vol: Option<&VolatileInventory>,
     opt_bio: &mut Option<Mut<'_, BiosphereState>>,
     toast: &mut Option<ResMut<NotificationToast>>,
 ) {
@@ -246,13 +249,18 @@ fn handle_orbiter_arrival(
         if let Some(bio) = opt_bio {
             bio.surface_samples_collected = bio.surface_samples_collected.saturating_add(1);
         }
-        probe.latest_assay = synthesize_probe_assay(
-            ProbeType::Orbiter,
-            probe.samples_collected,
+        let alt_km = ((target_orbit_distance - physical_rad_au).max(0.0) * AU_TO_KM).max(200.0);
+        let obs_ctx = ObservationTargetContext {
+            target_name: &computer.target_name,
+            elapsed_years,
+            altitude_km: alt_km,
+            heliocentric_au: target_pos.length().max(0.15),
             opt_comp,
             opt_climate,
-            opt_bio.as_deref(),
-        );
+            opt_vol,
+            opt_bio: opt_bio.as_deref(),
+        };
+        let _ = record_probe_mission_observation(probe, &obs_ctx);
     }
 
     let axis = probe.orbit_axis.unwrap_or(DVec3::Y);
@@ -273,13 +281,18 @@ fn handle_orbiter_arrival(
         if let Some(bio) = opt_bio {
             bio.surface_samples_collected = bio.surface_samples_collected.saturating_add(1);
         }
-        probe.latest_assay = synthesize_probe_assay(
-            ProbeType::Orbiter,
-            probe.samples_collected,
+        let alt_km = ((target_orbit_distance - physical_rad_au).max(0.0) * AU_TO_KM).max(200.0);
+        let obs_ctx = ObservationTargetContext {
+            target_name: &computer.target_name,
+            elapsed_years,
+            altitude_km: alt_km,
+            heliocentric_au: target_pos.length().max(0.15),
             opt_comp,
             opt_climate,
-            opt_bio.as_deref(),
-        );
+            opt_vol,
+            opt_bio: opt_bio.as_deref(),
+        };
+        let _ = record_probe_mission_observation(probe, &obs_ctx);
     }
 
     if just_arrived {
@@ -319,6 +332,7 @@ fn handle_rover_arrival_and_traverse(
     opt_spin: Option<&SpinState>,
     opt_comp: Option<&Composition>,
     opt_climate: Option<&PlanetaryClimate>,
+    opt_vol: Option<&VolatileInventory>,
     opt_bio: &mut Option<Mut<'_, BiosphereState>>,
     toast: &mut Option<ResMut<NotificationToast>>,
 ) {
@@ -352,13 +366,17 @@ fn handle_rover_arrival_and_traverse(
         if let Some(bio) = opt_bio {
             bio.surface_samples_collected = bio.surface_samples_collected.saturating_add(1);
         }
-        probe.latest_assay = synthesize_probe_assay(
-            ProbeType::Rover,
-            probe.samples_collected,
+        let obs_ctx = ObservationTargetContext {
+            target_name: &computer.target_name,
+            elapsed_years,
+            altitude_km: 0.0,
+            heliocentric_au: target_pos.length().max(0.15),
             opt_comp,
             opt_climate,
-            opt_bio.as_deref(),
-        );
+            opt_vol,
+            opt_bio: opt_bio.as_deref(),
+        };
+        let _ = record_probe_mission_observation(probe, &obs_ctx);
     } else if probe.landing_altitude_frac > 0.0 {
         // Smooth retro-thruster powered descent (~4 seconds real-time, or instant at high warp)
         let descent_step = (real_dt_secs * 0.0625).max((dt * 400.0) as f32);
@@ -366,11 +384,14 @@ fn handle_rover_arrival_and_traverse(
     } else {
         advance_rover_geodesic_step(
             probe,
+            &computer.target_name,
+            target_pos.length().max(0.15),
             physical_rad_au,
             dt,
             elapsed_years,
             opt_comp,
             opt_climate,
+            opt_vol,
             opt_bio,
         );
     }
@@ -398,13 +419,20 @@ fn handle_rover_arrival_and_traverse(
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Advances rover geodesic traverse and records in-situ mission observations"
+)]
 fn advance_rover_geodesic_step(
     probe: &mut SpaceProbe,
+    target_name: &str,
+    heliocentric_au: f64,
     physical_rad_au: f64,
     dt: f64,
     elapsed_years: f64,
     opt_comp: Option<&Composition>,
     opt_climate: Option<&PlanetaryClimate>,
+    opt_vol: Option<&VolatileInventory>,
     opt_bio: &mut Option<Mut<'_, BiosphereState>>,
 ) {
     let unspun_pos = probe
@@ -459,13 +487,17 @@ fn advance_rover_geodesic_step(
             if let Some(bio) = opt_bio {
                 bio.surface_samples_collected = bio.surface_samples_collected.saturating_add(1);
             }
-            probe.latest_assay = synthesize_probe_assay(
-                ProbeType::Rover,
-                probe.samples_collected,
+            let obs_ctx = ObservationTargetContext {
+                target_name,
+                elapsed_years,
+                altitude_km: 0.0,
+                heliocentric_au,
                 opt_comp,
                 opt_climate,
-                opt_bio.as_deref(),
-            );
+                opt_vol,
+                opt_bio: opt_bio.as_deref(),
+            };
+            let _ = record_probe_mission_observation(probe, &obs_ctx);
         }
     }
 }
