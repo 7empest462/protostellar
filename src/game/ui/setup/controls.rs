@@ -256,6 +256,13 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.10, 0.14, 0.22, 0.90),
         Color::srgb(0.68, 0.88, 1.0),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleCrashViewerPanel,
+        "🩺 Crash Reports",
+        Color::srgba(0.22, 0.10, 0.08, 0.90),
+        Color::srgb(1.0, 0.68, 0.55),
+    );
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {

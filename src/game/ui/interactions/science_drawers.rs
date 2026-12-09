@@ -538,6 +538,75 @@ fn handle_qol_and_tutorial_button_action(
             }
             true
         }
+        _ => handle_crash_viewer_button_action(action, core, campaign),
+    }
+}
+
+fn handle_crash_viewer_button_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    campaign: &mut UiCampaignParams,
+) -> bool {
+    match action {
+        UiButtonAction::ToggleCrashViewerPanel => {
+            if let Some(ref mut cv) = campaign.crash_viewer {
+                cv.is_open = !cv.is_open;
+                if cv.is_open {
+                    cv.refresh_from_dir(std::path::Path::new(
+                        crate::utils::crash_report::CRASH_REPORTS_DIR,
+                    ));
+                }
+                core.toast.message = if cv.is_open {
+                    format!(
+                        "🩺 Crash-Report Viewer Opened ({} bundle(s))",
+                        cv.reports.len()
+                    )
+                } else {
+                    "🩺 Crash-Report Viewer Closed".to_string()
+                };
+                core.toast.timer = 2.5;
+            }
+            true
+        }
+        UiButtonAction::CrashViewerRefresh => {
+            if let Some(ref mut cv) = campaign.crash_viewer {
+                cv.refresh_from_dir(std::path::Path::new(
+                    crate::utils::crash_report::CRASH_REPORTS_DIR,
+                ));
+                core.toast.message =
+                    format!("🔄 Scanned crash_reports/: {} report(s)", cv.reports.len());
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::CrashViewerCycle(delta) => {
+            if let Some(ref mut cv) = campaign.crash_viewer {
+                cv.cycle_selected(isize::from(*delta));
+                core.toast.message = format!(
+                    "🩺 Viewing Crash Report {}/{}",
+                    cv.selected_index.saturating_add(1).min(cv.reports.len()),
+                    cv.reports.len()
+                );
+                core.toast.timer = 1.8;
+            }
+            true
+        }
+        UiButtonAction::ToggleSafeMode => {
+            if let Some(ref mut cv) = campaign.crash_viewer {
+                cv.safe_mode_active = !cv.safe_mode_active;
+                crate::utils::crash_report::set_crash_safe_mode_flag(cv.safe_mode_active);
+                if cv.safe_mode_active {
+                    core.time_warp.is_paused = true;
+                    core.toast.message =
+                        "🛡️ Safe Mode Enabled (Paused — relaunch with --safe-mode for CPU fallback)"
+                            .to_string();
+                } else {
+                    core.toast.message = "🛡️ Safe Mode Disabled (Standard Mode)".to_string();
+                }
+                core.toast.timer = 3.0;
+            }
+            true
+        }
         _ => false,
     }
 }

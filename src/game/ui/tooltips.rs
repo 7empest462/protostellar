@@ -702,6 +702,18 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::TogglePublicationScaleBar => {
             "Cycle the publication astronomical scale bar overlay (AU → km → R⊕ → Hidden)."
         }
+        UiButtonAction::ToggleCrashViewerPanel => {
+            "Open or close the Crash-Report Viewer & Safe Mode launcher diagnostics panel."
+        }
+        UiButtonAction::CrashViewerRefresh => {
+            "Rescan crash_reports/ for structured JSON panic bundles."
+        }
+        UiButtonAction::CrashViewerCycle(_) => {
+            "Step through saved crash report bundles in crash_reports/."
+        }
+        UiButtonAction::ToggleSafeMode => {
+            "Toggle Safe Mode (CPU fallback, 100k particle cap, paused simulation)."
+        }
         _ => return None,
     })
 }

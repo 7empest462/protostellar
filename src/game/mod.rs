@@ -46,10 +46,18 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::game::ui::GuidedTutorialState>()
             .init_resource::<crate::game::diagnostics::LivePerformanceBenchmark>()
             .init_resource::<crate::rendering::capture::PublicationCaptureSettings>()
+            .init_resource::<crate::game::ui::crash_viewer::CrashViewerPanelState>()
             .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
             .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>()
             .add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
-            .add_systems(Startup, (setup_hud, setup_cosmic_audio_assets))
+            .add_systems(
+                Startup,
+                (
+                    setup_hud,
+                    setup_cosmic_audio_assets,
+                    crate::game::ui::crash_viewer::apply_safe_mode_launch_options_system,
+                ),
+            )
             .add_systems(
                 Update,
                 (
@@ -105,6 +113,9 @@ impl Plugin for GamePlugin {
                     crate::rendering::capture::update_publication_scale_bar_hud_system,
                     crate::rendering::capture::handle_publication_capture_events_system
                         .after(handle_ui_button_interactions),
+                    crate::game::ui::crash_viewer::update_crash_viewer_panel_ui
+                        .after(handle_ui_button_interactions),
+                    crate::game::ui::crash_viewer::record_crash_telemetry_tick_system,
                     crate::rendering::camera_bookmarks::track_camera_focus_history_system,
                     crate::rendering::camera_bookmarks::handle_camera_bookmark_and_history_hotkeys
                         .before(crate::rendering::camera::update_pan_orbit_camera),

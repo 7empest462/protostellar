@@ -6,6 +6,7 @@ pub mod builder_spawner;
 pub mod builder_state;
 pub mod buttons;
 pub mod campaign_panel;
+pub mod crash_viewer;
 pub mod crisis_banner;
 pub mod cutaway_hud;
 pub mod epoch_scrubber;

@@ -81,6 +81,7 @@ pub struct UiCampaignParams<'w> {
     pub capture_settings: Option<ResMut<'w, crate::rendering::capture::PublicationCaptureSettings>>,
     pub capture_events:
         Option<MessageWriter<'w, crate::rendering::capture::TriggerPublicationCaptureEvent>>,
+    pub crash_viewer: Option<ResMut<'w, crate::game::ui::crash_viewer::CrashViewerPanelState>>,
 }
 
 /// Simulation resources bundle for UI action handlers.

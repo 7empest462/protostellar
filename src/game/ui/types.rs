@@ -734,6 +734,11 @@ pub enum UiButtonAction {
     ToggleAutoQualityGovernor,
     CapturePublicationFrame,
     TogglePublicationScaleBar,
+    // Launcher Safe Mode & Crash-Report Viewer (M28)
+    ToggleCrashViewerPanel,
+    CrashViewerRefresh,
+    CrashViewerCycle(i8),
+    ToggleSafeMode,
 }
 
 pub use super::buttons::*;

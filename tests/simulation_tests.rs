@@ -88,6 +88,8 @@ mod interstellar_jump;
 mod kozai_lidov;
 #[path = "simulation_tests/late_heavy_bombardment.rs"]
 mod late_heavy_bombardment;
+#[path = "simulation_tests/launcher_and_crash_reports.rs"]
+mod launcher_and_crash_reports;
 #[path = "simulation_tests/lifecycle_and_visuals.rs"]
 mod lifecycle_and_visuals;
 #[path = "simulation_tests/magma_and_crust.rs"]

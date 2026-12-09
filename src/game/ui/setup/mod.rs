@@ -421,6 +421,7 @@ fn spawn_hud_modal_drawers(root: &mut ChildSpawnerCommands) {
     super::experiment_editor_panel::spawn_experiment_editor_panel(root);
     super::galaxy_map_panel::spawn_galaxy_map_panel(root);
     super::tutorial::spawn_guided_tutorial_banner(root);
+    super::crash_viewer::spawn_crash_viewer_panel(root);
     super::hover_card::spawn_hover_card(root);
     super::cutaway_hud::spawn_cutaway_hud(root);
 }

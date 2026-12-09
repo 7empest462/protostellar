@@ -1,5 +1,7 @@
 //! Protostellar — Application Entry Point.
 
+use std::path::{Path, PathBuf};
+
 use bevy::ecs::error::{BevyError, ErrorContext, FallbackErrorHandler};
 use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowResolution};
@@ -8,6 +10,10 @@ use protostellar::game::GamePlugin;
 use protostellar::gpu::GpuSimPlugin;
 use protostellar::rendering::RenderingPlugin;
 use protostellar::simulation::SimulationPlugin;
+use protostellar::utils::crash_report::{
+    CRASH_REPORTS_DIR, LaunchOptions, format_crash_report_summary, install_crash_report_panic_hook,
+    list_crash_reports_in_dir,
+};
 
 fn protostellar_error_handler(error: BevyError, ctx: ErrorContext) {
     let msg = error.to_string();
@@ -20,7 +26,35 @@ fn protostellar_error_handler(error: BevyError, ctx: ErrorContext) {
 }
 
 fn main() {
+    let crash_dir = PathBuf::from(CRASH_REPORTS_DIR);
+    install_crash_report_panic_hook(crash_dir.clone());
+
+    let launch_options = LaunchOptions::parse_cli_args(std::env::args().skip(1));
+    if launch_options.list_crashes_and_exit {
+        let reports = list_crash_reports_in_dir(Path::new(CRASH_REPORTS_DIR));
+        if reports.is_empty() {
+            println!("No crash reports found in `{CRASH_REPORTS_DIR}/`.");
+        } else {
+            for (idx, (path, bundle)) in reports.iter().enumerate() {
+                println!(
+                    "=== Crash Report #{} ({}) ===\n{}\n",
+                    idx + 1,
+                    path.display(),
+                    format_crash_report_summary(bundle)
+                );
+            }
+        }
+        return;
+    }
+
+    let window_title = if launch_options.safe_mode {
+        "PROTOSTELLAR // Solar System Formation Simulator [SAFE MODE]"
+    } else {
+        "PROTOSTELLAR // Solar System Formation Simulator"
+    };
+
     App::new()
+        .insert_resource(launch_options)
         // Project-wide error policy: downgrade all entity-command errors (e.g. inserting
         // on a just-despawned entity) to DEBUG instead of panicking or polluting the console.
         .insert_resource(FallbackErrorHandler(protostellar_error_handler))
@@ -28,7 +62,7 @@ fn main() {
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "PROTOSTELLAR // Solar System Formation Simulator".into(),
+                        title: window_title.into(),
                         resolution: WindowResolution::new(1440, 900),
                         present_mode: PresentMode::AutoVsync,
                         fit_canvas_to_parent: true,
