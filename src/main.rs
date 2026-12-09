@@ -1,5 +1,6 @@
 //! Protostellar — Application Entry Point.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use bevy::ecs::error::{BevyError, ErrorContext, FallbackErrorHandler};
@@ -25,25 +26,32 @@ fn protostellar_error_handler(error: BevyError, ctx: ErrorContext) {
     }
 }
 
+fn write_crash_report_list(dir: &Path, out: &mut impl Write) -> std::io::Result<()> {
+    let reports = list_crash_reports_in_dir(dir);
+    if reports.is_empty() {
+        writeln!(out, "No crash reports found in `{}`.", dir.display())?;
+    } else {
+        for (idx, (path, bundle)) in reports.iter().enumerate() {
+            writeln!(
+                out,
+                "=== Crash Report #{} ({}) ===\n{}\n",
+                idx + 1,
+                path.display(),
+                format_crash_report_summary(bundle)
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     let crash_dir = PathBuf::from(CRASH_REPORTS_DIR);
     install_crash_report_panic_hook(crash_dir.clone());
 
     let launch_options = LaunchOptions::parse_cli_args(std::env::args().skip(1));
     if launch_options.list_crashes_and_exit {
-        let reports = list_crash_reports_in_dir(Path::new(CRASH_REPORTS_DIR));
-        if reports.is_empty() {
-            println!("No crash reports found in `{CRASH_REPORTS_DIR}/`.");
-        } else {
-            for (idx, (path, bundle)) in reports.iter().enumerate() {
-                println!(
-                    "=== Crash Report #{} ({}) ===\n{}\n",
-                    idx + 1,
-                    path.display(),
-                    format_crash_report_summary(bundle)
-                );
-            }
-        }
+        let mut stdout = std::io::stdout().lock();
+        let _ = write_crash_report_list(&crash_dir, &mut stdout);
         return;
     }
 
