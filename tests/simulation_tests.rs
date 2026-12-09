@@ -140,6 +140,8 @@ mod precision_events;
 mod predictor;
 #[path = "simulation_tests/pulsar_magnetar.rs"]
 mod pulsar_magnetar;
+#[path = "simulation_tests/qol_tutorial_bookmarks_filters.rs"]
+mod qol_tutorial_bookmarks_filters;
 #[path = "simulation_tests/relativistic_jets.rs"]
 mod relativistic_jets;
 #[path = "simulation_tests/relativistic_mergers_m18.rs"]

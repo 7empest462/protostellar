@@ -683,6 +683,16 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::AdvanceAstrobiologyMission => {
             "Dispatch a follow-up astrobiology mission (Orbiter → Atmospheric Probe → Surface Rover) to resolve biosignature ambiguity."
         }
+        UiButtonAction::ToggleTutorialBanner => {
+            "Toggle the context-sensitive Guided Science Missions walkthrough banner."
+        }
+        UiButtonAction::TutorialNextMission => "Cycle to the next Guided Science Mission track.",
+        UiButtonAction::CycleBodyFilterGroup => {
+            "Cycle body filter chip (All → Stars → Planets → Moons → Belts → Probes → Habitable)."
+        }
+        UiButtonAction::CycleKeymapProfile => {
+            "Cycle keyboard preset profile (Default → Kerbal / Orbit → Minimal). Use Ctrl+1..9 / Alt+1..9 for camera bookmarks & Alt+Left/Right for focus history."
+        }
         _ => return None,
     })
 }

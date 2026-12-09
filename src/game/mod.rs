@@ -40,6 +40,9 @@ impl Plugin for GamePlugin {
             .init_resource::<CosmicAudioState>()
             .init_resource::<CosmicAudioHandles>()
             .init_resource::<GwChirpSynthState>()
+            .init_resource::<crate::rendering::camera_bookmarks::CameraBookmarksState>()
+            .init_resource::<crate::game::ui::BodyFilterAndOrbitGroupState>()
+            .init_resource::<crate::game::ui::GuidedTutorialState>()
             .add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
             .add_systems(Startup, (setup_hud, setup_cosmic_audio_assets))
             .add_systems(
@@ -92,6 +95,10 @@ impl Plugin for GamePlugin {
                 (
                     sync_time_direction_button_ui.after(handle_ui_button_interactions),
                     update_galaxy_map_panel_ui.after(handle_ui_button_interactions),
+                    update_guided_tutorial_system.after(handle_ui_button_interactions),
+                    crate::rendering::camera_bookmarks::track_camera_focus_history_system,
+                    crate::rendering::camera_bookmarks::handle_camera_bookmark_and_history_hotkeys
+                        .before(crate::rendering::camera::update_pan_orbit_camera),
                     handle_inspector_scroll,
                     reset_inspector_scroll_on_target_change,
                     update_hud_visibility,

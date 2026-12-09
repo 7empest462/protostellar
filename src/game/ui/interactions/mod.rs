@@ -73,6 +73,10 @@ pub struct UiCampaignParams<'w> {
     pub state: Option<ResMut<'w, crate::simulation::campaign::CampaignState>>,
     pub start_events:
         Option<MessageWriter<'w, crate::simulation::campaign::StartCampaignMissionEvent>>,
+    pub tutorial: Option<ResMut<'w, crate::game::ui::GuidedTutorialState>>,
+    pub body_filters: Option<ResMut<'w, crate::game::ui::BodyFilterAndOrbitGroupState>>,
+    pub camera_bookmarks:
+        Option<ResMut<'w, crate::rendering::camera_bookmarks::CameraBookmarksState>>,
 }
 
 /// Simulation resources bundle for UI action handlers.

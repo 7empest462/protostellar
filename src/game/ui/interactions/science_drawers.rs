@@ -442,6 +442,62 @@ fn handle_galaxy_map_button_action(
             }
             true
         }
+        _ => handle_qol_and_tutorial_button_action(action, core, campaign),
+    }
+}
+
+fn handle_qol_and_tutorial_button_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    campaign: &mut UiCampaignParams,
+) -> bool {
+    match action {
+        UiButtonAction::ToggleTutorialBanner => {
+            if let Some(ref mut tut) = campaign.tutorial {
+                if tut.is_open && !tut.dismissed {
+                    tut.is_open = false;
+                    tut.dismissed = true;
+                    core.toast.message = "🎓 Guided Science Missions Dismissed".to_string();
+                } else {
+                    tut.is_open = true;
+                    tut.dismissed = false;
+                    core.toast.message =
+                        format!("🎓 Guided Mission: {}", tut.active_mission.title());
+                }
+                core.toast.timer = 2.5;
+            }
+            true
+        }
+        UiButtonAction::TutorialNextMission => {
+            if let Some(ref mut tut) = campaign.tutorial {
+                tut.active_mission = tut.active_mission.cycle();
+                tut.step_index = 0;
+                tut.is_open = true;
+                tut.dismissed = false;
+                core.toast.message = format!("🎓 Next Mission: {}", tut.active_mission.title());
+                core.toast.timer = 2.5;
+            }
+            true
+        }
+        UiButtonAction::CycleBodyFilterGroup => {
+            if let Some(ref mut bf) = campaign.body_filters {
+                bf.active_filter = bf.active_filter.cycle();
+                core.toast.message = format!("🔍 Body Filter: {}", bf.active_filter.label());
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::CycleKeymapProfile => {
+            if let Some(ref mut bm) = campaign.camera_bookmarks {
+                bm.keymap_profile = bm.keymap_profile.cycle();
+                core.toast.message = format!(
+                    "⌨️ Keymap Profile: {} (Ctrl+1..9 save / Alt+1..9 recall / Alt+←→ history)",
+                    bm.keymap_profile.label()
+                );
+                core.toast.timer = 3.5;
+            }
+            true
+        }
         _ => false,
     }
 }

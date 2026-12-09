@@ -1,5 +1,6 @@
 //! Heads-Up Display (HUD), Dynamic Telemetry Overlay, and Interactive On-Screen Control Buttons.
 
+pub mod body_filters;
 pub mod builder_panel;
 pub mod builder_spawner;
 pub mod builder_state;
@@ -33,6 +34,7 @@ pub mod telemetry_panel;
 pub mod timeline_panel;
 pub mod tooltips;
 pub mod trophies_panel;
+pub mod tutorial;
 pub mod types;
 pub mod update;
 pub mod visibility;
@@ -48,6 +50,10 @@ pub use widgets::{
     is_text_input_focused,
 };
 
+pub use body_filters::{
+    BodyFilterAndOrbitGroupState, BodyFilterGroup, is_orbit_visible_for_group,
+    matches_body_filter_and_search,
+};
 pub use builder_panel::spawn_planet_builder_panel;
 pub use buttons::sync_time_direction_button_ui;
 pub use campaign_panel::{spawn_campaign_panels, update_campaign_ui};
@@ -95,6 +101,10 @@ pub use telemetry_panel::{
     handle_telemetry_action, spawn_telemetry_panel, update_telemetry_graph_ui,
 };
 pub use timeline_panel::{TimelinePanel, spawn_timeline_panel, update_timeline_panel_ui};
+pub use tutorial::{
+    GuidedScienceMission, GuidedTutorialBanner, GuidedTutorialState, spawn_guided_tutorial_banner,
+    update_guided_tutorial_system,
+};
 pub use types::{
     BeltZone, BuilderPreset, CosmicEventEntry, CosmicEventLog, EpochQuickButton,
     EpochScrubberBodyTitleText, EpochScrubberMetricsText, EpochScrubberPanel,

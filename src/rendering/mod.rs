@@ -2,6 +2,7 @@
 
 pub mod bodies;
 pub mod camera;
+pub mod camera_bookmarks;
 pub(crate) mod camera_controls;
 pub(crate) mod camera_picking;
 pub mod effects;

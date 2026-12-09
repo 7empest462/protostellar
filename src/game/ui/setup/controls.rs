@@ -214,6 +214,27 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.06, 0.14, 0.28, 0.90),
         Color::srgb(0.55, 0.85, 1.0),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleTutorialBanner,
+        "🎓 Guided Missions",
+        Color::srgba(0.05, 0.20, 0.18, 0.90),
+        Color::srgb(0.42, 0.94, 0.82),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::CycleBodyFilterGroup,
+        "🔍 Filter Bodies",
+        Color::srgba(0.10, 0.14, 0.24, 0.90),
+        Color::srgb(0.68, 0.84, 1.0),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::CycleKeymapProfile,
+        "⌨️ Keymap Preset",
+        Color::srgba(0.14, 0.12, 0.22, 0.90),
+        Color::srgb(0.80, 0.72, 1.0),
+    );
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
