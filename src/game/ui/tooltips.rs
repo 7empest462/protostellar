@@ -693,6 +693,15 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::CycleKeymapProfile => {
             "Cycle keyboard preset profile (Default → Kerbal / Orbit → Minimal). Use Ctrl+1..9 / Alt+1..9 for camera bookmarks & Alt+Left/Right for focus history."
         }
+        UiButtonAction::ToggleAutoQualityGovernor => {
+            "Toggle the hysteresis-stabilized Auto-Quality frame-budget governor (auto-scales swarm density & visual tiers to hold 60 FPS)."
+        }
+        UiButtonAction::CapturePublicationFrame => {
+            "Export a reproducible publication plate (SVG astronomical scale bar + JSON metadata sidecar) to exports/captures/."
+        }
+        UiButtonAction::TogglePublicationScaleBar => {
+            "Cycle the publication astronomical scale bar overlay (AU → km → R⊕ → Hidden)."
+        }
         _ => return None,
     })
 }

@@ -235,6 +235,27 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.14, 0.12, 0.22, 0.90),
         Color::srgb(0.80, 0.72, 1.0),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleAutoQualityGovernor,
+        "⚡ Auto-Qual",
+        Color::srgba(0.08, 0.18, 0.12, 0.90),
+        Color::srgb(0.48, 0.95, 0.62),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::CapturePublicationFrame,
+        "📸 Capture Plate",
+        Color::srgba(0.10, 0.16, 0.26, 0.90),
+        Color::srgb(0.55, 0.90, 1.0),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::TogglePublicationScaleBar,
+        "📏 Scale Bar",
+        Color::srgba(0.10, 0.14, 0.22, 0.90),
+        Color::srgb(0.68, 0.88, 1.0),
+    );
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {

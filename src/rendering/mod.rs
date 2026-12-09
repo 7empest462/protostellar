@@ -5,6 +5,7 @@ pub mod camera;
 pub mod camera_bookmarks;
 pub(crate) mod camera_controls;
 pub(crate) mod camera_picking;
+pub mod capture;
 pub mod effects;
 pub mod gas_clouds;
 pub mod materials;

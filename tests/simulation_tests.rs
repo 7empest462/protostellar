@@ -18,6 +18,8 @@ mod audio;
 mod ballistic_probe_transfers;
 #[path = "simulation_tests/belt_and_captured_moons.rs"]
 mod belt_and_captured_moons;
+#[path = "simulation_tests/benchmarks_and_capture.rs"]
+mod benchmarks_and_capture;
 #[path = "simulation_tests/black_hole_kerr.rs"]
 mod black_hole_kerr;
 #[path = "simulation_tests/black_hole_relativity.rs"]

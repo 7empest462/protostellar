@@ -401,6 +401,7 @@ pub fn setup_hud(mut commands: Commands) {
         });
 
     spawn_cinema_restore_pill(&mut commands);
+    crate::rendering::capture::spawn_publication_scale_bar_overlay(&mut commands);
 }
 
 fn spawn_hud_modal_drawers(root: &mut ChildSpawnerCommands) {

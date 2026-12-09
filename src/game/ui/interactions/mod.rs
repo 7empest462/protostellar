@@ -77,6 +77,10 @@ pub struct UiCampaignParams<'w> {
     pub body_filters: Option<ResMut<'w, crate::game::ui::BodyFilterAndOrbitGroupState>>,
     pub camera_bookmarks:
         Option<ResMut<'w, crate::rendering::camera_bookmarks::CameraBookmarksState>>,
+    pub benchmark: Option<ResMut<'w, crate::game::diagnostics::LivePerformanceBenchmark>>,
+    pub capture_settings: Option<ResMut<'w, crate::rendering::capture::PublicationCaptureSettings>>,
+    pub capture_events:
+        Option<MessageWriter<'w, crate::rendering::capture::TriggerPublicationCaptureEvent>>,
 }
 
 /// Simulation resources bundle for UI action handlers.

@@ -454,6 +454,7 @@ fn update_time_warp_diagnostics(
     energy_monitor: &EnergyMonitor,
     config: &SimulationConfig,
     sim_time: &SimTime,
+    opt_benchmark: Option<&crate::game::diagnostics::LivePerformanceBenchmark>,
 ) {
     let speed_str = time_warp.human_readable_speed();
     let clock_str = sim_time.format_visual_clock();
@@ -478,10 +479,12 @@ fn update_time_warp_diagnostics(
         format!("{:.2}x", config.size_exaggeration)
     };
 
+    let bench_block = opt_benchmark.map_or_default(|b| format!("\n{}", b.format_hud_summary()));
+
     set_text_if_changed(
         text,
         format!(
-            "CLOCK: {}\nSPEED: {}\nTOOL: {}\nOVERLAY: {} [V]\nSize Scale: {} [,/Shift+.]\nCompute: {} [F8]\nAccretion: Active (Boost: {:.0}x)\nEnergy Drift: {:.4}%\nSim Steps: {}",
+            "CLOCK: {}\nSPEED: {}\nTOOL: {}\nOVERLAY: {} [V]\nSize Scale: {} [,/Shift+.]\nCompute: {} [F8]\nAccretion: Active (Boost: {:.0}x)\nEnergy Drift: {:.4}%\nSim Steps: {}{}",
             clock_str,
             speed_str,
             tool_str,
@@ -495,6 +498,7 @@ fn update_time_warp_diagnostics(
             config.accretion_rate_multiplier,
             drift_pct,
             sim_time.step_count,
+            bench_block,
         ),
     );
 }
@@ -863,6 +867,7 @@ pub fn update_hud(
         opt_scenario,
         opt_audio,
         opt_visibility,
+        opt_benchmark,
     ): (
         Res<Time>,
         Res<SimTime>,
@@ -874,6 +879,7 @@ pub fn update_hud(
         Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
         Option<Res<crate::game::audio::CosmicAudioState>>,
         Option<Res<HudVisibilityState>>,
+        Option<Res<crate::game::diagnostics::LivePerformanceBenchmark>>,
     ),
     player_state: Res<PlayerInteractionState>,
     mut toast: ResMut<NotificationToast>,
@@ -932,6 +938,7 @@ pub fn update_hud(
             &energy_monitor,
             &config,
             &sim_time,
+            opt_benchmark.as_deref(),
         );
     }
     for (mut text, marker) in &mut text_queries.bottom_timer {

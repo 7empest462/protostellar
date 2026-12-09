@@ -1,6 +1,7 @@
 //! Game Plugin bundling phase state machine, player tools, time controls, and HUD overlay.
 
 pub mod audio;
+pub mod diagnostics;
 pub mod interaction;
 pub mod phases;
 pub mod slingshot;
@@ -43,6 +44,10 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::rendering::camera_bookmarks::CameraBookmarksState>()
             .init_resource::<crate::game::ui::BodyFilterAndOrbitGroupState>()
             .init_resource::<crate::game::ui::GuidedTutorialState>()
+            .init_resource::<crate::game::diagnostics::LivePerformanceBenchmark>()
+            .init_resource::<crate::rendering::capture::PublicationCaptureSettings>()
+            .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
+            .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>()
             .add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
             .add_systems(Startup, (setup_hud, setup_cosmic_audio_assets))
             .add_systems(
@@ -96,6 +101,10 @@ impl Plugin for GamePlugin {
                     sync_time_direction_button_ui.after(handle_ui_button_interactions),
                     update_galaxy_map_panel_ui.after(handle_ui_button_interactions),
                     update_guided_tutorial_system.after(handle_ui_button_interactions),
+                    crate::game::diagnostics::update_live_performance_benchmark_system,
+                    crate::rendering::capture::update_publication_scale_bar_hud_system,
+                    crate::rendering::capture::handle_publication_capture_events_system
+                        .after(handle_ui_button_interactions),
                     crate::rendering::camera_bookmarks::track_camera_focus_history_system,
                     crate::rendering::camera_bookmarks::handle_camera_bookmark_and_history_hotkeys
                         .before(crate::rendering::camera::update_pan_orbit_camera),

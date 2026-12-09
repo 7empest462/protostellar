@@ -730,6 +730,10 @@ pub enum UiButtonAction {
     ClearEventLog,
     // Inspector Tab Switching
     SelectInspectorTab(InspectorTab),
+    // Live Benchmarks, Auto-Quality Governor & Publication Capture (M27)
+    ToggleAutoQualityGovernor,
+    CapturePublicationFrame,
+    TogglePublicationScaleBar,
 }
 
 pub use super::buttons::*;

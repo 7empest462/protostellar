@@ -498,6 +498,46 @@ fn handle_qol_and_tutorial_button_action(
             }
             true
         }
+        UiButtonAction::ToggleAutoQualityGovernor => {
+            if let Some(ref mut bench) = campaign.benchmark {
+                bench.auto_quality_enabled = !bench.auto_quality_enabled;
+                core.toast.message = if bench.auto_quality_enabled {
+                    format!(
+                        "⚡ Auto-Quality Governor ON (Target: {} | Tier: {})",
+                        bench.frame_budget_target.label(),
+                        bench.active_quality_tier.label()
+                    )
+                } else {
+                    "⚡ Auto-Quality Governor OFF (Manual Quality)".to_string()
+                };
+                core.toast.timer = 2.5;
+            }
+            true
+        }
+        UiButtonAction::CapturePublicationFrame => {
+            if let Some(ref mut w) = campaign.capture_events {
+                w.write(crate::rendering::capture::TriggerPublicationCaptureEvent::default());
+            }
+            true
+        }
+        UiButtonAction::TogglePublicationScaleBar => {
+            if let Some(ref mut cap) = campaign.capture_settings {
+                if !cap.show_scale_bar {
+                    cap.show_scale_bar = true;
+                    cap.scale_unit = crate::rendering::capture::ScaleBarUnit::AstronomicalUnits;
+                    core.toast.message = "📏 Publication Scale Bar: AU".to_string();
+                } else if cap.scale_unit == crate::rendering::capture::ScaleBarUnit::EarthRadii {
+                    cap.show_scale_bar = false;
+                    core.toast.message = "📏 Publication Scale Bar: Hidden".to_string();
+                } else {
+                    cap.scale_unit = cap.scale_unit.cycle();
+                    core.toast.message =
+                        format!("📏 Publication Scale Bar: {}", cap.scale_unit.label());
+                }
+                core.toast.timer = 2.0;
+            }
+            true
+        }
         _ => false,
     }
 }
