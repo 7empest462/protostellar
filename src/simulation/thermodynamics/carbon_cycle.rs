@@ -262,7 +262,7 @@ pub fn update_carbon_cycle_and_photochemistry_system(
     if !dt_yr.is_finite() || dt_yr <= 0.0 {
         return;
     }
-    let dt_myr = ((dt_yr / 1_000_000.0) as f32).max(1e-4);
+    let dt_myr = (dt_yr / 1_000_000.0) as f32;
 
     let (star_pos, star_lum, star_temp) = stars
         .iter()

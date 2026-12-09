@@ -342,8 +342,46 @@ fn register_phase2_simulation_systems(app: &mut App) {
             crate::simulation::seti::update_seti_technosignature_scan_system.after(
                 crate::simulation::biology::step_civilization_demographics_and_climate_system,
             ),
+            reset_phase2_resources_on_scenario_load_system
+                .after(crate::simulation::scenarios::handle_load_scenario_events),
         ),
     );
+}
+
+fn reset_phase2_resources_on_scenario_load_system(
+    mut load_events: MessageReader<LoadScenarioEvent>,
+    mut civ_net: Option<ResMut<crate::simulation::biology::CivilizationNetwork>>,
+    mut moons: Option<ResMut<crate::simulation::tides::MoonSystemDynamicsState>>,
+    mut cluster: Option<ResMut<crate::simulation::scenarios::ClusterEvolutionState>>,
+    mut seti: Option<ResMut<crate::simulation::seti::SetiScanState>>,
+    mut galaxy_map: Option<ResMut<crate::simulation::campaign::GalaxyCampaignMap>>,
+) {
+    let Some(last_ev) = load_events.read().last() else {
+        return;
+    };
+    if let Some(ref mut net) = civ_net {
+        net.clear();
+    }
+    if let Some(ref mut m) = moons {
+        **m = crate::simulation::tides::MoonSystemDynamicsState::default();
+    }
+    if let Some(ref mut c) = cluster {
+        **c = crate::simulation::scenarios::ClusterEvolutionState::default();
+    }
+    if let Some(ref mut s) = seti {
+        **s = crate::simulation::seti::SetiScanState::default();
+    }
+    // Sync GalaxyCampaignMap active node when switching scenarios manually (not mid-star-hop).
+    if let Some(ref mut gm) = galaxy_map
+        && gm.carried_science.is_none()
+        && let Some(node_id) = gm
+            .nodes
+            .iter()
+            .find(|n| n.preset == last_ev.0)
+            .map(|n| n.id.clone())
+    {
+        gm.active_system_id = node_id;
+    }
 }
 
 fn setup_simulation(

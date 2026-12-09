@@ -32,7 +32,11 @@ impl Plugin for CampaignPlugin {
                         )
                         .before(crate::simulation::scenarios::handle_load_scenario_events),
                     apply_pending_archaeology_science_system
-                        .after(handle_launch_galaxy_expedition_system),
+                        .after(handle_launch_galaxy_expedition_system)
+                        .after(crate::simulation::scenarios::handle_load_scenario_events)
+                        .after(
+                            crate::simulation::serialization::handle_clipboard_seed_import_events,
+                        ),
                     evaluate_campaign_objectives
                         .after(crate::simulation::physics::step_physics_simulation)
                         .after(crate::simulation::thermodynamics::update_thermodynamics),

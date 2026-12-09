@@ -763,9 +763,7 @@ pub fn update_quick_bar_highlights(
 
 use super::world_list::{
     QuickBarBodiesQuery, QuickBarFingerprint, QuickBarMinorEntry, QuickBarProbeEntry,
-    collect_embryo_and_minor_bodies, compute_quick_bar_fingerprint,
-    retain_filtered_quick_bar_items, should_defer_quick_bar_hover_rebuild,
-    stabilize_satellite_world_order,
+    compute_quick_bar_fingerprint, should_defer_quick_bar_hover_rebuild,
 };
 
 #[allow(clippy::too_many_arguments, reason = "Quick bar rebuild helper")]
@@ -816,7 +814,10 @@ pub fn update_quick_body_selector_bar(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut last_state: Local<QuickBarCacheState>,
     mut last_fp: Local<Option<QuickBarFingerprint>>,
-    opt_scenario: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
+    (opt_scenario, opt_body_filters): (
+        Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
+        Option<Res<crate::game::ui::BodyFilterAndOrbitGroupState>>,
+    ),
     (focus, editable_query): (
         Option<Res<bevy::input_focus::InputFocus>>,
         Query<(), With<bevy::text::EditableText>>,
@@ -842,51 +843,31 @@ pub fn update_quick_body_selector_bar(
         quick_bar_state.is_minimized = !quick_bar_state.is_minimized;
     }
 
+    let body_filter_changed = opt_body_filters
+        .as_ref()
+        .is_some_and(DetectChanges::is_changed);
     let current_fp = compute_quick_bar_fingerprint(
         &bodies_query,
         &probes_query,
         &quick_bar_state,
         opt_scenario.as_deref(),
     );
-    if !toggled_hotkey && !quick_bar_state.is_changed() && last_fp.as_ref() == Some(&current_fp) {
+    if !toggled_hotkey
+        && !body_filter_changed
+        && !quick_bar_state.is_changed()
+        && last_fp.as_ref() == Some(&current_fp)
+    {
         return;
     }
 
-    let (mut embryo_bodies, mut minor_bodies) = collect_embryo_and_minor_bodies(
-        bodies_query.iter().map(|(e, b, p, m, r, s)| {
-            (
-                e,
-                b,
-                p,
-                m,
-                r,
-                s.is_some() || b.body_type.is_star_or_remnant(),
-            )
-        }),
-        quick_bar_state.sort_by_mass,
-    );
-
-    let mut major_worlds =
-        collect_sorted_system_worlds(bodies_query.iter(), quick_bar_state.sort_by_mass);
-    stabilize_satellite_world_order(
-        &mut major_worlds,
-        &bodies_query,
-        &satellites_query,
-        quick_bar_state.sort_by_mass,
-    );
-    let mut probes: Vec<(Entity, ProbeType, ProbeStatus, String)> = probes_query
-        .iter()
-        .map(|(e, p, b)| (e, p.probe_type, p.status, b.name.clone()))
-        .collect();
-
-    // Filter celestial worlds and probes case-insensitively when search query is active
-    retain_filtered_quick_bar_items(
-        quick_bar_state.filter_text.trim(),
-        &mut major_worlds,
-        &mut embryo_bodies,
-        &mut minor_bodies,
-        &mut probes,
-    );
+    let (major_worlds, embryo_bodies, minor_bodies, probes) =
+        crate::game::ui::body_filters::collect_and_filter_quick_bar_entries(
+            &bodies_query,
+            &satellites_query,
+            &probes_query,
+            &quick_bar_state,
+            opt_body_filters.as_deref(),
+        );
 
     let probe_states: Vec<(Entity, ProbeStatus)> =
         probes.iter().map(|(e, _, s, _)| (*e, *s)).collect();
@@ -901,11 +882,7 @@ pub fn update_quick_body_selector_bar(
         quick_bar_state.show_embryos,
         quick_bar_state.show_minor_bodies,
         quick_bar_state.wrap_rows,
-        quick_bar_state
-            .expanded_belts
-            .iter()
-            .copied()
-            .collect::<Vec<_>>(),
+        quick_bar_state.expanded_belts.iter().copied().collect(),
         quick_bar_state.filter_text.clone(),
     );
 

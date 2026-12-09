@@ -226,13 +226,14 @@ pub fn update_crash_viewer_panel_ui(
     }
 }
 
-/// Applies cross-platform [`LaunchOptions`] (`--safe-mode`, `--crash-viewer`) at startup.
+/// Applies cross-platform [`LaunchOptions`] (`--safe-mode`, `--crash-viewer`, `--scenario=`) at startup.
 pub fn apply_safe_mode_launch_options_system(
     launch: Option<Res<LaunchOptions>>,
     mut config: ResMut<SimulationConfig>,
     mut time_warp: ResMut<TimeWarp>,
     mut viewer: ResMut<CrashViewerPanelState>,
     mut toast: Option<ResMut<NotificationToast>>,
+    mut load_writer: Option<MessageWriter<crate::simulation::scenarios::LoadScenarioEvent>>,
 ) {
     let Some(opts) = launch else {
         return;
@@ -254,6 +255,40 @@ pub fn apply_safe_mode_launch_options_system(
     if opts.open_crash_viewer {
         viewer.refresh_from_dir(Path::new(CRASH_REPORTS_DIR));
         viewer.is_open = true;
+    }
+
+    if let Some(ref name) = opts.initial_scenario
+        && let Some(preset) = parse_launch_scenario_preset(name)
+        && let Some(ref mut w) = load_writer
+    {
+        w.write(crate::simulation::scenarios::LoadScenarioEvent(preset));
+    }
+}
+
+fn parse_launch_scenario_preset(raw: &str) -> Option<crate::simulation::scenarios::ScenarioPreset> {
+    use crate::simulation::scenarios::ScenarioPreset;
+    let key = raw.trim().to_ascii_lowercase();
+    match key.as_str() {
+        "solar" | "solarsystem" | "sol" | "solarnebulammsn" => {
+            Some(ScenarioPreset::SolarNebulaMmsn)
+        }
+        "genesis" | "accretiondiskgenesis" => Some(ScenarioPreset::AccretionDiskGenesis),
+        "trappist" | "trappist1" | "trappist1system" => Some(ScenarioPreset::Trappist1System),
+        "kepler16" | "kepler16circumbinary" => Some(ScenarioPreset::Kepler16Circumbinary),
+        "alphacen" | "alphacentauri" | "alphacentauritriple" => {
+            Some(ScenarioPreset::AlphaCentauriTriple)
+        }
+        "hotjupiter" | "hotjupitermigration" => Some(ScenarioPreset::HotJupiterMigration),
+        "rogue" | "rogueplanet" | "rogueplanetflyby" => Some(ScenarioPreset::RoguePlanetFlyby),
+        "dyingsun" | "dyingsunexodus" => Some(ScenarioPreset::DyingSunExodus),
+        "pulsar" | "pulsarsystem" => Some(ScenarioPreset::PulsarSystem),
+        "magnetar" | "magnetaroutburst" => Some(ScenarioPreset::MagnetarOutburst),
+        "sgr" | "sagittariusastar" => Some(ScenarioPreset::SagittariusAStar),
+        "gmc" | "molecularcloud" | "molecularcloudcluster" => {
+            Some(ScenarioPreset::MolecularCloudCluster)
+        }
+        "galaxy" | "galacticcollision" => Some(ScenarioPreset::GalacticCollision),
+        _ => None,
     }
 }
 

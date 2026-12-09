@@ -292,6 +292,7 @@ fn handle_timeline_panel_hotkeys(
                 timeline: Some(tl),
                 experiment_editor: panels.experiment_editor.as_deref_mut(),
                 galaxy_map: panels.galaxy_map.as_deref_mut(),
+                crash_viewer: None,
             };
             states.close_conflicting_modals(crate::game::ui::ActiveModalKind::TimelineBranches);
         }
@@ -325,6 +326,7 @@ fn handle_timeline_panel_hotkeys(
                 timeline: panels.timeline.as_deref_mut(),
                 experiment_editor: Some(exp),
                 galaxy_map: panels.galaxy_map.as_deref_mut(),
+                crash_viewer: None,
             };
             states.close_conflicting_modals(crate::game::ui::ActiveModalKind::ExperimentEditor);
         }
@@ -358,6 +360,7 @@ fn handle_timeline_panel_hotkeys(
                 timeline: panels.timeline.as_deref_mut(),
                 experiment_editor: panels.experiment_editor.as_deref_mut(),
                 galaxy_map: Some(gm),
+                crash_viewer: None,
             };
             states.close_conflicting_modals(crate::game::ui::ActiveModalKind::CampaignMap);
         }

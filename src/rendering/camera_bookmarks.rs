@@ -136,8 +136,8 @@ pub fn apply_camera_bookmark(
     player_state: &mut PlayerInteractionState,
     bm: &CameraBookmark,
 ) {
-    cam.target_focus_au = bm.focus_au;
-    cam.target_focus = bm.focus_au.as_vec3();
+    cam.set_target_focus_au(bm.focus_au);
+    cam.surface_horizon_mode = false;
     cam.target_radius = bm.radius.clamp(cam.min_radius, cam.max_radius);
     cam.target_yaw = bm.yaw;
     cam.target_pitch = bm.pitch;
@@ -173,6 +173,10 @@ const DIGIT_KEYS: [(KeyCode, usize); 9] = [
 ];
 
 /// Handles `Ctrl+1..9` bookmark save, `Alt+1..9` bookmark recall, and `Alt+Left`/`Alt+Right` focus history.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Reads keyboard, text focus guard, bookmarks, camera, bodies, and toast"
+)]
 pub fn handle_camera_bookmark_and_history_hotkeys(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut bookmarks: ResMut<CameraBookmarksState>,
@@ -180,7 +184,14 @@ pub fn handle_camera_bookmark_and_history_hotkeys(
     mut cam_query: Query<&mut PanOrbitCamera>,
     bodies: Query<&CelestialBody>,
     mut toast: Option<ResMut<NotificationToast>>,
+    (focus, editable_query): (
+        Option<Res<bevy::input_focus::InputFocus>>,
+        Query<(), With<bevy::text::EditableText>>,
+    ),
 ) {
+    if crate::game::ui::widgets::is_text_input_focused(focus.as_deref(), &editable_query) {
+        return;
+    }
     let is_ctrl = keyboard.pressed(KeyCode::ControlLeft)
         || keyboard.pressed(KeyCode::ControlRight)
         || keyboard.pressed(KeyCode::SuperLeft)
@@ -188,14 +199,16 @@ pub fn handle_camera_bookmark_and_history_hotkeys(
     let is_alt = keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight);
 
     if is_alt && keyboard.just_pressed(KeyCode::ArrowLeft) {
-        if let Some(ent) = bookmarks.navigate_back() {
+        if let Some(ent) = bookmarks.navigate_back()
+            && let Ok(body) = bodies.get(ent)
+        {
             player_state.selected_entity = Some(ent);
             if let Ok(mut cam) = cam_query.single_mut() {
+                cam.surface_horizon_mode = false;
                 cam.target_entity = Some(ent);
             }
-            let name = bodies.get(ent).map_or("Body", |b| b.name.as_str());
             if let Some(ref mut t) = toast {
-                t.message = format!("◀ Focus History Back → {name}");
+                t.message = format!("◀ Focus History Back → {}", body.name);
                 t.timer = 2.0;
             }
         }
@@ -203,14 +216,16 @@ pub fn handle_camera_bookmark_and_history_hotkeys(
     }
 
     if is_alt && keyboard.just_pressed(KeyCode::ArrowRight) {
-        if let Some(ent) = bookmarks.navigate_forward() {
+        if let Some(ent) = bookmarks.navigate_forward()
+            && let Ok(body) = bodies.get(ent)
+        {
             player_state.selected_entity = Some(ent);
             if let Ok(mut cam) = cam_query.single_mut() {
+                cam.surface_horizon_mode = false;
                 cam.target_entity = Some(ent);
             }
-            let name = bodies.get(ent).map_or("Body", |b| b.name.as_str());
             if let Some(ref mut t) = toast {
-                t.message = format!("▶ Focus History Forward → {name}");
+                t.message = format!("▶ Focus History Forward → {}", body.name);
                 t.timer = 2.0;
             }
         }
@@ -247,7 +262,10 @@ pub fn handle_camera_bookmark_and_history_hotkeys(
             return;
         }
         if is_alt {
-            if let Some(bm) = bookmarks.get_slot(slot).cloned() {
+            if let Some(mut bm) = bookmarks.get_slot(slot).cloned() {
+                if bm.target_entity.is_some_and(|e| !bodies.contains(e)) {
+                    bm.target_entity = None;
+                }
                 apply_camera_bookmark(&mut cam, &mut player_state, &bm);
                 if let Some(ref mut t) = toast {
                     t.message = format!("🎥 Recalled Camera Bookmark [{slot}]: {}", bm.label);

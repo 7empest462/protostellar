@@ -287,12 +287,16 @@ pub fn update_publication_scale_bar_hud_system(
     settings: Res<PublicationCaptureSettings>,
     sim_time: Res<SimTime>,
     editor: Option<Res<ExperimentEditorState>>,
+    visibility: Option<Res<crate::game::ui::HudVisibilityState>>,
     camera_q: Query<&PanOrbitCamera>,
     mut root_q: Query<&mut Node, With<PublicationOverlayHudRoot>>,
     mut text_q: Query<&mut Text, With<PublicationOverlayHudText>>,
 ) {
-    let any_visible =
-        settings.show_scale_bar || settings.show_epoch_timestamp || settings.show_seed_badge;
+    let cinema_hidden = visibility
+        .as_deref()
+        .is_some_and(|v| v.is_full_screen_clean);
+    let any_visible = !cinema_hidden
+        && (settings.show_scale_bar || settings.show_epoch_timestamp || settings.show_seed_badge);
     for mut node in root_q.iter_mut() {
         let target = if any_visible {
             Display::Flex

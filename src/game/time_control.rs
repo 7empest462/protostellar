@@ -107,6 +107,15 @@ const DIRECT_SPEED_PRESETS: &[(KeyCode, KeyCode, f64, &str)] = &[
 ];
 
 fn match_keyboard_speed_preset(keyboard: &ButtonInput<KeyCode>) -> Option<(f64, &'static str)> {
+    let modifier = keyboard.pressed(KeyCode::ControlLeft)
+        || keyboard.pressed(KeyCode::ControlRight)
+        || keyboard.pressed(KeyCode::SuperLeft)
+        || keyboard.pressed(KeyCode::SuperRight)
+        || keyboard.pressed(KeyCode::AltLeft)
+        || keyboard.pressed(KeyCode::AltRight);
+    if modifier {
+        return None;
+    }
     let shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
     let table = if shift {
         SHIFT_SPEED_PRESETS

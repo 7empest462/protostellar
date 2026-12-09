@@ -286,17 +286,39 @@ pub fn update_astrobiology_assessments_system(
     )>,
     mut toast: Option<ResMut<NotificationToast>>,
 ) {
-    let mut requested_upgrades: Vec<Entity> =
-        mission_events.read().map(|ev| ev.world_entity).collect();
+    let mut target_tiers: rustc_hash::FxHashMap<Entity, FollowUpMissionTier> =
+        rustc_hash::FxHashMap::default();
+    for ev in mission_events.read() {
+        let cur = worlds
+            .get(ev.world_entity)
+            .ok()
+            .and_then(|(_, _, _, _, a)| a.map(|x| x.mission_tier))
+            .unwrap_or(FollowUpMissionTier::RemoteSpectroscopy);
+        let next = cur.next_tier();
+        if next != cur {
+            target_tiers.insert(ev.world_entity, next);
+        }
+    }
 
-    // Orbiting/landed probes automatically upgrade RemoteSpectroscopy -> Orbiter / SurfaceRover
+    // Orbiting probes automatically upgrade to Orbiter; landed probes upgrade all the way to SurfaceRover.
     for (probe, fc) in &probes {
-        if matches!(probe.status, ProbeStatus::InOrbit | ProbeStatus::Landed)
-            && !requested_upgrades.contains(&fc.target_entity)
+        let probe_tier = match probe.status {
+            ProbeStatus::InOrbit => Some(FollowUpMissionTier::Orbiter),
+            ProbeStatus::Landed => Some(FollowUpMissionTier::SurfaceRover),
+            ProbeStatus::Transit => None,
+        };
+        if let Some(desired) = probe_tier
             && let Ok((_, _, _, _, Some(existing))) = worlds.get(fc.target_entity)
-            && existing.mission_tier == FollowUpMissionTier::RemoteSpectroscopy
+            && existing.mission_tier < desired
         {
-            requested_upgrades.push(fc.target_entity);
+            target_tiers
+                .entry(fc.target_entity)
+                .and_modify(|t| {
+                    if desired > *t {
+                        *t = desired;
+                    }
+                })
+                .or_insert(desired);
         }
     }
 
@@ -304,18 +326,16 @@ pub fn update_astrobiology_assessments_system(
         if opt_bio.is_none() && opt_cycle.is_none() {
             continue;
         }
-        let upgrade_requested = requested_upgrades.contains(&ent);
         let current_tier = opt_assess
             .as_deref()
             .map_or(FollowUpMissionTier::RemoteSpectroscopy, |a| a.mission_tier);
-        let next_tier = if upgrade_requested {
-            current_tier.next_tier()
-        } else {
-            current_tier
-        };
+        let upgraded = target_tiers.get(&ent).copied();
+        let next_tier = upgraded.unwrap_or(current_tier);
 
         let next_eval = evaluate_biosignature_assessment(opt_bio, opt_cycle, next_tier);
-        if upgrade_requested && let Some(ref mut t) = toast {
+        if upgraded.is_some_and(|t| t > current_tier)
+            && let Some(ref mut t) = toast
+        {
             t.message = format!(
                 "🔬 {} Follow-Up ({}): {} (Life Confidence {:.0}%)",
                 body.name,

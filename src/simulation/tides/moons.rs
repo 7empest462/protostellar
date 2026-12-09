@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::simulation::components::celestial::{
-    CelestialBody, CentralStar, Mass, Radius, SatelliteOf, SimPosition, SpinState,
+    CelestialBody, CentralStar, Mass, Radius, SatelliteOf, SimPosition, SimVelocity, SpinState,
 };
 use crate::simulation::resources::{SimTime, TimeWarp};
 use crate::utils::constants::G_ASTRO;
@@ -173,21 +173,26 @@ pub fn update_moon_system_dynamics_system(
     time_warp: Option<Res<TimeWarp>>,
     sim_time: Option<Res<SimTime>>,
     mut moon_state: ResMut<MoonSystemDynamicsState>,
-    stars: Query<&SimPosition, With<CentralStar>>,
-    hosts: Query<(
-        Entity,
-        &CelestialBody,
-        &Mass,
-        &Radius,
-        &SimPosition,
-        Option<&SpinState>,
-    )>,
+    stars: Query<&SimPosition, (With<CentralStar>, Without<SatelliteOf>)>,
+    hosts: Query<
+        (
+            Entity,
+            &CelestialBody,
+            &Mass,
+            &Radius,
+            &SimPosition,
+            &SimVelocity,
+            Option<&SpinState>,
+        ),
+        Without<SatelliteOf>,
+    >,
     mut moons: Query<(
         Entity,
         &CelestialBody,
         &Mass,
         &Radius,
-        &SimPosition,
+        &mut SimPosition,
+        &mut SimVelocity,
         &mut SatelliteOf,
     )>,
 ) {
@@ -207,26 +212,27 @@ pub fn update_moon_system_dynamics_system(
     // 1. Tidal migration & group moons by host for resonance & eclipse checks
     let mut by_host: rustc_hash::FxHashMap<Entity, Vec<(String, f64, DVec3, f64)>> =
         rustc_hash::FxHashMap::default();
-    for (_ent, body, mass, rad, pos, mut sat) in &mut moons {
-        if let Ok((_, host_body, host_mass, host_rad, host_pos, opt_spin)) = hosts.get(sat.parent) {
-            let mu = G_ASTRO * (host_mass.0 + mass.0).max(1e-12);
-            let a = sat.semi_major_axis_au.max(host_rad.0 * 1.2);
-            let period_yr = std::f64::consts::TAU * (a * a * a / mu).sqrt();
-            let period_days = period_yr * 365.25;
-            let host_spin_faster = opt_spin.is_none_or(|s| {
-                s.rotation_period_hours > 0.0 && (s.rotation_period_hours / 24.0) < period_days
-            });
-            let da_dt = compute_tidal_migration_da_dt(
-                a,
+    for (_ent, body, mass, rad, mut pos, mut vel, mut sat) in &mut moons {
+        if let Ok((_, host_body, host_mass, host_rad, host_pos, host_vel, opt_spin)) =
+            hosts.get(sat.parent)
+        {
+            if host_body.body_type.is_star_or_remnant() {
+                continue;
+            }
+            let period_days = apply_moon_tidal_step(
+                host_body.body_type,
                 host_mass.0,
-                mass.0,
                 host_rad.0,
-                host_spin_faster,
-                0.025,
+                host_pos.0,
+                host_vel.0,
+                opt_spin,
+                mass.0,
+                &mut pos.0,
+                &mut vel.0,
+                &mut sat,
+                dt_yr,
+                &mut moon_state.cumulative_migration_au,
             );
-            let da = (da_dt * dt_yr).clamp(-a * 0.02, a * 0.02);
-            sat.semi_major_axis_au = (sat.semi_major_axis_au + da).max(host_rad.0 * 1.15);
-            moon_state.cumulative_migration_au += da.abs();
 
             // Check moon-on-planet eclipse
             if let Some(depth) =
@@ -294,7 +300,7 @@ fn record_eclipse(
     target: &str,
     depth: f64,
 ) {
-    let dup = state.recent_eclipses.last().is_some_and(|e| {
+    let dup = state.recent_eclipses.iter().rev().take(6).any(|e| {
         e.occulter_name == occulter
             && e.target_name == target
             && (epoch_yr - e.epoch_yr).abs() < 0.02
@@ -312,4 +318,64 @@ fn record_eclipse(
     if state.recent_eclipses.len() > 8 {
         state.recent_eclipses.remove(0);
     }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Updates moon Keplerian state and tidal migration metrics in a single coherent step"
+)]
+fn apply_moon_tidal_step(
+    host_type: crate::simulation::components::celestial::BodyType,
+    host_mass: f64,
+    host_rad: f64,
+    host_pos: DVec3,
+    host_vel: DVec3,
+    opt_spin: Option<&SpinState>,
+    moon_mass: f64,
+    moon_pos: &mut DVec3,
+    moon_vel: &mut DVec3,
+    sat: &mut SatelliteOf,
+    dt_yr: f64,
+    cumulative_migration_au: &mut f64,
+) -> f64 {
+    let mu = G_ASTRO * (host_mass + moon_mass).max(1e-12);
+    let a_old = sat.semi_major_axis_au.max(host_rad * 1.2);
+    let period_yr = std::f64::consts::TAU * (a_old * a_old * a_old / mu).sqrt();
+    let period_days = period_yr * 365.25;
+    let host_spin_faster = opt_spin.is_none_or(|s| {
+        s.axial_tilt_degrees < 90.0
+            && s.rotation_period_hours > 0.0
+            && (s.rotation_period_hours / 24.0) < period_days
+    });
+    let k2_over_q = if matches!(
+        host_type,
+        crate::simulation::components::celestial::BodyType::GasGiant
+            | crate::simulation::components::celestial::BodyType::IceGiant
+    ) {
+        4.0e-5
+    } else {
+        0.025
+    };
+    let da_dt = compute_tidal_migration_da_dt(
+        a_old,
+        host_mass,
+        moon_mass,
+        host_rad,
+        host_spin_faster,
+        k2_over_q,
+    );
+    let da = (da_dt * dt_yr).clamp(-a_old * 1.0e-4, a_old * 1.0e-4);
+    let a_new = (a_old + da).max(host_rad * 1.15);
+    let scale = a_new / a_old;
+    if (scale - 1.0).abs() > 1e-12 {
+        let rel_pos = *moon_pos - host_pos;
+        let rel_vel = *moon_vel - host_vel;
+        *moon_pos = host_pos + rel_pos * scale;
+        *moon_vel = host_vel + rel_vel / scale.sqrt();
+        sat.semi_major_axis_au = a_new;
+        sat.orbital_period_years =
+            (std::f64::consts::TAU * (a_new * a_new * a_new / mu).sqrt()).max(1e-6);
+    }
+    *cumulative_migration_au += (a_new - a_old).abs();
+    period_days
 }

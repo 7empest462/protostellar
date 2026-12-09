@@ -31,6 +31,7 @@ pub enum ActiveModalKind {
     TimelineBranches,
     ExperimentEditor,
     CampaignMap,
+    CrashViewer,
 }
 
 /// Mutable reference bundle of all floating drawer and modal states.
@@ -50,6 +51,7 @@ pub struct ModalPanelStates<'a> {
     pub timeline: Option<&'a mut crate::simulation::timeline::TimelineBranchTree>,
     pub experiment_editor: Option<&'a mut crate::simulation::experiments::ExperimentEditorState>,
     pub galaxy_map: Option<&'a mut crate::simulation::campaign::GalaxyCampaignMap>,
+    pub crash_viewer: Option<&'a mut crate::game::ui::crash_viewer::CrashViewerPanelState>,
 }
 
 impl ModalPanelStates<'_> {
@@ -160,6 +162,13 @@ impl ModalPanelStates<'_> {
             gm.is_open = false;
             closed_any = true;
         }
+        if keep_open != ActiveModalKind::CrashViewer
+            && let Some(ref mut cv) = self.crash_viewer
+            && cv.is_open
+        {
+            cv.is_open = false;
+            closed_any = true;
+        }
 
         closed_any
     }
@@ -183,6 +192,7 @@ impl ModalPanelStates<'_> {
             || self.timeline.as_ref().is_some_and(|tl| tl.is_open)
             || self.experiment_editor.as_ref().is_some_and(|e| e.is_open)
             || self.galaxy_map.as_ref().is_some_and(|gm| gm.is_open)
+            || self.crash_viewer.as_ref().is_some_and(|cv| cv.is_open)
     }
 
     /// If the given button action opened a modal or drawer, automatically closes all conflicting ones.
@@ -258,6 +268,11 @@ impl ModalPanelStates<'_> {
                 if self.galaxy_map.as_ref().is_some_and(|gm| gm.is_open) =>
             {
                 Some(ActiveModalKind::CampaignMap)
+            }
+            UiButtonAction::ToggleCrashViewerPanel
+                if self.crash_viewer.as_ref().is_some_and(|cv| cv.is_open) =>
+            {
+                Some(ActiveModalKind::CrashViewer)
             }
             _ => None,
         };

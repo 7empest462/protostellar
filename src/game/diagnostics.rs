@@ -271,6 +271,12 @@ impl LivePerformanceBenchmark {
         let density = tier.particle_density();
         config.particle_density = density;
         config.target_particle_count = density.particle_count() as usize;
+        config.particle_render_scale = match tier {
+            QualityPresetTier::Low => 0.08,
+            QualityPresetTier::Medium => 0.10,
+            QualityPresetTier::High => 0.11,
+            QualityPresetTier::Ultra => 0.12,
+        };
     }
 
     /// Formats a concise multi-line profiler block for the Simulation Metrics HUD panel.

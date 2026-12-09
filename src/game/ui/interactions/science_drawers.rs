@@ -442,13 +442,14 @@ fn handle_galaxy_map_button_action(
             }
             true
         }
-        _ => handle_qol_and_tutorial_button_action(action, core, campaign),
+        _ => handle_qol_and_tutorial_button_action(action, core, optional, campaign),
     }
 }
 
 fn handle_qol_and_tutorial_button_action(
     action: &UiButtonAction,
     core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
     campaign: &mut UiCampaignParams,
 ) -> bool {
     match action {
@@ -524,11 +525,15 @@ fn handle_qol_and_tutorial_button_action(
             if let Some(ref mut cap) = campaign.capture_settings {
                 if !cap.show_scale_bar {
                     cap.show_scale_bar = true;
+                    cap.show_epoch_timestamp = true;
+                    cap.show_seed_badge = true;
                     cap.scale_unit = crate::rendering::capture::ScaleBarUnit::AstronomicalUnits;
                     core.toast.message = "📏 Publication Scale Bar: AU".to_string();
                 } else if cap.scale_unit == crate::rendering::capture::ScaleBarUnit::EarthRadii {
                     cap.show_scale_bar = false;
-                    core.toast.message = "📏 Publication Scale Bar: Hidden".to_string();
+                    cap.show_epoch_timestamp = false;
+                    cap.show_seed_badge = false;
+                    core.toast.message = "📏 Publication Overlay: Hidden".to_string();
                 } else {
                     cap.scale_unit = cap.scale_unit.cycle();
                     core.toast.message =
@@ -538,13 +543,14 @@ fn handle_qol_and_tutorial_button_action(
             }
             true
         }
-        _ => handle_crash_viewer_button_action(action, core, campaign),
+        _ => handle_crash_viewer_button_action(action, core, optional, campaign),
     }
 }
 
 fn handle_crash_viewer_button_action(
     action: &UiButtonAction,
     core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
     campaign: &mut UiCampaignParams,
 ) -> bool {
     match action {
@@ -566,6 +572,7 @@ fn handle_crash_viewer_button_action(
                 };
                 core.toast.timer = 2.5;
             }
+            enforce_modal_exclusion_for_action(action, core, optional, campaign);
             true
         }
         UiButtonAction::CrashViewerRefresh => {

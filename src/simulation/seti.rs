@@ -170,18 +170,21 @@ pub fn evaluate_body_technosignatures(
                 });
             }
         }
-        if civ.force_orbital_ring || has_elevator {
-            let snr = 6.5 * gain;
-            if snr >= 5.0 {
-                out.push(TechnosignatureSignal {
-                    source_name: name.to_string(),
-                    kind: TechnosignatureKind::DerelictOrbitalRing,
-                    snr,
-                    verified: snr >= 8.0,
-                    detail: "Non-Keplerian transit ingress asymmetry from orbital megastructure"
-                        .to_string(),
-                });
-            }
+    }
+
+    // Detect derelict orbital rings / space elevators even if the civilization is now extinct.
+    let has_orbital_ring = opt_civ.is_some_and(|c| c.force_orbital_ring) || has_elevator;
+    if has_orbital_ring {
+        let snr = 6.5 * gain;
+        if snr >= 5.0 {
+            out.push(TechnosignatureSignal {
+                source_name: name.to_string(),
+                kind: TechnosignatureKind::DerelictOrbitalRing,
+                snr,
+                verified: snr >= 8.0,
+                detail: "Non-Keplerian transit ingress asymmetry from orbital megastructure"
+                    .to_string(),
+            });
         }
     }
 
@@ -193,6 +196,7 @@ pub fn update_seti_technosignature_scan_system(
     mut seti: ResMut<SetiScanState>,
     obs: Option<Res<ObservatoryState>>,
     sim_time: Option<Res<SimTime>>,
+    time_warp: Option<Res<crate::simulation::resources::TimeWarp>>,
     mut causal: Option<ResMut<CausalEventGraph>>,
     timeline: Option<Res<TimelineBranchTree>>,
     bodies: Query<(
@@ -202,6 +206,12 @@ pub fn update_seti_technosignature_scan_system(
         Option<&SpaceElevator>,
     )>,
 ) {
+    if time_warp
+        .as_ref()
+        .is_some_and(|tw| tw.is_paused && !tw.step_once)
+    {
+        return;
+    }
     let platform = obs
         .as_deref()
         .map_or(ObserverPlatform::SpaceTelescope, |o| o.platform);
@@ -223,11 +233,12 @@ pub fn update_seti_technosignature_scan_system(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     let strongest = signals.first().map_or(0.0, |s| s.snr);
-    let newly_verified = !seti.first_contact_achieved && signals.iter().any(|s| s.verified);
+    let first_verified = signals.iter().find(|s| s.verified);
+    let newly_verified = !seti.first_contact_achieved && first_verified.is_some();
 
     if newly_verified {
         seti.first_contact_achieved = true;
-        if let (Some(cg), Some(sig)) = (causal.as_deref_mut(), signals.first()) {
+        if let (Some(cg), Some(sig)) = (causal.as_deref_mut(), first_verified) {
             let epoch_yr = sim_time.as_deref().map_or(0.0, |st| st.elapsed_years);
             let branch = timeline
                 .as_deref()

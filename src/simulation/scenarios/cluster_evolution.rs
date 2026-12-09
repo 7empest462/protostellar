@@ -104,7 +104,7 @@ pub fn evaluate_cluster_evolution_step(
         let r = (s.pos_au - com_pos).length().max(0.1);
         let v_rel_sq = (s.vel_au_yr - com_vel).length_squared();
         let v_esc_sq = 2.0 * G_ASTRO * total_mass / r;
-        let is_unbound = v_rel_sq > v_esc_sq * 1.05 || r > half_mass_r * 12.0;
+        let is_unbound = v_rel_sq > v_esc_sq * 1.05;
         if is_unbound {
             ejected += 1;
         } else {

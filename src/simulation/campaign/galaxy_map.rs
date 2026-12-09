@@ -98,6 +98,10 @@ pub struct GalaxyCampaignMap {
     pub total_archaeology_discoveries: u32,
     #[serde(default)]
     pub pending_archaeology_science: f64,
+    #[serde(skip)]
+    pub carried_science: Option<ScienceData>,
+    #[serde(skip)]
+    pub carried_techs: Option<crate::simulation::economy::UnlockedTechs>,
     pub expedition_log: Vec<String>,
 }
 
@@ -114,6 +118,8 @@ impl Default for GalaxyCampaignMap {
             cumulative_ships_lost: 0,
             total_archaeology_discoveries: 0,
             pending_archaeology_science: 0.0,
+            carried_science: None,
+            carried_techs: None,
             expedition_log: Vec::new(),
         }
     }
@@ -458,10 +464,8 @@ pub fn handle_launch_galaxy_expedition_system(
         .iter()
         .map(|c| (c.mineral_stockpile * 0.05).min(25.0))
         .sum();
-    if let Ok(encoded) = encode_system_seed_json(&save_data) {
-        let active_id = map.active_system_id.clone();
-        map.record_system_snapshot(&active_id, encoded, colonies, mineral_export);
-    }
+    let encoded_snapshot = encode_system_seed_json(&save_data).ok();
+    let departure_id = map.active_system_id.clone();
 
     let has_dyson = snap
         .dyson_query
@@ -484,6 +488,15 @@ pub fn handle_launch_galaxy_expedition_system(
         }
         return;
     }
+
+    // Only mark the departure node as Colonized/Ruins once the expedition succeeds!
+    if let Some(encoded) = encoded_snapshot {
+        map.record_system_snapshot(&departure_id, encoded, colonies, mineral_export);
+    }
+
+    // Preserve player Science & UnlockedTechs across the star-hop load/import boundary.
+    map.carried_science = snap.phase5_queries.progression.1.as_deref().cloned();
+    map.carried_techs = snap.phase5_queries.progression.2.as_deref().cloned();
 
     if let Some(ref arch) = outcome.discovered_archaeology {
         map.pending_archaeology_science += arch.science_bonus;
@@ -531,12 +544,24 @@ pub fn handle_launch_galaxy_expedition_system(
     }
 }
 
-/// Credits pending colony archaeology science bonuses into [`ScienceData`] without conflicting with
+/// Restores carried Science/Tech progression after a star-hop load/import and credits pending
+/// colony archaeology science bonuses into [`ScienceData`] without conflicting with
 /// [`Phase5SerializeQueries`]'s read-only `ScienceData` access during snapshot capture.
 pub fn apply_pending_archaeology_science_system(
     mut map: ResMut<GalaxyCampaignMap>,
     mut science: Option<ResMut<ScienceData>>,
+    mut techs: Option<ResMut<crate::simulation::economy::UnlockedTechs>>,
 ) {
+    if let (Some(carried_sci), Some(ref mut sci)) = (map.carried_science.take(), science.as_mut()) {
+        sci.points = sci.points.max(carried_sci.points);
+        sci.lifetime_points = sci.lifetime_points.max(carried_sci.lifetime_points);
+    }
+    if let (Some(carried_tech), Some(ref mut tech_res)) = (map.carried_techs.take(), techs.as_mut())
+    {
+        for id in carried_tech.unlocked {
+            tech_res.unlocked.insert(id);
+        }
+    }
     if map.pending_archaeology_science <= 0.0 {
         return;
     }

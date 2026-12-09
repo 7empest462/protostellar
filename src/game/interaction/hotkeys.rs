@@ -40,6 +40,7 @@ fn close_other_modals(
         timeline: None,
         experiment_editor: None,
         galaxy_map: None,
+        crash_viewer: None,
     };
     states.close_conflicting_modals(keep_open)
 }

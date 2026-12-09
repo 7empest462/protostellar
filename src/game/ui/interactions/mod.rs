@@ -231,6 +231,7 @@ fn enforce_modal_exclusion_for_action(
         timeline: optional.timeline.as_deref_mut(),
         experiment_editor: optional.experiment_editor.as_deref_mut(),
         galaxy_map: optional.galaxy_map.as_deref_mut(),
+        crash_viewer: campaign.crash_viewer.as_deref_mut(),
     };
     states.enforce_mutual_exclusion_for_action(action);
 }

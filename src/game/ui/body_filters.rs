@@ -124,3 +124,100 @@ pub fn is_orbit_visible_for_group(
     }
     true
 }
+
+/// Applies the active [`BodyFilterGroup`] chip to the quick-body selector bar collections.
+pub fn apply_quick_bar_body_filter_group(
+    opt_body_filters: Option<&BodyFilterAndOrbitGroupState>,
+    major_worlds: &mut Vec<crate::game::ui::types::SystemWorld>,
+    embryo_bodies: &mut Vec<crate::game::ui::world_list::QuickBarMinorEntry>,
+    minor_bodies: &mut Vec<crate::game::ui::world_list::QuickBarMinorEntry>,
+    probes: &mut Vec<crate::game::ui::world_list::QuickBarProbeEntry>,
+) {
+    if let Some(bf) = opt_body_filters
+        && bf.active_filter != BodyFilterGroup::All
+    {
+        major_worlds.retain(|w| {
+            matches_body_filter_and_search(
+                &w.name,
+                w.body_type,
+                false,
+                false,
+                bf.active_filter,
+                &bf.search_query,
+            )
+        });
+        if bf.active_filter != BodyFilterGroup::Probes {
+            probes.clear();
+        }
+        if bf.active_filter != BodyFilterGroup::Belts {
+            minor_bodies.clear();
+            embryo_bodies.clear();
+        }
+    }
+}
+
+/// Collects, sorts, and applies text + group filters to quick-bar worlds, belts, and probes.
+#[allow(
+    clippy::type_complexity,
+    reason = "Returns grouped quick-bar collections"
+)]
+pub fn collect_and_filter_quick_bar_entries(
+    bodies_query: &crate::game::ui::world_list::QuickBarBodiesQuery,
+    satellites_query: &Query<&crate::simulation::components::SatelliteOf>,
+    probes_query: &Query<(
+        Entity,
+        &crate::simulation::probes::SpaceProbe,
+        &crate::simulation::components::CelestialBody,
+    )>,
+    quick_bar_state: &crate::game::ui::types::QuickBarState,
+    opt_body_filters: Option<&BodyFilterAndOrbitGroupState>,
+) -> (
+    Vec<crate::game::ui::types::SystemWorld>,
+    Vec<crate::game::ui::world_list::QuickBarMinorEntry>,
+    Vec<crate::game::ui::world_list::QuickBarMinorEntry>,
+    Vec<crate::game::ui::world_list::QuickBarProbeEntry>,
+) {
+    let (mut embryo_bodies, mut minor_bodies) =
+        crate::game::ui::world_list::collect_embryo_and_minor_bodies(
+            bodies_query.iter().map(|(e, b, p, m, r, s)| {
+                (
+                    e,
+                    b,
+                    p,
+                    m,
+                    r,
+                    s.is_some() || b.body_type.is_star_or_remnant(),
+                )
+            }),
+            quick_bar_state.sort_by_mass,
+        );
+    let mut major_worlds = crate::game::ui::world_list::collect_sorted_system_worlds(
+        bodies_query.iter(),
+        quick_bar_state.sort_by_mass,
+    );
+    crate::game::ui::world_list::stabilize_satellite_world_order(
+        &mut major_worlds,
+        bodies_query,
+        satellites_query,
+        quick_bar_state.sort_by_mass,
+    );
+    let mut probes: Vec<_> = probes_query
+        .iter()
+        .map(|(e, p, b)| (e, p.probe_type, p.status, b.name.clone()))
+        .collect();
+    crate::game::ui::world_list::retain_filtered_quick_bar_items(
+        quick_bar_state.filter_text.trim(),
+        &mut major_worlds,
+        &mut embryo_bodies,
+        &mut minor_bodies,
+        &mut probes,
+    );
+    apply_quick_bar_body_filter_group(
+        opt_body_filters,
+        &mut major_worlds,
+        &mut embryo_bodies,
+        &mut minor_bodies,
+        &mut probes,
+    );
+    (major_worlds, embryo_bodies, minor_bodies, probes)
+}

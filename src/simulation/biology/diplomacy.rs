@@ -330,16 +330,19 @@ fn evaluate_diplomacy_and_trade(
                 DiplomaticRelation::Alliance | DiplomaticRelation::TradePact
             ) {
                 let (donor, recip, flow) = if wa.minerals >= wb.minerals {
-                    (i, j, ((wa.minerals - wb.minerals) * 0.08).clamp(0.5, 6.0))
+                    (i, j, ((wa.minerals - wb.minerals) * 0.08).clamp(0.0, 6.0))
                 } else {
-                    (j, i, ((wb.minerals - wa.minerals) * 0.08).clamp(0.5, 6.0))
+                    (j, i, ((wb.minerals - wa.minerals) * 0.08).clamp(0.0, 6.0))
                 };
-                let transferred = flow * dt_eff;
-                if let Some(d) = mineral_deltas.get_mut(donor) {
-                    *d -= transferred * 0.5;
-                }
-                if let Some(r) = mineral_deltas.get_mut(recip) {
-                    *r += transferred;
+                let donor_minerals = snapshots.get(donor).map_or(0.0, |w| w.minerals.max(0.0));
+                let transferred = (flow * dt_eff).min(donor_minerals * 0.25);
+                if transferred > 0.0 {
+                    if let Some(d) = mineral_deltas.get_mut(donor) {
+                        *d -= transferred;
+                    }
+                    if let Some(r) = mineral_deltas.get_mut(recip) {
+                        *r += transferred;
+                    }
                 }
                 if let Some(sa) = stability_deltas.get_mut(i) {
                     *sa += 0.005 * (dt_eff as f32);
