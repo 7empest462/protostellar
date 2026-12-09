@@ -336,13 +336,13 @@ pub fn setup_hud(mut commands: Commands) {
                 spawn_simulation_metrics_column(wrapper);
             });
 
-            // MIDDLE RIGHT: Controls & Badges
+            // UPPER RIGHT: Controls & Badges
             root.spawn((
                 IgnoreUiPicking,
                 Pickable::IGNORE,
                 Node {
                     position_type: PositionType::Absolute,
-                    top: Val::Vh(40.0), // Safely below top right
+                    top: Val::Px(46.0), // Safely below top-right pill bar with room above bottom dock
                     right: Val::Px(10.0),
                     ..default()
                 },

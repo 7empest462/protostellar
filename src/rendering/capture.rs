@@ -295,8 +295,17 @@ pub fn update_publication_scale_bar_hud_system(
     let cinema_hidden = visibility
         .as_deref()
         .is_some_and(|v| v.is_full_screen_clean);
+    let shortcuts_open = visibility
+        .as_deref()
+        .is_some_and(|v| !v.bottom_right_minimized);
     let any_visible = !cinema_hidden
         && (settings.show_scale_bar || settings.show_epoch_timestamp || settings.show_seed_badge);
+    let (target_right, target_bottom) = if shortcuts_open {
+        // Shift cleanly to the left of the expanded Shortcuts & Help panel (max_width 240px + 10px margin)
+        (Val::Px(262.0), Val::Px(10.0))
+    } else {
+        (Val::Px(12.0), Val::Px(42.0))
+    };
     for mut node in root_q.iter_mut() {
         let target = if any_visible {
             Display::Flex
@@ -305,6 +314,12 @@ pub fn update_publication_scale_bar_hud_system(
         };
         if node.display != target {
             node.display = target;
+        }
+        if node.right != target_right {
+            node.right = target_right;
+        }
+        if node.bottom != target_bottom {
+            node.bottom = target_bottom;
         }
     }
     if !any_visible {

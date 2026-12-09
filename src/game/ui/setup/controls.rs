@@ -85,7 +85,7 @@ pub(crate) fn spawn_top_controls_card(right_row: &mut ChildSpawnerCommands) {
                     flex_wrap: FlexWrap::Wrap,
                     column_gap: Val::Px(4.0),
                     row_gap: Val::Px(2.0),
-                    max_width: Val::Px(280.0),
+                    max_width: Val::Px(320.0),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
                     ..default()
