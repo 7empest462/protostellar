@@ -883,8 +883,9 @@ pub fn append_probe_telemetry(
 
     let _ = write!(
         text,
-        "\n{}",
-        crate::simulation::probes::format_probe_mission_telemetry(probe)
+        "\n{}\n{}",
+        crate::simulation::probes::format_probe_mission_telemetry(probe),
+        crate::simulation::probes::format_probe_comms_telemetry(probe),
     );
 }
 

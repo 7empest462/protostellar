@@ -522,17 +522,27 @@ pub fn record_probe_mission_observation(
     probe.observations.push(obs.clone());
     probe.latest_assay = format!("{summary} | {rich_assay}");
 
-    // Advance matching mission objectives and queue science rewards.
+    // Advance matching mission objectives and queue science rewards (held onboard during blackouts).
+    let mut unlocked_obj_science = 0.0;
     for obj in &mut probe.mission_plan.objectives {
         if !obj.completed && obj.required_instrument == instrument {
             obj.completed_samples = obj.completed_samples.saturating_add(1);
             if obj.completed_samples >= obj.target_samples {
                 obj.completed = true;
                 probe.mission_plan.total_science_earned += obj.science_reward;
-                probe.mission_plan.pending_science_reward += obj.science_reward;
+                unlocked_obj_science += obj.science_reward;
             }
             break;
         }
+    }
+    if probe.comms.link_status.is_connected() {
+        probe.mission_plan.pending_science_reward += unlocked_obj_science;
+        probe.comms.enqueue_observation(obs.clone(), 0.0);
+    } else {
+        // Blackout: hold both the observation and its science reward onboard until link returns!
+        probe
+            .comms
+            .enqueue_observation(obs.clone(), unlocked_obj_science);
     }
     probe.mission_plan.mission_complete = !probe.mission_plan.objectives.is_empty()
         && probe.mission_plan.objectives.iter().all(|o| o.completed);

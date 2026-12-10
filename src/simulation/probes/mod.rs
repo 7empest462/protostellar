@@ -7,12 +7,14 @@ use crate::simulation::components::*;
 use crate::simulation::resources::SimulationConfig;
 
 mod arrival;
+pub mod comms;
 mod gizmos;
 mod meshes;
 pub mod missions;
 pub mod navigation;
 pub mod transfer;
 
+pub use comms::*;
 pub use gizmos::draw_probe_navigation_gizmos;
 pub use missions::*;
 pub use transfer::snap_landed_probes_to_adaptive_surface;
@@ -100,6 +102,9 @@ pub struct SpaceProbe {
     /// Persistent time-series archive of timestamped scientific observations with uncertainty & provenance
     #[serde(default)]
     pub observations: Vec<ScientificObservation>,
+    /// Deep-space radio link, blackout status, onboard buffer, and orbiter relay state
+    #[serde(default)]
+    pub comms: ProbeCommsState,
 }
 
 impl Default for SpaceProbe {
@@ -139,6 +144,7 @@ impl SpaceProbe {
                 ProbeSurveyTarget::FullMultiBandSurvey,
             ),
             observations: Vec::new(),
+            comms: ProbeCommsState::for_probe_type(probe_type),
         }
     }
 

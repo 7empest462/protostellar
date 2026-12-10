@@ -346,6 +346,9 @@ fn register_phase2_simulation_systems(app: &mut App) {
             ),
             reset_phase2_resources_on_scenario_load_system
                 .after(crate::simulation::scenarios::handle_load_scenario_events),
+            crate::simulation::probes::update_probe_communications_and_downlink_system
+                .after(crate::simulation::probes::navigation::probe_navigation_system)
+                .before(crate::simulation::probes::credit_probe_mission_science_system),
             crate::simulation::probes::credit_probe_mission_science_system
                 .after(crate::simulation::probes::navigation::probe_navigation_system),
             crate::simulation::probes::handle_export_probe_mission_report_system,

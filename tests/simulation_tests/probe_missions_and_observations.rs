@@ -227,3 +227,196 @@ fn probe_mission_report_exports_json_and_csv_via_event() {
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn probe_comms_handles_solar_conjunction_blackout_and_buffer_overflow() {
+    use protostellar::simulation::probes::{
+        CommLinkStatus, evaluate_probe_comm_link, format_probe_comms_telemetry,
+    };
+
+    // Probe directly behind the central star from Home -> Solar Conjunction Blackout.
+    let (status, strength, rate, light_min) = evaluate_probe_comm_link(
+        1,
+        DVec3::new(-1.5, 0.0, 0.0),
+        32.0,
+        DVec3::new(1.0, 0.0, 0.0),
+        DVec3::ZERO,
+        0.00465,
+        None,
+        &[],
+    );
+    assert_eq!(status, CommLinkStatus::BlackoutSolarConjunction);
+    assert_eq!(strength, 0.0);
+    assert_eq!(rate, 0.0);
+    assert!((light_min - 2.5 * 8.316_746).abs() < 0.05);
+
+    // Record observations during blackout past buffer capacity -> verifies delayed science + overflow loss.
+    let mut probe = SpaceProbe::new(ProbeType::Rover, 11);
+    probe.status = ProbeStatus::Landed;
+    probe.comms.link_status = CommLinkStatus::BlackoutSolarConjunction;
+    probe.comms.buffer_capacity = 3;
+    probe.mission_plan = ProbeMissionPlan::for_survey_target(
+        ProbeType::Rover,
+        "Mars",
+        ProbeSurveyTarget::AtmosphereAndClimate,
+    );
+    let comp = Composition::default();
+    let climate = PlanetaryClimate {
+        surface_temperature_k: 215.0,
+        ..default()
+    };
+    let vol = VolatileInventory::default();
+    for step in 0..5 {
+        let ctx = ObservationTargetContext {
+            target_name: "Mars",
+            elapsed_years: 1.0 + f64::from(step),
+            altitude_km: 0.0,
+            heliocentric_au: 1.5,
+            opt_comp: Some(&comp),
+            opt_climate: Some(&climate),
+            opt_vol: Some(&vol),
+            opt_bio: None,
+        };
+        let _ = record_probe_mission_observation(&mut probe, &ctx);
+    }
+
+    assert_eq!(probe.comms.buffered_observations.len(), 3);
+    assert_eq!(probe.comms.observations_lost_overflow, 2);
+    // Science was held onboard during blackout, not yet released to pending_science_reward!
+    assert!((probe.mission_plan.pending_science_reward).abs() < 1e-9);
+    assert!(probe.comms.pending_downlink_science >= 120.0);
+    assert!(format_probe_comms_telemetry(&probe).contains("BLACKOUT"));
+}
+
+#[test]
+fn probe_comms_relays_occulted_rover_through_overhead_orbiter_and_unlocks_science() {
+    use protostellar::simulation::biology::CivilizationState;
+    use protostellar::simulation::components::{
+        BodyType, CelestialBody, CentralStar, Radius, SimPosition,
+    };
+    use protostellar::simulation::probes::{
+        CommLinkStatus, update_probe_communications_and_downlink_system,
+    };
+
+    let mut app = App::new();
+    app.init_resource::<ScienceData>().add_systems(
+        Update,
+        (
+            update_probe_communications_and_downlink_system,
+            credit_probe_mission_science_system
+                .after(update_probe_communications_and_downlink_system),
+        ),
+    );
+
+    // Star at origin, Homeworld at (1.0, 0, 0), Mars at (1.5, 0, 0) with radius 0.01 AU.
+    app.world_mut().spawn((
+        CentralStar,
+        CelestialBody {
+            name: "Sun".to_string(),
+            body_type: BodyType::YellowDwarf,
+        },
+        SimPosition(DVec3::ZERO),
+        Radius(0.00465),
+    ));
+    app.world_mut().spawn((
+        CivilizationState::default(),
+        CelestialBody {
+            name: "Earth".to_string(),
+            body_type: BodyType::TerrestrialPlanet,
+        },
+        SimPosition(DVec3::new(1.0, 0.0, 0.0)),
+        Radius(0.0001),
+    ));
+    let mars = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Mars".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            SimPosition(DVec3::new(1.5, 0.0, 0.0)),
+            Radius(0.01),
+        ))
+        .id();
+
+    // Rover landed on the far side of Mars (1.511, 0, 0) -> occulted from Home!
+    let mut rover = SpaceProbe::new(ProbeType::Rover, 1);
+    rover.status = ProbeStatus::Landed;
+    rover.comms.link_status = CommLinkStatus::BlackoutPlanetaryOccultation;
+    rover.mission_plan = ProbeMissionPlan::for_survey_target(
+        ProbeType::Rover,
+        "Mars",
+        ProbeSurveyTarget::AtmosphereAndClimate,
+    );
+    let comp = Composition::default();
+    let climate = PlanetaryClimate::default();
+    let vol = VolatileInventory::default();
+    for step in 0..2 {
+        let ctx = ObservationTargetContext {
+            target_name: "Mars",
+            elapsed_years: 2.0 + f64::from(step),
+            altitude_km: 0.0,
+            heliocentric_au: 1.5,
+            opt_comp: Some(&comp),
+            opt_climate: Some(&climate),
+            opt_vol: Some(&vol),
+            opt_bio: None,
+        };
+        let _ = record_probe_mission_observation(&mut rover, &ctx);
+    }
+    assert!(rover.comms.pending_downlink_science >= 60.0);
+
+    let rover_ent = app
+        .world_mut()
+        .spawn((
+            rover,
+            SimPosition(DVec3::new(1.511, 0.0, 0.0)),
+            FlightComputer {
+                target_entity: mars,
+                target_name: "Mars".to_string(),
+                launch_pos: DVec3::new(1.0, 0.0, 0.0),
+                distance_to_target: 0.0,
+                relative_speed: 0.0,
+            },
+        ))
+        .id();
+
+    let initial_sci = app.world().resource::<ScienceData>().points;
+
+    // Tick 1 without orbiter: rover remains in Planetary Occultation blackout, science unchanged!
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<SpaceProbe>(rover_ent)
+            .unwrap()
+            .comms
+            .link_status,
+        CommLinkStatus::BlackoutPlanetaryOccultation
+    );
+    assert!((app.world().resource::<ScienceData>().points - initial_sci).abs() < 1e-9);
+
+    // Spawn an active Orbiter #2 overhead at (1.5, 0.03, 0.0) -> clear LOS to both Rover and Home!
+    let mut orbiter = SpaceProbe::new(ProbeType::Orbiter, 2);
+    orbiter.status = ProbeStatus::InOrbit;
+    app.world_mut().spawn((
+        orbiter,
+        SimPosition(DVec3::new(1.5, 0.03, 0.0)),
+        FlightComputer {
+            target_entity: mars,
+            target_name: "Mars".to_string(),
+            launch_pos: DVec3::new(1.0, 0.0, 0.0),
+            distance_to_target: 0.0,
+            relative_speed: 0.0,
+        },
+    ));
+
+    // Tick 2 with relay orbiter: rover relays data through Orbiter #2 and unlocks ScienceData!
+    app.update();
+    let rover_after = app.world().get::<SpaceProbe>(rover_ent).unwrap();
+    assert_eq!(
+        rover_after.comms.link_status,
+        CommLinkStatus::RelayedViaOrbiter { relay_probe_id: 2 }
+    );
+    assert!(rover_after.comms.observations_relayed >= 2);
+    assert!(app.world().resource::<ScienceData>().points >= initial_sci + 60.0);
+}
