@@ -671,6 +671,12 @@ fn handle_crash_viewer_button_action(
             }
             true
         }
+        UiButtonAction::RunScientificValidationSuite => {
+            if let Some(ref mut w) = campaign.validation_events {
+                w.write(crate::simulation::validation::RunScientificValidationEvent::default());
+            }
+            true
+        }
         _ => false,
     }
 }

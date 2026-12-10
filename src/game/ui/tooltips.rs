@@ -732,6 +732,9 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::CycleSpacecraftFailureMode => {
             "Cycle Probe Degradation Mode: Realistic Wear → Harsh Hazards (2.2×) → Relaxed (No Wear)."
         }
+        UiButtonAction::RunScientificValidationSuite => {
+            "Run the 6-benchmark Scientific Validation Suite (Kepler, Mars, Earth EBM, Solar MS, Mercury GR, Earth–Moon LLR) and export JSON + Markdown to exports/validation/."
+        }
         _ => return None,
     })
 }

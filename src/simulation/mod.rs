@@ -32,6 +32,7 @@ pub mod terraforming;
 pub mod thermodynamics;
 pub mod tides;
 pub mod timeline;
+pub mod validation;
 
 use bevy::prelude::*;
 
@@ -142,6 +143,7 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<crate::simulation::probes::ProbeMissionPlannerState>()
         .init_resource::<crate::simulation::probes::SpacecraftFailureSettings>()
         .add_message::<crate::simulation::probes::ExportProbeMissionReportEvent>()
+        .add_message::<crate::simulation::validation::RunScientificValidationEvent>()
         .init_resource::<TrajectoryPredictorState>()
         .init_resource::<TidalConfig>()
         .init_resource::<RelativityConfig>()
@@ -356,6 +358,7 @@ fn register_phase2_simulation_systems(app: &mut App) {
             crate::simulation::probes::credit_probe_mission_science_system
                 .after(crate::simulation::probes::navigation::probe_navigation_system),
             crate::simulation::probes::handle_export_probe_mission_report_system,
+            crate::simulation::validation::handle_run_scientific_validation_system,
         ),
     );
 }

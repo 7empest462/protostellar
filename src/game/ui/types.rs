@@ -748,6 +748,7 @@ pub enum UiButtonAction {
     CycleTemperatureUnit,
     CycleDistanceUnit,
     CycleSpacecraftFailureMode,
+    RunScientificValidationSuite,
 }
 
 pub use super::buttons::*;

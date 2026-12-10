@@ -168,6 +168,8 @@ mod scenarios_circumbinary;
 mod scenarios_phase5;
 #[path = "simulation_tests/scenarios_stability.rs"]
 mod scenarios_stability;
+#[path = "simulation_tests/scientific_validation_suite.rs"]
+mod scientific_validation_suite;
 #[path = "simulation_tests/shader_guardrails.rs"]
 mod shader_guardrails;
 #[path = "simulation_tests/shadows_and_eclipses.rs"]

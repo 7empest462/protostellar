@@ -238,6 +238,13 @@ pub fn spawn_settings_panel(parent: &mut ChildSpawnerCommands) {
                         Color::srgba(0.22, 0.10, 0.08, 0.90),
                         Color::srgb(1.0, 0.68, 0.55),
                     );
+                    create_compact_button(
+                        grid,
+                        UiButtonAction::RunScientificValidationSuite,
+                        "🧪 Run Validation Suite",
+                        Color::srgba(0.06, 0.20, 0.18, 0.90),
+                        Color::srgb(0.45, 0.96, 0.80),
+                    );
                 });
         });
 }

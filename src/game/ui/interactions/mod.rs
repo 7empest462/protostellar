@@ -87,6 +87,8 @@ pub struct UiCampaignParams<'w> {
         Option<MessageWriter<'w, crate::simulation::probes::ExportProbeMissionReportEvent>>,
     pub display_settings: Option<ResMut<'w, crate::game::ui::settings_panel::UserDisplaySettings>>,
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
+    pub validation_events:
+        Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,
 }
 
 /// Simulation resources bundle for UI action handlers.
