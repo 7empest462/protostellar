@@ -155,6 +155,24 @@ fn update_panel_nodes(
             HudPanelElement::ScenarioPresetsPill => flex_or_none(
                 hud_visibility.scenarios_minimized && !hud_visibility.is_full_screen_clean,
             ),
+            HudPanelElement::TopControlsAnchor => {
+                let (target_top, target_right) = if hud_visibility.top_right_minimized {
+                    (Val::Px(46.0), Val::Px(10.0))
+                } else if hud_visibility.top_controls_minimized {
+                    // Metrics open, Controls collapsed: tuck the Controls pill neatly below Metrics
+                    (Val::Px(262.0), Val::Px(10.0))
+                } else {
+                    // Both open: slide Controls & Views cleanly to the left of Simulation Metrics
+                    (Val::Px(46.0), Val::Px(300.0))
+                };
+                if node.top != target_top {
+                    node.top = target_top;
+                }
+                if node.right != target_right {
+                    node.right = target_right;
+                }
+                flex_or_none(!hud_visibility.is_full_screen_clean)
+            }
             HudPanelElement::TopControlsPanel => {
                 flex_or_none(!hud_visibility.top_controls_minimized)
             }

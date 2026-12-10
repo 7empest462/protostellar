@@ -291,6 +291,7 @@ pub enum HudPanelElement {
     InspectorChip,
     ScenarioPresets,
     ScenarioPresetsPill,
+    TopControlsAnchor,
     TopControlsPanel,
     TopControlsPill,
     BottomRightPanel,

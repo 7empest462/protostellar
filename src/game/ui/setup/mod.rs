@@ -338,6 +338,7 @@ pub fn setup_hud(mut commands: Commands) {
 
             // UPPER RIGHT: Controls & Badges
             root.spawn((
+                HudPanelElement::TopControlsAnchor,
                 IgnoreUiPicking,
                 Pickable::IGNORE,
                 Node {
