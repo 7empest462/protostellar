@@ -183,3 +183,73 @@ fn ecs_follow_up_missions_confirm_living_biosphere_and_debunk_sterile_false_posi
     assert_eq!(fp_final.verdict, BiosignatureVerdict::DebunkedFalsePositive);
     assert!(fp_final.life_confidence_pct < 10.0);
 }
+
+#[test]
+fn biosphere_evolution_progresses_through_goe_complex_life_extinction_and_biosignatures() {
+    use protostellar::simulation::biology::{
+        BiosignatureFalsePositive, BiosphereEnvironmentInput, BiosphereEra,
+        BiosphereEvolutionState, FollowUpMissionTier, apply_biosphere_evolution_to_assessment,
+        evaluate_biosignature_assessment, step_biosphere_evolution,
+    };
+    use protostellar::simulation::components::BiosphereState;
+
+    let mut evo = BiosphereEvolutionState::default();
+    let temperate_env = BiosphereEnvironmentInput {
+        surface_temp_k: 288.0,
+        ocean_coverage_frac: 0.65,
+        volcanic_activity: 0.6,
+        impact_shock: 0.0,
+        stellar_flux_earth: 1.0,
+        industrial_pollution_ppm: 0.0,
+        habitability_score: 0.90,
+    };
+
+    // 1. First step: abiogenesis -> ChemotrophicMicrobes (anoxic CH4 world, ambiguous remotely).
+    let m1 = step_biosphere_evolution(&mut evo, &temperate_env, 1.0);
+    assert!(m1.is_some());
+    assert_eq!(evo.dominant_era, BiosphereEra::ChemotrophicMicrobes);
+
+    let bio_stub = BiosphereState {
+        biomass_coverage_frac: 0.10,
+        ..Default::default()
+    };
+    let mut remote_assess = evaluate_biosignature_assessment(
+        Some(&bio_stub),
+        None,
+        FollowUpMissionTier::RemoteSpectroscopy,
+    );
+    apply_biosphere_evolution_to_assessment(&mut remote_assess, &evo);
+    assert_eq!(
+        remote_assess.false_positive_flag,
+        BiosignatureFalsePositive::SerpentinizationCh4
+    );
+
+    // 2. Long-term temperate evolution -> Great Oxidation Event -> ComplexMulticellular + Red-Edge.
+    for _ in 0..45 {
+        let _ = step_biosphere_evolution(&mut evo, &temperate_env, 1.5);
+    }
+    assert!(evo.great_oxidation_triggered);
+    assert_eq!(evo.dominant_era, BiosphereEra::ComplexMulticellular);
+    assert!(evo.biogenic_o2_bar >= 0.14);
+    assert!(evo.red_edge_strength >= 0.40);
+    assert!(evo.format_telemetry().contains("BIOSPHERE EVOLUTION"));
+
+    // 3. Acute impact shock -> Mass Extinction & PostExtinctionRecovery.
+    let pre_ext_bio = evo.biodiversity_index;
+    let impact_env = BiosphereEnvironmentInput {
+        impact_shock: 0.90,
+        ..temperate_env
+    };
+    let ext_note = step_biosphere_evolution(&mut evo, &impact_env, 0.5);
+    assert!(ext_note.is_some_and(|n| n.contains("Mass Extinction")));
+    assert_eq!(evo.dominant_era, BiosphereEra::PostExtinctionRecovery);
+    assert_eq!(evo.extinction_events_count, 1);
+    assert!(evo.biodiversity_index < pre_ext_bio * 0.70);
+
+    // 4. Recovery under stable temperate conditions rebounds out of PostExtinctionRecovery.
+    for _ in 0..25 {
+        let _ = step_biosphere_evolution(&mut evo, &temperate_env, 1.0);
+    }
+    assert_ne!(evo.dominant_era, BiosphereEra::PostExtinctionRecovery);
+    assert!(evo.ecosystem_health > 0.65);
+}

@@ -271,8 +271,58 @@ pub fn evaluate_biosignature_assessment(
     }
 }
 
+/// Refines a [`BiosignatureAssessment`] with evolving gas & reflectance signatures from
+/// [`super::BiosphereEvolutionState`] so missions can detect transitions (GOE, red-edge,
+/// post-extinction bottlenecks) or face early anoxic-CH₄ ambiguity.
+pub fn apply_biosphere_evolution_to_assessment(
+    assessment: &mut BiosignatureAssessment,
+    evo: &super::BiosphereEvolutionState,
+) {
+    use super::BiosphereEra;
+    match evo.dominant_era {
+        BiosphereEra::Abiotic => {}
+        BiosphereEra::ChemotrophicMicrobes => {
+            if assessment.mission_tier == FollowUpMissionTier::RemoteSpectroscopy {
+                assessment.false_positive_flag = BiosignatureFalsePositive::SerpentinizationCh4;
+                assessment.verdict = BiosignatureVerdict::AmbiguousCandidate;
+                assessment.life_confidence_pct = assessment.life_confidence_pct.clamp(38.0, 54.0);
+                assessment.summary_note = format!(
+                    "Anoxic CH₄ ({:.0} ppm) with negligible O₂ — ambiguous vs serpentinization; follow-up needed",
+                    evo.biogenic_ch4_ppm
+                );
+            }
+        }
+        BiosphereEra::PhotosyntheticOceans => {
+            let o2_boost = (evo.biogenic_o2_bar * 1.4).clamp(0.0, 0.35);
+            assessment.o2_ch4_disequilibrium_score =
+                (assessment.o2_ch4_disequilibrium_score + o2_boost).clamp(0.0, 1.0);
+        }
+        BiosphereEra::ComplexMulticellular => {
+            let re_boost = (evo.red_edge_strength * 0.25).clamp(0.0, 0.25);
+            assessment.o2_ch4_disequilibrium_score =
+                (assessment.o2_ch4_disequilibrium_score + re_boost).clamp(0.0, 1.0);
+            if assessment.mission_tier >= FollowUpMissionTier::Orbiter {
+                assessment.n2o_detected = true;
+            }
+        }
+        BiosphereEra::PostExtinctionRecovery => {
+            if assessment.mission_tier <= FollowUpMissionTier::Orbiter {
+                assessment.life_confidence_pct = (assessment.life_confidence_pct * 0.82).max(25.0);
+                assessment.summary_note = format!(
+                    "Post-extinction recovery bottleneck (Extinctions: {}); transient CH₄ rebound ({:.0} ppm)",
+                    evo.extinction_events_count, evo.biogenic_ch4_ppm
+                );
+            }
+        }
+    }
+}
+
 /// ECS system updating [`BiosignatureAssessment`] on planets/moons and advancing mission tiers
 /// upon follow-up mission events or active probe orbits.
+#[allow(
+    clippy::type_complexity,
+    reason = "Queries worlds with optional biosphere, carbon cycle, evolution, and assessment plus orbiting/landed probes"
+)]
 pub fn update_astrobiology_assessments_system(
     mut commands: Commands,
     mut mission_events: MessageReader<AdvanceAstrobiologyMissionEvent>,
@@ -282,6 +332,7 @@ pub fn update_astrobiology_assessments_system(
         &CelestialBody,
         Option<&BiosphereState>,
         Option<&CarbonSilicateCycleState>,
+        Option<&super::BiosphereEvolutionState>,
         Option<&mut BiosignatureAssessment>,
     )>,
     mut toast: Option<ResMut<NotificationToast>>,
@@ -292,7 +343,7 @@ pub fn update_astrobiology_assessments_system(
         let cur = worlds
             .get(ev.world_entity)
             .ok()
-            .and_then(|(_, _, _, _, a)| a.map(|x| x.mission_tier))
+            .and_then(|(_, _, _, _, _, a)| a.map(|x| x.mission_tier))
             .unwrap_or(FollowUpMissionTier::RemoteSpectroscopy);
         let next = cur.next_tier();
         if next != cur {
@@ -308,7 +359,7 @@ pub fn update_astrobiology_assessments_system(
             ProbeStatus::Transit => None,
         };
         if let Some(desired) = probe_tier
-            && let Ok((_, _, _, _, Some(existing))) = worlds.get(fc.target_entity)
+            && let Ok((_, _, _, _, _, Some(existing))) = worlds.get(fc.target_entity)
             && existing.mission_tier < desired
         {
             target_tiers
@@ -322,7 +373,7 @@ pub fn update_astrobiology_assessments_system(
         }
     }
 
-    for (ent, body, opt_bio, opt_cycle, opt_assess) in &mut worlds {
+    for (ent, body, opt_bio, opt_cycle, opt_evo, opt_assess) in &mut worlds {
         if opt_bio.is_none() && opt_cycle.is_none() {
             continue;
         }
@@ -332,7 +383,10 @@ pub fn update_astrobiology_assessments_system(
         let upgraded = target_tiers.get(&ent).copied();
         let next_tier = upgraded.unwrap_or(current_tier);
 
-        let next_eval = evaluate_biosignature_assessment(opt_bio, opt_cycle, next_tier);
+        let mut next_eval = evaluate_biosignature_assessment(opt_bio, opt_cycle, next_tier);
+        if let Some(evo) = opt_evo {
+            apply_biosphere_evolution_to_assessment(&mut next_eval, evo);
+        }
         if upgraded.is_some_and(|t| t > current_tier)
             && let Some(ref mut t) = toast
         {

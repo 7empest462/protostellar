@@ -619,6 +619,7 @@ pub struct HudDomainQueries<'w, 's> {
         (
             Option<&'static crate::simulation::thermodynamics::CarbonSilicateCycleState>,
             Option<&'static crate::simulation::biology::BiosignatureAssessment>,
+            Option<&'static crate::simulation::biology::BiosphereEvolutionState>,
         ),
     >,
 }
@@ -830,9 +831,12 @@ fn append_inspector_domain_telemetry(
             next_telemetry.push_str(&thr.format_telemetry(comp));
         }
     }
-    if let Ok((opt_cycle, opt_astro)) = domain.env_astrobio.get(selected_entity) {
+    if let Ok((opt_cycle, opt_astro, opt_evo)) = domain.env_astrobio.get(selected_entity) {
         if let Some(cycle) = opt_cycle {
             next_telemetry.push_str(&cycle.format_telemetry());
+        }
+        if let Some(evo) = opt_evo {
+            next_telemetry.push_str(&evo.format_telemetry());
         }
         if let Some(astro) = opt_astro {
             next_telemetry.push_str(&astro.format_telemetry());

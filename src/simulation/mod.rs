@@ -337,9 +337,11 @@ fn register_phase2_simulation_systems(app: &mut App) {
             ),
             crate::simulation::thermodynamics::update_carbon_cycle_and_photochemistry_system
                 .after(update_thermodynamics),
-            crate::simulation::biology::update_astrobiology_assessments_system.after(
+            crate::simulation::biology::update_biosphere_evolution_system.after(
                 crate::simulation::thermodynamics::update_carbon_cycle_and_photochemistry_system,
             ),
+            crate::simulation::biology::update_astrobiology_assessments_system
+                .after(crate::simulation::biology::update_biosphere_evolution_system),
             crate::simulation::tides::update_moon_system_dynamics_system
                 .after(step_physics_simulation),
             crate::simulation::scenarios::update_cluster_evolution_system
