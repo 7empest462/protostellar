@@ -122,3 +122,34 @@ fn publication_capture_event_writes_svg_and_json_bundle() {
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn auto_scale_bar_switches_to_km_or_miles_closeup_and_temperature_units_convert() {
+    use protostellar::game::ui::settings_panel::TemperatureUnit;
+
+    // Far out: stays in AU
+    let (far_metric, _) = compute_astronomical_scale_bar(5.0, ScaleBarUnit::AutoMetric);
+    assert!(
+        far_metric.ends_with("AU"),
+        "far metric should be AU, got {far_metric}"
+    );
+
+    // Close up (e.g. Proto-Jupiter): switches cleanly to km or miles instead of e-4 AU!
+    let (close_metric, _) = compute_astronomical_scale_bar(0.002, ScaleBarUnit::AutoMetric);
+    assert!(
+        close_metric.ends_with("km"),
+        "close metric should be km, got {close_metric}"
+    );
+    let (close_imperial, _) = compute_astronomical_scale_bar(0.002, ScaleBarUnit::AutoImperial);
+    assert!(
+        close_imperial.ends_with("mi"),
+        "close imperial should be mi, got {close_imperial}"
+    );
+
+    // Temperature unit conversions
+    assert_eq!(TemperatureUnit::Kelvin.format_temp(288.15), "288 K");
+    assert_eq!(TemperatureUnit::Celsius.format_temp(273.15), "0 °C");
+    assert_eq!(TemperatureUnit::Celsius.format_temp(373.15), "100 °C");
+    assert_eq!(TemperatureUnit::Fahrenheit.format_temp(273.15), "32 °F");
+    assert_eq!(TemperatureUnit::Fahrenheit.format_temp(373.15), "212 °F");
+}

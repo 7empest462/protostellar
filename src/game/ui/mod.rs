@@ -28,6 +28,7 @@ pub mod saves_panel;
 pub mod sci_fi_theme;
 pub mod scroll;
 pub mod selector;
+pub mod settings_panel;
 pub mod setup;
 pub mod tech_tree_panel;
 pub mod telemetry_format;

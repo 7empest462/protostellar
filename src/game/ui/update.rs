@@ -308,14 +308,14 @@ fn update_toast_text(
             set_text_if_changed(
                 toast_text,
                 format!(
-                    ">> SELECTED: {} [{}]  |  Mass: {}  |  Radius: {}  |  Dist: {}  |  Speed: {:.1} km/s  |  Temp: {:.0} K",
+                    ">> SELECTED: {} [{}]  |  Mass: {}  |  Radius: {}  |  Dist: {}  |  Speed: {:.1} km/s  |  Temp: {}",
                     DisplayUppercase(&body.name),
                     DisplayUppercase(type_name),
                     mass_str,
                     rad_str,
                     dist_str,
                     speed_km_s,
-                    temp.0,
+                    super::settings_panel::format_display_temperature(temp.0),
                 ),
             );
         } else {

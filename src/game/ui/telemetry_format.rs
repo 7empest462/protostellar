@@ -397,8 +397,13 @@ pub fn format_climate_biosphere_telemetry(
         };
         let _ = write!(
             out,
-            "\n▸ Climate: {} (T: {:.0} K | Albedo: {:.2}{})",
-            regime_name, climate.surface_temperature_k, climate.albedo, ice_cap_str
+            "\n▸ Climate: {} (T: {} | Albedo: {:.2}{})",
+            regime_name,
+            super::settings_panel::format_display_temperature(f64::from(
+                climate.surface_temperature_k
+            )),
+            climate.albedo,
+            ice_cap_str
         );
     }
 
@@ -947,14 +952,14 @@ pub fn format_primary_telemetry(
     };
 
     format!(
-        ">> {} [{}]\n▸ Mass: {}\n▸ Radius: {} ({:.4} AU)\n▸ Density: {} | Temp: {:.0} K{}{}\n▸ Distance: {}{} | Speed: {:.1} km/s\n▸ Composition: {}{}",
+        ">> {} [{}]\n▸ Mass: {}\n▸ Radius: {} ({:.4} AU)\n▸ Density: {} | Temp: {}{}{}\n▸ Distance: {}{} | Speed: {:.1} km/s\n▸ Composition: {}{}",
         DisplayUppercase(&body.name),
         DisplayUppercase(format_body_inspector_type(body.body_type, mass)),
         mass_str,
         rad_disp,
         rad,
         density_str,
-        temp,
+        super::settings_panel::format_display_temperature(temp),
         spin_str,
         period_str,
         dist_str,

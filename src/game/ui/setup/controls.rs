@@ -282,6 +282,13 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
     create_compact_button(
         col,
+        UiButtonAction::ToggleSettingsPanel,
+        "⚙️ Settings",
+        Color::srgba(0.08, 0.16, 0.24, 0.92),
+        Color::srgb(0.60, 0.92, 1.0),
+    );
+    create_compact_button(
+        col,
         UiButtonAction::ToggleScenariosPanel,
         "🌌 Scenarios",
         Color::srgba(0.12, 0.06, 0.20, 0.90),

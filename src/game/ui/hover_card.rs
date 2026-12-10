@@ -222,7 +222,8 @@ pub fn format_hover_metrics(pos: DVec3, vel: DVec3, mass: f64, rad: f64, temp: f
     let rad_disp = format_body_radius_display(rad);
 
     format!(
-        "Distance: {dist_str}  •  Speed: {speed_km_s:.1} km/s\nMass: {mass_str}\nRadius: {rad_disp}  •  Temp: {temp:.0} K"
+        "Distance: {dist_str}  •  Speed: {speed_km_s:.1} km/s\nMass: {mass_str}\nRadius: {rad_disp}  •  Temp: {}",
+        super::settings_panel::format_display_temperature(temp)
     )
 }
 

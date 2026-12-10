@@ -523,22 +523,15 @@ fn handle_qol_and_tutorial_button_action(
         }
         UiButtonAction::TogglePublicationScaleBar => {
             if let Some(ref mut cap) = campaign.capture_settings {
-                if !cap.show_scale_bar {
-                    cap.show_scale_bar = true;
-                    cap.show_epoch_timestamp = true;
-                    cap.show_seed_badge = true;
-                    cap.scale_unit = crate::rendering::capture::ScaleBarUnit::AstronomicalUnits;
-                    core.toast.message = "📏 Publication Scale Bar: AU".to_string();
-                } else if cap.scale_unit == crate::rendering::capture::ScaleBarUnit::EarthRadii {
-                    cap.show_scale_bar = false;
-                    cap.show_epoch_timestamp = false;
-                    cap.show_seed_badge = false;
-                    core.toast.message = "📏 Publication Overlay: Hidden".to_string();
+                let next_visible = !cap.show_scale_bar;
+                cap.show_scale_bar = next_visible;
+                cap.show_epoch_timestamp = next_visible;
+                cap.show_seed_badge = next_visible;
+                core.toast.message = if next_visible {
+                    format!("📏 Scale Bar Visible ({})", cap.scale_unit.label())
                 } else {
-                    cap.scale_unit = cap.scale_unit.cycle();
-                    core.toast.message =
-                        format!("📏 Publication Scale Bar: {}", cap.scale_unit.label());
-                }
+                    "📏 Scale Bar Overlay Hidden".to_string()
+                };
                 core.toast.timer = 2.0;
             }
             true
@@ -638,6 +631,39 @@ fn handle_crash_viewer_button_action(
                     "ℹ️ Select a launched Space Probe first to export its Mission Report."
                         .to_string();
                 core.toast.timer = 2.5;
+            }
+            true
+        }
+        UiButtonAction::ToggleSettingsPanel => {
+            if let Some(ref mut ds) = campaign.display_settings {
+                ds.is_open = !ds.is_open;
+                core.toast.message = if ds.is_open {
+                    "⚙️ Settings & Display Units Opened".to_string()
+                } else {
+                    "⚙️ Settings Closed".to_string()
+                };
+                core.toast.timer = 2.0;
+            }
+            true
+        }
+        UiButtonAction::CycleTemperatureUnit => {
+            if let Some(ref mut ds) = campaign.display_settings {
+                ds.temperature_unit = ds.temperature_unit.cycle();
+                crate::game::ui::settings_panel::set_active_temperature_unit(ds.temperature_unit);
+                core.toast.message =
+                    format!("🌡️ Temperature Unit: {}", ds.temperature_unit.label());
+                core.toast.timer = 2.2;
+            }
+            true
+        }
+        UiButtonAction::CycleDistanceUnit => {
+            if let Some(ref mut cap) = campaign.capture_settings {
+                cap.scale_unit = cap.scale_unit.cycle();
+                cap.show_scale_bar = true;
+                cap.show_epoch_timestamp = true;
+                cap.show_seed_badge = true;
+                core.toast.message = format!("📏 Scale Bar Units: {}", cap.scale_unit.label());
+                core.toast.timer = 2.2;
             }
             true
         }

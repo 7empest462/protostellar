@@ -720,6 +720,15 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::ExportProbeMissionReport => {
             "Export the selected probe's complete mission plan, reading comparisons, and time-series observations (JSON + CSV) to exports/missions/."
         }
+        UiButtonAction::ToggleSettingsPanel => {
+            "Open the Settings & Display Units menu (Temperature K/°C/°F, Distance Auto km/mi, Quality, Keymaps)."
+        }
+        UiButtonAction::CycleTemperatureUnit => {
+            "Switch displayed temperatures between Kelvin (K), Celsius (°C), and Fahrenheit (°F)."
+        }
+        UiButtonAction::CycleDistanceUnit => {
+            "Switch scale bar units: Auto (AU → km) → Auto (AU → mi) → km → mi → R⊕ → AU."
+        }
         _ => return None,
     })
 }

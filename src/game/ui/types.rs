@@ -743,6 +743,10 @@ pub enum UiButtonAction {
     // Probe Mission Plans & Stored Scientific Observations
     CycleProbeMissionPreset,
     ExportProbeMissionReport,
+    // Settings & Display Units
+    ToggleSettingsPanel,
+    CycleTemperatureUnit,
+    CycleDistanceUnit,
 }
 
 pub use super::buttons::*;

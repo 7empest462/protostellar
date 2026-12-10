@@ -19,29 +19,43 @@ use crate::simulation::resources::{SimTime, SimulationConfig};
 use crate::simulation::scenarios::ActiveScenarioState;
 use crate::utils::constants::{AU_TO_KM, EARTH_RADIUS_KM};
 
+/// Conversion factor from kilometers to statute miles.
+pub const KM_TO_MILES: f64 = 0.621_371_192_237_334;
+
 /// Physical unit displayed on the publication astronomical scale bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ScaleBarUnit {
+    /// Automatically uses AU at orbital scales and switches to km when zoomed close (`< 0.01 AU`).
     #[default]
+    AutoMetric,
+    /// Automatically uses AU at orbital scales and switches to miles when zoomed close (`< 0.01 AU`).
+    AutoImperial,
     AstronomicalUnits,
     Kilometers,
+    Miles,
     EarthRadii,
 }
 
 impl ScaleBarUnit {
     pub const fn label(self) -> &'static str {
         match self {
+            Self::AutoMetric => "Auto (AU → km)",
+            Self::AutoImperial => "Auto (AU → mi)",
             Self::AstronomicalUnits => "AU",
             Self::Kilometers => "km",
+            Self::Miles => "mi",
             Self::EarthRadii => "R⊕",
         }
     }
 
     pub const fn cycle(self) -> Self {
         match self {
-            Self::AstronomicalUnits => Self::Kilometers,
-            Self::Kilometers => Self::EarthRadii,
+            Self::AutoMetric => Self::AutoImperial,
+            Self::AutoImperial => Self::Kilometers,
+            Self::Kilometers => Self::Miles,
+            Self::Miles => Self::EarthRadii,
             Self::EarthRadii => Self::AstronomicalUnits,
+            Self::AstronomicalUnits => Self::AutoMetric,
         }
     }
 }
@@ -55,9 +69,31 @@ pub fn compute_astronomical_scale_bar(camera_radius_au: f64, unit: ScaleBarUnit)
         0.2
     };
 
-    let (raw_in_unit, unit_to_au) = match unit {
-        ScaleBarUnit::AstronomicalUnits => (raw_au, 1.0),
+    let effective_unit = match unit {
+        ScaleBarUnit::AutoMetric => {
+            if raw_au < 0.01 {
+                ScaleBarUnit::Kilometers
+            } else {
+                ScaleBarUnit::AstronomicalUnits
+            }
+        }
+        ScaleBarUnit::AutoImperial => {
+            if raw_au < 0.01 {
+                ScaleBarUnit::Miles
+            } else {
+                ScaleBarUnit::AstronomicalUnits
+            }
+        }
+        other => other,
+    };
+
+    let au_to_mi = AU_TO_KM * KM_TO_MILES;
+    let (raw_in_unit, unit_to_au) = match effective_unit {
+        ScaleBarUnit::AstronomicalUnits | ScaleBarUnit::AutoMetric | ScaleBarUnit::AutoImperial => {
+            (raw_au, 1.0)
+        }
         ScaleBarUnit::Kilometers => (raw_au * AU_TO_KM, 1.0 / AU_TO_KM),
+        ScaleBarUnit::Miles => (raw_au * au_to_mi, 1.0 / au_to_mi),
         ScaleBarUnit::EarthRadii => (
             raw_au * AU_TO_KM / EARTH_RADIUS_KM,
             EARTH_RADIUS_KM / AU_TO_KM,
@@ -67,8 +103,8 @@ pub fn compute_astronomical_scale_bar(camera_radius_au: f64, unit: ScaleBarUnit)
     let nice_val = snap_to_1_2_5(raw_in_unit);
     let physical_au = nice_val * unit_to_au;
 
-    let label = match unit {
-        ScaleBarUnit::AstronomicalUnits => {
+    let label = match effective_unit {
+        ScaleBarUnit::AstronomicalUnits | ScaleBarUnit::AutoMetric | ScaleBarUnit::AutoImperial => {
             if nice_val >= 1.0 {
                 format!("{nice_val:.0} AU")
             } else if nice_val >= 0.01 {
@@ -82,8 +118,21 @@ pub fn compute_astronomical_scale_bar(camera_radius_au: f64, unit: ScaleBarUnit)
                 format!("{:.1}M km", nice_val / 1.0e6)
             } else if nice_val >= 1.0e3 {
                 format!("{:.0}k km", nice_val / 1.0e3)
-            } else {
+            } else if nice_val >= 1.0 {
                 format!("{nice_val:.0} km")
+            } else {
+                format!("{:.0} m", nice_val * 1000.0)
+            }
+        }
+        ScaleBarUnit::Miles => {
+            if nice_val >= 1.0e6 {
+                format!("{:.1}M mi", nice_val / 1.0e6)
+            } else if nice_val >= 1.0e3 {
+                format!("{:.0}k mi", nice_val / 1.0e3)
+            } else if nice_val >= 1.0 {
+                format!("{nice_val:.0} mi")
+            } else {
+                format!("{:.0} ft", nice_val * 5280.0)
             }
         }
         ScaleBarUnit::EarthRadii => {
