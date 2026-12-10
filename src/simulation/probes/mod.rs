@@ -9,6 +9,7 @@ use crate::simulation::resources::SimulationConfig;
 mod arrival;
 pub mod comms;
 mod gizmos;
+pub mod health;
 mod meshes;
 pub mod missions;
 pub mod navigation;
@@ -16,6 +17,7 @@ pub mod transfer;
 
 pub use comms::*;
 pub use gizmos::draw_probe_navigation_gizmos;
+pub use health::*;
 pub use missions::*;
 pub use transfer::snap_landed_probes_to_adaptive_surface;
 
@@ -105,6 +107,9 @@ pub struct SpaceProbe {
     /// Deep-space radio link, blackout status, onboard buffer, and orbiter relay state
     #[serde(default)]
     pub comms: ProbeCommsState,
+    /// Optional spacecraft hardware health, radiation/dust wear, and fault state
+    #[serde(default)]
+    pub health: SpacecraftHealthState,
 }
 
 impl Default for SpaceProbe {
@@ -115,6 +120,12 @@ impl Default for SpaceProbe {
 
 impl SpaceProbe {
     pub fn new(probe_type: ProbeType, id: usize) -> Self {
+        let default_plan = ProbeMissionPlan::for_survey_target(
+            probe_type,
+            "Target",
+            ProbeSurveyTarget::FullMultiBandSurvey,
+        );
+        let default_health = SpacecraftHealthState::new_nominal(&default_plan.mounted_instruments);
         Self {
             probe_type,
             status: ProbeStatus::Transit,
@@ -138,13 +149,10 @@ impl SpaceProbe {
             gravity_assist_count: 0,
             last_assist_body: None,
             landing_altitude_frac: 0.0,
-            mission_plan: ProbeMissionPlan::for_survey_target(
-                probe_type,
-                "Target",
-                ProbeSurveyTarget::FullMultiBandSurvey,
-            ),
+            mission_plan: default_plan,
             observations: Vec::new(),
             comms: ProbeCommsState::for_probe_type(probe_type),
+            health: default_health,
         }
     }
 
@@ -433,6 +441,8 @@ fn process_launch_requests(
             });
         space_probe.mission_plan =
             ProbeMissionPlan::for_survey_target(probe_type, &target_name, survey_target);
+        space_probe.health =
+            SpacecraftHealthState::new_nominal(&space_probe.mission_plan.mounted_instruments);
         let (start_vel, initial_rel_speed) = configure_probe_launch_trajectory(
             req.guidance_mode,
             &mut space_probe,

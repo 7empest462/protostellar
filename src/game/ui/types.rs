@@ -747,6 +747,7 @@ pub enum UiButtonAction {
     ToggleSettingsPanel,
     CycleTemperatureUnit,
     CycleDistanceUnit,
+    CycleSpacecraftFailureMode,
 }
 
 pub use super::buttons::*;

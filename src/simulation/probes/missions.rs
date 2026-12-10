@@ -278,17 +278,37 @@ impl ProbeMissionPlan {
         self.battery_wh = (self.battery_wh + charge_wh).min(self.battery_capacity_wh);
     }
 
-    /// Selects the next mounted instrument, prioritizing incomplete objectives.
-    pub fn select_next_instrument(&mut self) -> Option<ProbeInstrument> {
+    /// Selects the next operational mounted instrument, prioritizing incomplete objectives.
+    pub fn select_next_operational_instrument(
+        &mut self,
+        is_operational: impl Fn(ProbeInstrument) -> bool,
+    ) -> Option<ProbeInstrument> {
         if self.mounted_instruments.is_empty() {
             return None;
         }
-        if let Some(obj) = self.objectives.iter().find(|o| !o.completed) {
+        if let Some(obj) = self
+            .objectives
+            .iter()
+            .find(|o| !o.completed && is_operational(o.required_instrument))
+        {
             return Some(obj.required_instrument);
         }
-        let idx = self.active_instrument_cursor % self.mounted_instruments.len();
-        self.active_instrument_cursor = self.active_instrument_cursor.wrapping_add(1);
-        self.mounted_instruments.get(idx).copied()
+        let len = self.mounted_instruments.len();
+        for _ in 0..len {
+            let idx = self.active_instrument_cursor % len;
+            self.active_instrument_cursor = self.active_instrument_cursor.wrapping_add(1);
+            if let Some(&inst) = self.mounted_instruments.get(idx)
+                && is_operational(inst)
+            {
+                return Some(inst);
+            }
+        }
+        None
+    }
+
+    /// Selects the next mounted instrument, prioritizing incomplete objectives.
+    pub fn select_next_instrument(&mut self) -> Option<ProbeInstrument> {
+        self.select_next_operational_instrument(|_| true)
     }
 
     /// Returns `(completed_count, total_count)` of mission objectives.
@@ -426,10 +446,28 @@ pub fn record_probe_mission_observation(
     probe: &mut SpaceProbe,
     ctx: &ObservationTargetContext<'_>,
 ) -> Option<ScientificObservation> {
-    // Recharge between observation cycles before checking power headroom.
-    probe.mission_plan.recharge_power(ctx.heliocentric_au, 2.5);
+    if probe.health.in_safe_mode {
+        probe.latest_assay =
+            "SAFE MODE: Critical hardware degradation — science operations suspended".to_string();
+        return None;
+    }
 
-    let instrument = probe.mission_plan.select_next_instrument()?;
+    // Recharge between observation cycles scaled by power system / dust efficiency.
+    let power_eff = probe.health.effective_power_efficiency();
+    probe
+        .mission_plan
+        .recharge_power(ctx.heliocentric_au, 2.5 * power_eff);
+
+    // Select an operational mounted instrument (skipping any degraded/offline instruments).
+    let health_ref = &probe.health;
+    let Some(instrument) = probe
+        .mission_plan
+        .select_next_operational_instrument(|inst| health_ref.is_instrument_operational(inst))
+    else {
+        probe.health.in_safe_mode = true;
+        probe.latest_assay = "SAFE MODE: All mounted science instruments offline".to_string();
+        return None;
+    };
     let power_cost_wh = instrument.power_draw_watts() * 0.5;
     let fuel_cost_ms = instrument.fuel_cost_ms();
 
@@ -456,9 +494,12 @@ pub fn record_probe_mission_observation(
     } else {
         1.0 + (ctx.altitude_km / 25_000.0).clamp(0.0, 2.5)
     };
-    let uncertainty_sigma =
-        (measured_value.abs().max(1.0) * instrument.base_uncertainty_frac() * range_factor)
-            .max(1e-4);
+    let health_noise_mult = probe.health.uncertainty_multiplier(instrument);
+    let uncertainty_sigma = (measured_value.abs().max(1.0)
+        * instrument.base_uncertainty_frac()
+        * range_factor
+        * health_noise_mult)
+        .max(1e-4);
     let snr = (measured_value.abs() / uncertainty_sigma).clamp(1.5, 250.0);
 
     let seq_id = (probe.observations.len() as u32).saturating_add(1);
@@ -522,7 +563,15 @@ pub fn record_probe_mission_observation(
     probe.observations.push(obs.clone());
     probe.latest_assay = format!("{summary} | {rich_assay}");
 
-    // Advance matching mission objectives and queue science rewards (held onboard during blackouts).
+    advance_mission_objectives_and_buffer(probe, instrument, obs.clone());
+    Some(obs)
+}
+
+fn advance_mission_objectives_and_buffer(
+    probe: &mut SpaceProbe,
+    instrument: ProbeInstrument,
+    obs: ScientificObservation,
+) {
     let mut unlocked_obj_science = 0.0;
     for obj in &mut probe.mission_plan.objectives {
         if !obj.completed && obj.required_instrument == instrument {
@@ -537,17 +586,12 @@ pub fn record_probe_mission_observation(
     }
     if probe.comms.link_status.is_connected() {
         probe.mission_plan.pending_science_reward += unlocked_obj_science;
-        probe.comms.enqueue_observation(obs.clone(), 0.0);
+        probe.comms.enqueue_observation(obs, 0.0);
     } else {
-        // Blackout: hold both the observation and its science reward onboard until link returns!
-        probe
-            .comms
-            .enqueue_observation(obs.clone(), unlocked_obj_science);
+        probe.comms.enqueue_observation(obs, unlocked_obj_science);
     }
     probe.mission_plan.mission_complete = !probe.mission_plan.objectives.is_empty()
         && probe.mission_plan.objectives.iter().all(|o| o.completed);
-
-    Some(obs)
 }
 
 fn measure_instrument_observable(

@@ -226,6 +226,13 @@ pub fn spawn_settings_panel(parent: &mut ChildSpawnerCommands) {
                     );
                     create_compact_button(
                         grid,
+                        UiButtonAction::CycleSpacecraftFailureMode,
+                        "🛠️ Probe Wear Mode",
+                        Color::srgba(0.22, 0.14, 0.05, 0.90),
+                        Color::srgb(1.0, 0.78, 0.40),
+                    );
+                    create_compact_button(
+                        grid,
                         UiButtonAction::ToggleCrashViewerPanel,
                         "🩺 Crash Reports & Safe Mode",
                         Color::srgba(0.22, 0.10, 0.08, 0.90),
@@ -246,6 +253,7 @@ pub fn update_settings_panel_ui(
     benchmark: Option<Res<LivePerformanceBenchmark>>,
     bookmarks: Option<Res<CameraBookmarksState>>,
     planner: Option<Res<ProbeMissionPlannerState>>,
+    failure_cfg: Option<Res<crate::simulation::probes::SpacecraftFailureSettings>>,
     mut root_q: Query<&mut Node, With<SettingsPanelRoot>>,
     mut summary_q: Query<&mut Text, With<SettingsPanelSummaryText>>,
 ) {
@@ -285,15 +293,19 @@ pub fn update_settings_panel_ui(
     let probe_plan = planner.as_deref().map_or("Full Multi-Band Survey", |p| {
         p.default_survey_target.label()
     });
+    let wear_mode = failure_cfg
+        .as_deref()
+        .map_or("Realistic Wear", |f| f.mode.label());
 
     let summary = format!(
-        "• Temperature Scale: {}\n• Scale Bar Units: {} ({})\n• Auto-Quality Governor: {}\n• Keymap Preset: {}\n• Default Probe Mission: {}",
+        "• Temperature Scale: {}\n• Scale Bar Units: {} ({})\n• Auto-Quality Governor: {}\n• Keymap Preset: {}\n• Default Probe Mission: {}\n• Probe Wear & Failures: {}",
         settings.temperature_unit.label(),
         dist_label,
         bar_state,
         auto_qual,
         keymap,
         probe_plan,
+        wear_mode,
     );
 
     for mut txt in summary_q.iter_mut() {

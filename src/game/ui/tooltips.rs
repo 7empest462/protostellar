@@ -729,6 +729,9 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::CycleDistanceUnit => {
             "Switch scale bar units: Auto (AU → km) → Auto (AU → mi) → km → mi → R⊕ → AU."
         }
+        UiButtonAction::CycleSpacecraftFailureMode => {
+            "Cycle Probe Degradation Mode: Realistic Wear → Harsh Hazards (2.2×) → Relaxed (No Wear)."
+        }
         _ => return None,
     })
 }

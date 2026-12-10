@@ -420,3 +420,102 @@ fn probe_comms_relays_occulted_rover_through_overhead_orbiter_and_unlocks_scienc
     assert!(rover_after.comms.observations_relayed >= 2);
     assert!(app.world().resource::<ScienceData>().points >= initial_sci + 60.0);
 }
+
+#[test]
+fn spacecraft_degradation_wears_probes_in_realistic_mode_and_stays_zero_in_relaxed_mode() {
+    use protostellar::simulation::probes::{
+        ProbeInstrument, SpacecraftEnvironmentContext, SpacecraftFailureMode,
+        SpacecraftHealthState, format_probe_health_telemetry, step_spacecraft_degradation,
+    };
+
+    let mounted = vec![
+        ProbeInstrument::Spectrometer,
+        ProbeInstrument::ThermalRadiometer,
+        ProbeInstrument::CoreDrillLab,
+    ];
+    let env = SpacecraftEnvironmentContext {
+        heliocentric_au: 0.35,
+        target_temp_k: 520.0,
+        target_pressure_bar: 0.8,
+        in_giant_radiation_belt: false,
+        probe_id: 3,
+        step_bucket: 10,
+    };
+
+    // 1. Relaxed mode: zero wear even under harsh heat, radiation, and dust!
+    let mut relaxed = SpacecraftHealthState::new_nominal(&mounted);
+    step_spacecraft_degradation(
+        &mut relaxed,
+        ProbeType::Rover,
+        ProbeStatus::Landed,
+        &mounted,
+        &env,
+        2.0,
+        SpacecraftFailureMode::Relaxed,
+    );
+    assert!((relaxed.bus_integrity_pct - 100.0).abs() < 1e-6);
+    assert!((relaxed.dust_accumulation_pct).abs() < 1e-6);
+    assert!(!relaxed.in_safe_mode);
+
+    // 2. Realistic mode: degrades bus, power, instruments, and accumulates dust & radiation.
+    let mut realistic = SpacecraftHealthState::new_nominal(&mounted);
+    for step in 0..8 {
+        let mut step_env = env;
+        step_env.step_bucket = step;
+        step_spacecraft_degradation(
+            &mut realistic,
+            ProbeType::Rover,
+            ProbeStatus::Landed,
+            &mounted,
+            &step_env,
+            1.5,
+            SpacecraftFailureMode::Realistic,
+        );
+    }
+    assert!(realistic.bus_integrity_pct < 90.0);
+    assert!(realistic.dust_accumulation_pct > 15.0);
+    assert!(realistic.cumulative_radiation_krad > 50.0);
+    assert!(realistic.uncertainty_multiplier(ProbeInstrument::Spectrometer) > 1.05);
+
+    // 3. Offline instrument is skipped by record_probe_mission_observation; safe mode suspends science.
+    let mut probe = SpaceProbe::new(ProbeType::Rover, 5);
+    probe.status = ProbeStatus::Landed;
+    probe.mission_plan = ProbeMissionPlan::for_survey_target(
+        ProbeType::Rover,
+        "Mercury",
+        ProbeSurveyTarget::AtmosphereAndClimate,
+    );
+    probe.health = SpacecraftHealthState::new_nominal(&probe.mission_plan.mounted_instruments);
+    // Take Spectrometer offline (< 15%), leaving ThermalRadiometer operational.
+    if let Some((_, h)) = probe
+        .health
+        .instrument_health
+        .iter_mut()
+        .find(|(i, _)| *i == ProbeInstrument::Spectrometer)
+    {
+        *h = 5.0;
+    }
+    let comp = Composition::default();
+    let climate = PlanetaryClimate {
+        surface_temperature_k: 440.0,
+        ..default()
+    };
+    let vol = VolatileInventory::default();
+    let ctx = ObservationTargetContext {
+        target_name: "Mercury",
+        elapsed_years: 4.0,
+        altitude_km: 0.0,
+        heliocentric_au: 0.39,
+        opt_comp: Some(&comp),
+        opt_climate: Some(&climate),
+        opt_vol: Some(&vol),
+        opt_bio: None,
+    };
+    let obs = record_probe_mission_observation(&mut probe, &ctx)
+        .expect("should fall back to surviving ThermalRadiometer");
+    assert_eq!(obs.instrument, ProbeInstrument::ThermalRadiometer);
+    assert!(
+        format_probe_health_telemetry(&probe, SpacecraftFailureMode::Realistic)
+            .contains("SPEC OFF")
+    );
+}

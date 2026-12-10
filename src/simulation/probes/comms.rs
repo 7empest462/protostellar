@@ -363,7 +363,9 @@ pub fn update_probe_communications_and_downlink_system(
                     probe_id: probe.id,
                     target_entity: fc.target_entity,
                     pos_au: pos.0,
-                    antenna_gain_db: probe.comms.antenna_gain_db,
+                    antenna_gain_db: probe
+                        .health
+                        .effective_antenna_gain_db(probe.comms.antenna_gain_db),
                 })
             } else {
                 None
@@ -384,10 +386,13 @@ pub fn update_probe_communications_and_downlink_system(
         });
 
         let prev_connected = probe.comms.link_status.is_connected();
+        let eff_gain_db = probe
+            .health
+            .effective_antenna_gain_db(probe.comms.antenna_gain_db);
         let (status, strength, rate_kbps, light_min) = evaluate_probe_comm_link(
             probe.id,
             pos.0,
-            probe.comms.antenna_gain_db,
+            eff_gain_db,
             home_pos,
             star_pos,
             star_rad,

@@ -663,6 +663,14 @@ fn handle_crash_viewer_button_action(
             }
             true
         }
+        UiButtonAction::CycleSpacecraftFailureMode => {
+            if let Some(ref mut cfg) = campaign.failure_settings {
+                cfg.mode = cfg.mode.cycle();
+                core.toast.message = format!("🛠️ Probe Wear Mode: {}", cfg.mode.label());
+                core.toast.timer = 2.5;
+            }
+            true
+        }
         _ => false,
     }
 }

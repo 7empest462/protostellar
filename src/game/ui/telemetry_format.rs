@@ -883,9 +883,13 @@ pub fn append_probe_telemetry(
 
     let _ = write!(
         text,
-        "\n{}\n{}",
+        "\n{}\n{}\n{}",
         crate::simulation::probes::format_probe_mission_telemetry(probe),
         crate::simulation::probes::format_probe_comms_telemetry(probe),
+        crate::simulation::probes::format_probe_health_telemetry(
+            probe,
+            crate::simulation::probes::SpacecraftFailureMode::Realistic,
+        ),
     );
 }
 
