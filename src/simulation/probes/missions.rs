@@ -745,7 +745,28 @@ pub fn handle_export_probe_mission_report_system(
     mut toast: Option<ResMut<NotificationToast>>,
 ) {
     for ev in events.read() {
-        let Ok((probe, opt_fc)) = probes.get(ev.probe_entity) else {
+        let resolved = probes
+            .get(ev.probe_entity)
+            .ok()
+            .or_else(|| {
+                // If a planet/moon is selected, prefer a probe targeting that world.
+                probes.iter().find(|(_, opt_fc)| {
+                    opt_fc.is_some_and(|fc| fc.target_entity == ev.probe_entity)
+                })
+            })
+            .or_else(|| {
+                // Otherwise fall back to the probe with the most recorded observations.
+                probes
+                    .iter()
+                    .max_by_key(|(p, _)| (p.observations.len(), p.id))
+            });
+        let Some((probe, opt_fc)) = resolved else {
+            if let Some(ref mut t) = toast {
+                t.message =
+                    "ℹ️ No Space Probes launched yet! Select a planet and click [Launch Probe] first."
+                        .to_string();
+                t.timer = 3.5;
+            }
             continue;
         };
         let target_name = opt_fc.map_or("Deep Space", |fc| fc.target_name.as_str());

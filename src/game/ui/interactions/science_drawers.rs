@@ -619,18 +619,14 @@ fn handle_crash_viewer_button_action(
             true
         }
         UiButtonAction::ExportProbeMissionReport => {
-            if let Some(ent) = core.player_state.selected_entity {
-                if let Some(ref mut w) = campaign.export_mission_events {
-                    w.write(crate::simulation::probes::ExportProbeMissionReportEvent {
-                        probe_entity: ent,
-                        output_dir_override: None,
-                    });
-                }
-            } else {
-                core.toast.message =
-                    "ℹ️ Select a launched Space Probe first to export its Mission Report."
-                        .to_string();
-                core.toast.timer = 2.5;
+            if let Some(ref mut w) = campaign.export_mission_events {
+                w.write(crate::simulation::probes::ExportProbeMissionReportEvent {
+                    probe_entity: core
+                        .player_state
+                        .selected_entity
+                        .unwrap_or(bevy::prelude::Entity::PLACEHOLDER),
+                    output_dir_override: None,
+                });
             }
             true
         }
