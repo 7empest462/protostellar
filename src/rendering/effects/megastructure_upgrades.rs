@@ -616,10 +616,15 @@ fn collect_upgrade_targets(
             continue;
         }
         let planet_pos = origin.to_render(pos.0);
-        let vis_rad = opt_tf
+        let eq_rad = opt_tf
             .map(|tf| tf.scale.x)
             .filter(|&r| r > 1e-7)
             .unwrap_or_else(|| config.calc_visual_radius_for_type(rad.0, body.body_type))
+            .max(1e-6);
+        let polar_rad = opt_tf
+            .map(|tf| tf.scale.y)
+            .filter(|&r| r > 1e-7)
+            .unwrap_or(eq_rad)
             .max(1e-6);
         let (spin_dir_d, spin_angle) = compute_planet_spin_frame(opt_spin, elapsed_years);
         let pole = spin_dir_d.as_vec3().normalize_or_zero();
@@ -645,20 +650,33 @@ fn collect_upgrade_targets(
         }
         let rot = Quat::from_rotation_arc(Vec3::Y, tether_dir);
         let height_scale = elev.completion_fraction.clamp(0.15, 1.0);
-        let radial_scale = vis_rad * 0.62;
+        let radial_scale = eq_rad * 0.62;
+        let is_fluid_giant = matches!(
+            body.body_type,
+            crate::simulation::components::BodyType::GasGiant
+                | crate::simulation::components::BodyType::IceGiant
+        );
+        let anchor_lift = if is_fluid_giant { 1.001 } else { 1.014 };
+        let shadow_lift = if is_fluid_giant { 1.004 } else { 1.022 };
+        let anchor_r = super::elevator_shadow::oblate_surface_radius_along(
+            tether_dir, pole, eq_rad, polar_rad,
+        );
         let root_tf = Transform {
-            translation: planet_pos + tether_dir * (vis_rad * 1.014),
+            translation: planet_pos + tether_dir * (anchor_r * anchor_lift),
             rotation: rot,
-            scale: Vec3::new(radial_scale, vis_rad * 0.72 * height_scale, radial_scale),
+            scale: Vec3::new(radial_scale, eq_rad * 0.72 * height_scale, radial_scale),
         };
         let star_dir = (primary_star_world - planet_pos).normalize_or_zero();
         let tower_h_ratio = 0.72 * height_scale * 0.96;
-        let shadow_tfs = compute_spherical_elevator_shadow_transforms(
+        let shadow_tfs = super::elevator_shadow::compute_oblate_elevator_shadow_transforms(
             planet_pos,
-            vis_rad,
+            eq_rad,
+            polar_rad,
+            pole,
             tether_dir,
             star_dir,
             tower_h_ratio,
+            shadow_lift,
         );
         elevators.insert(ent, (root_tf, shadow_tfs));
     }

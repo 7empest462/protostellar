@@ -56,6 +56,27 @@ pub fn project_elevator_point_onto_unit_sphere(
 /// 3 top GEO station shadow pieces (counterweight wheel ring, central hub core, and solar-array wings).
 /// Any hidden piece is returned with `Vec3::ZERO` scale.
 #[must_use]
+/// Computes the exact surface radius of an oblate spheroid (equatorial radius `eq_rad`,
+/// polar radius `polar_rad` along `pole`) in unit direction `dir`.
+///
+/// Reduces identically to `eq_rad` for spherical worlds (`eq_rad == polar_rad`).
+pub fn oblate_surface_radius_along(dir: Vec3, pole: Vec3, eq_rad: f32, polar_rad: f32) -> f32 {
+    let a = eq_rad.max(1e-6);
+    let b = polar_rad.max(1e-6);
+    if (a - b).abs() <= a * 1e-5 {
+        return a;
+    }
+    let up = dir
+        .normalize_or_zero()
+        .dot(pole.normalize_or_zero())
+        .clamp(-1.0, 1.0);
+    let ue_sq = (1.0 - up * up).max(0.0);
+    let denom = (b * b * ue_sq + a * a * up * up).sqrt().max(1e-12);
+    a * b / denom
+}
+
+/// Computes world transforms for the segmented curved surface shadow of a Space Elevator
+/// on a spherical planet (`eq_rad == polar_rad`, terrain peak clearance `1.022`).
 pub fn compute_spherical_elevator_shadow_transforms(
     planet_pos: Vec3,
     vis_rad: f32,
@@ -63,6 +84,35 @@ pub fn compute_spherical_elevator_shadow_transforms(
     star_dir: Vec3,
     tower_height_ratio: f32,
 ) -> [Transform; ELEVATOR_SHADOW_TOTAL_PIECES] {
+    compute_oblate_elevator_shadow_transforms(
+        planet_pos,
+        vis_rad,
+        vis_rad,
+        Vec3::Y,
+        tether_dir,
+        star_dir,
+        tower_height_ratio,
+        1.022,
+    )
+}
+
+/// Computes world transforms for the segmented curved surface shadow of a Space Elevator
+/// conforming to an oblate (or spherical) planet's true latitude-dependent surface radius.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Oblate shadow projection requires planet center, equatorial/polar radii, pole axis, tether, star direction, tower height, and surface clearance"
+)]
+pub fn compute_oblate_elevator_shadow_transforms(
+    planet_pos: Vec3,
+    eq_rad: f32,
+    polar_rad: f32,
+    pole: Vec3,
+    tether_dir: Vec3,
+    star_dir: Vec3,
+    tower_height_ratio: f32,
+    shadow_lift: f32,
+) -> [Transform; ELEVATOR_SHADOW_TOTAL_PIECES] {
+    let vis_rad = eq_rad;
     let hidden = Transform::from_scale(Vec3::ZERO);
     let mut out = [hidden; ELEVATOR_SHADOW_TOTAL_PIECES];
 
@@ -89,8 +139,7 @@ pub fn compute_spherical_elevator_shadow_transforms(
         return out;
     }
 
-    // Place curved shadow cleanly above max displaced terrain peaks (planet.wesl 0.02 -> 1.020 R_p)
-    let surf_r = vis_rad * 1.022;
+    // Project each shadow segment onto the planet's true oblate surface radius + clearance.
     let base_width = vis_rad * 0.022;
     for (i, slot) in out.iter_mut().take(ELEVATOR_SHADOW_SEGMENTS).enumerate() {
         let f0 = (i as f32) / (ELEVATOR_SHADOW_SEGMENTS as f32);
@@ -101,14 +150,17 @@ pub fn compute_spherical_elevator_shadow_transforms(
         let Some(q1) = project_elevator_point_onto_unit_sphere(n, s, h_hit_max * f1) else {
             continue;
         };
-        let p0 = planet_pos + q0 * surf_r;
-        let p1 = planet_pos + q1 * surf_r;
+        let r0 = oblate_surface_radius_along(q0, pole, eq_rad, polar_rad) * shadow_lift;
+        let r1 = oblate_surface_radius_along(q1, pole, eq_rad, polar_rad) * shadow_lift;
+        let p0 = planet_pos + q0 * r0;
+        let p1 = planet_pos + q1 * r1;
         let seg_vec = p1 - p0;
         let seg_len = seg_vec.length();
         if seg_len <= 1e-6 {
             continue;
         }
         let mid_n = (q0 + q1).normalize_or_zero();
+        let mid_r = oblate_surface_radius_along(mid_n, pole, eq_rad, polar_rad) * shadow_lift;
         let fwd = (seg_vec / seg_len).reject_from(mid_n).normalize_or_zero();
         // Right-handed basis: X = fwd, Y = mid_n (up), Z = fwd × mid_n (det = +1)
         let side = fwd.cross(mid_n).normalize_or_zero();
@@ -119,7 +171,7 @@ pub fn compute_spherical_elevator_shadow_transforms(
         // Subtle penumbra broadening with minimal segment overlap (1.008) to avoid alpha-blend seams
         let width = base_width * (1.0 + 0.30 * f1);
         *slot = Transform {
-            translation: planet_pos + mid_n * surf_r,
+            translation: planet_pos + mid_n * mid_r,
             rotation: rot,
             scale: Vec3::new(seg_len * 1.008, vis_rad * 0.0025, width),
         };
@@ -130,6 +182,7 @@ pub fn compute_spherical_elevator_shadow_transforms(
     if shadow_h <= h_term * 0.992
         && let Some(q_hub) = project_elevator_point_onto_unit_sphere(n, s, shadow_h)
     {
+        let hub_surf_r = oblate_surface_radius_along(q_hub, pole, eq_rad, polar_rad) * shadow_lift;
         let raw_fwd = (-s).reject_from(q_hub).normalize_or_zero();
         let hub_fwd = if raw_fwd.length_squared() > 0.5 {
             raw_fwd
@@ -148,7 +201,7 @@ pub fn compute_spherical_elevator_shadow_transforms(
             if let Some(ring_slot) = out.get_mut(ELEVATOR_SHADOW_GEO_RING_IDX) {
                 let hub_rad = vis_rad * 0.088;
                 *ring_slot = Transform {
-                    translation: planet_pos + q_hub * (surf_r * 1.0005),
+                    translation: planet_pos + q_hub * (hub_surf_r * 1.0005),
                     rotation: hub_rot,
                     scale: Vec3::new(hub_rad * stretch, vis_rad * 0.0025, hub_rad),
                 };
@@ -156,14 +209,14 @@ pub fn compute_spherical_elevator_shadow_transforms(
             if let Some(core_slot) = out.get_mut(ELEVATOR_SHADOW_GEO_CORE_IDX) {
                 let core_rad = vis_rad * 0.026;
                 *core_slot = Transform {
-                    translation: planet_pos + q_hub * (surf_r * 1.0003),
+                    translation: planet_pos + q_hub * (hub_surf_r * 1.0003),
                     rotation: hub_rot,
                     scale: Vec3::new(core_rad * stretch, vis_rad * 0.0022, core_rad),
                 };
             }
             if let Some(solar_slot) = out.get_mut(ELEVATOR_SHADOW_GEO_SOLAR_IDX) {
                 *solar_slot = Transform {
-                    translation: planet_pos + q_hub * (surf_r * 1.0007),
+                    translation: planet_pos + q_hub * (hub_surf_r * 1.0007),
                     rotation: hub_rot,
                     scale: Vec3::new(vis_rad * 0.036 * stretch, vis_rad * 0.0022, vis_rad * 0.23),
                 };
