@@ -22,6 +22,7 @@ pub mod interactions;
 pub mod interstellar_controls;
 pub mod modal_manager;
 pub mod navigation_panel;
+pub mod neighborhood_panel;
 pub mod observatory_panel;
 pub mod presets_panel;
 pub mod saves_panel;

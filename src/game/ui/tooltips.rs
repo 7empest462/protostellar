@@ -723,6 +723,12 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::ToggleSettingsPanel => {
             "Open the Settings & Display Units menu (Temperature K/°C/°F, Distance Auto km/mi, Quality, Keymaps)."
         }
+        UiButtonAction::ToggleNeighborhoodPanel => {
+            "Open the Stellar Neighborhood drawer: nearby stars, time to supernova, cosmic-ray flux and ozone loss."
+        }
+        UiButtonAction::TriggerNeighborSupernova => {
+            "Force the nearest massive neighbor to explode (unpause to watch it swell and flare in the sky)."
+        }
         UiButtonAction::CycleTemperatureUnit => {
             "Switch displayed temperatures between Kelvin (K), Celsius (°C), and Fahrenheit (°F)."
         }

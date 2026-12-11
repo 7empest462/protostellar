@@ -93,8 +93,10 @@ fn register_rendering_plugins_and_resources(app: &mut App) {
                 setup_gizmo_configuration,
                 setup_visual_assets,
                 setup_space_environment,
+                crate::rendering::effects::neighbor_sky::spawn_neighbor_sky_star,
             ),
-        );
+        )
+        .init_resource::<crate::rendering::effects::neighbor_sky::NeighborSkyFlare>();
 }
 
 fn register_rendering_update_systems(app: &mut App) {
@@ -126,6 +128,8 @@ fn register_rendering_update_systems(app: &mut App) {
             surface_bases::sync_surface_colony_bases
                 .after(surface_terrain::sync_surface_terrain_system),
             (sync_skybox_to_camera, update_skybox_uniforms)
+                .after(surface_camera::update_surface_horizon_camera),
+            crate::rendering::effects::neighbor_sky::update_neighbor_sky_star_system
                 .after(surface_camera::update_surface_horizon_camera),
             sync_planetary_atmospheres.after(sync_camera_adaptive_body_scales),
         ),

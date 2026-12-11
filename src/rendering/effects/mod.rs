@@ -8,6 +8,7 @@ pub mod kilonova;
 pub mod lagrange;
 pub mod megastructure_upgrades;
 pub mod megastructures;
+pub mod neighbor_sky;
 pub mod orbits;
 pub mod planetary;
 pub mod quasar_blowout;

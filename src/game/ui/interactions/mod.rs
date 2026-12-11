@@ -86,6 +86,9 @@ pub struct UiCampaignParams<'w> {
     pub export_mission_events:
         Option<MessageWriter<'w, crate::simulation::probes::ExportProbeMissionReportEvent>>,
     pub display_settings: Option<ResMut<'w, crate::game::ui::settings_panel::UserDisplaySettings>>,
+    pub neighborhood_panel:
+        Option<ResMut<'w, crate::game::ui::neighborhood_panel::NeighborhoodPanelState>>,
+    pub neighborhood: Option<ResMut<'w, crate::simulation::scenarios::StellarNeighborhoodState>>,
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
     pub validation_events:
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,

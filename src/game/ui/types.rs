@@ -745,6 +745,8 @@ pub enum UiButtonAction {
     ExportProbeMissionReport,
     // Settings & Display Units
     ToggleSettingsPanel,
+    ToggleNeighborhoodPanel,
+    TriggerNeighborSupernova,
     CycleTemperatureUnit,
     CycleDistanceUnit,
     CycleSpacecraftFailureMode,

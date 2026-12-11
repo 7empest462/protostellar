@@ -540,6 +540,26 @@ fn handle_qol_and_tutorial_button_action(
     }
 }
 
+fn handle_neighborhood_button_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    campaign: &mut UiCampaignParams,
+) -> bool {
+    if matches!(action, UiButtonAction::ToggleNeighborhoodPanel) {
+        if let Some(ref mut p) = campaign.neighborhood_panel {
+            p.is_open = !p.is_open;
+        }
+    } else if let Some(ref mut n) = campaign.neighborhood {
+        core.toast.message =
+            match crate::game::ui::neighborhood_panel::force_nearest_progenitor_supernova(n) {
+                Some(name) => format!("🌠 {name} is collapsing — unpause to watch!"),
+                None => "🌠 No massive progenitors remain in the neighborhood".to_string(),
+            };
+        core.toast.timer = 3.0;
+    }
+    true
+}
+
 fn handle_crash_viewer_button_action(
     action: &UiButtonAction,
     core: &mut UiCoreState,
@@ -641,6 +661,9 @@ fn handle_crash_viewer_button_action(
                 core.toast.timer = 2.0;
             }
             true
+        }
+        UiButtonAction::ToggleNeighborhoodPanel | UiButtonAction::TriggerNeighborSupernova => {
+            handle_neighborhood_button_action(action, core, campaign)
         }
         UiButtonAction::CycleTemperatureUnit => {
             if let Some(ref mut ds) = campaign.display_settings {
