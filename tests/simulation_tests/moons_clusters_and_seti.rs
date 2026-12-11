@@ -242,3 +242,113 @@ fn seti_scanner_detects_dyson_ir_excess_radio_beacon_and_records_first_contact()
                 && e.title.contains("First Contact / SETI"))
     );
 }
+
+#[test]
+fn stellar_neighborhood_nearby_supernova_depletes_ozone_and_stresses_biosphere() {
+    use protostellar::simulation::biology::{BiosphereEra, BiosphereEvolutionState};
+    use protostellar::simulation::components::BiosphereState;
+    use protostellar::simulation::resources::TimeWarp;
+    use protostellar::simulation::scenarios::{
+        NeighborStar, StellarNeighborhoodState, compute_supernova_ozone_depletion,
+        step_stellar_neighborhood, trigger_nearby_supernova, update_stellar_neighborhood_system,
+    };
+
+    // 1. Distance scaling for ozone depletion (Gehrels et al. 2003 calibration)
+    let dep_8pc = compute_supernova_ozone_depletion(8.0);
+    let dep_15pc = compute_supernova_ozone_depletion(15.0);
+    let dep_30pc = compute_supernova_ozone_depletion(30.0);
+    assert!(dep_8pc > 0.55 && dep_8pc < 0.85, "8 pc depletion={dep_8pc}");
+    assert!(dep_8pc > dep_15pc && dep_15pc > dep_30pc);
+
+    // 2. Pure step function ages neighbors, detonates progenitor at lifespan, and decays pulse
+    let mut state = StellarNeighborhoodState {
+        neighbors: vec![NeighborStar {
+            name: "WR-Progenitor".into(),
+            distance_pc: 9.0,
+            mass_solar: 20.0,
+            age_myr: 7.9,
+            ms_lifespan_myr: 8.0,
+            has_gone_supernova: false,
+            supernova_epoch_yr: None,
+        }],
+        ..Default::default()
+    };
+    let event = step_stellar_neighborhood(&mut state, 0.2, 500_000.0, 0.0);
+    assert!(event.is_some());
+    assert_eq!(state.nearby_supernovae_count, 1);
+    assert!(state.ozone_depletion_frac > 0.45);
+    assert!(state.active_supernova_radiation_pulse > 3.0);
+
+    let peak_pulse = state.active_supernova_radiation_pulse;
+    step_stellar_neighborhood(&mut state, 0.05, 550_000.0, 0.0);
+    assert!(state.active_supernova_radiation_pulse < peak_pulse);
+
+    // 3. ECS system propagates severe ozone depletion into BiosphereEvolutionState extinction
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(SimTime {
+            elapsed_years: 1_000_000.0,
+            current_dt_yr: 100.0,
+            ..Default::default()
+        })
+        .insert_resource(TimeWarp {
+            multiplier: 1.0,
+            is_paused: false,
+            ..Default::default()
+        })
+        .init_resource::<StellarNeighborhoodState>()
+        .init_resource::<CausalEventGraph>()
+        .init_resource::<TimelineBranchTree>()
+        .add_systems(Update, update_stellar_neighborhood_system);
+
+    {
+        let mut hood = app.world_mut().resource_mut::<StellarNeighborhoodState>();
+        trigger_nearby_supernova(&mut hood, 7.5, 1_000_000.0);
+    }
+
+    let planet = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Gaia-Prime".into(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            BiosphereState {
+                habitability_score: 0.90,
+                biomass_coverage_frac: 0.78,
+                oxygen_fraction: 0.21,
+                ..Default::default()
+            },
+            BiosphereEvolutionState {
+                dominant_era: BiosphereEra::ComplexMulticellular,
+                biodiversity_index: 0.80,
+                ecosystem_health: 0.85,
+                net_primary_productivity: 0.82,
+                ..Default::default()
+            },
+        ))
+        .id();
+
+    app.update();
+
+    let evo = app
+        .world()
+        .get::<BiosphereEvolutionState>(planet)
+        .expect("BiosphereEvolutionState present");
+    assert!(
+        evo.biodiversity_index < 0.80,
+        "Severe ozone depletion must reduce biodiversity"
+    );
+    assert_eq!(
+        evo.dominant_era,
+        BiosphereEra::PostExtinctionRecovery,
+        "Severe <10 pc supernova pulse must trigger mass-extinction recovery"
+    );
+    assert!(evo.extinction_events_count >= 1);
+    assert!(
+        app.world()
+            .resource::<StellarNeighborhoodState>()
+            .format_hud_summary()
+            .contains("Neighborhood:")
+    );
+}

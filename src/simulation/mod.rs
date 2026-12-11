@@ -139,6 +139,7 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<crate::simulation::biology::CivilizationNetwork>()
         .init_resource::<crate::simulation::tides::MoonSystemDynamicsState>()
         .init_resource::<crate::simulation::scenarios::ClusterEvolutionState>()
+        .init_resource::<crate::simulation::scenarios::StellarNeighborhoodState>()
         .init_resource::<crate::simulation::seti::SetiScanState>()
         .init_resource::<crate::simulation::probes::ProbeMissionPlannerState>()
         .init_resource::<crate::simulation::probes::SpacecraftFailureSettings>()
@@ -346,6 +347,9 @@ fn register_phase2_simulation_systems(app: &mut App) {
                 .after(step_physics_simulation),
             crate::simulation::scenarios::update_cluster_evolution_system
                 .after(step_physics_simulation),
+            crate::simulation::scenarios::update_stellar_neighborhood_system
+                .after(crate::simulation::scenarios::update_cluster_evolution_system)
+                .before(crate::simulation::biology::update_biosphere_evolution_system),
             crate::simulation::seti::update_seti_technosignature_scan_system.after(
                 crate::simulation::biology::step_civilization_demographics_and_climate_system,
             ),
@@ -370,6 +374,7 @@ fn reset_phase2_resources_on_scenario_load_system(
     mut civ_net: Option<ResMut<crate::simulation::biology::CivilizationNetwork>>,
     mut moons: Option<ResMut<crate::simulation::tides::MoonSystemDynamicsState>>,
     mut cluster: Option<ResMut<crate::simulation::scenarios::ClusterEvolutionState>>,
+    mut neighborhood: Option<ResMut<crate::simulation::scenarios::StellarNeighborhoodState>>,
     mut seti: Option<ResMut<crate::simulation::seti::SetiScanState>>,
     mut galaxy_map: Option<ResMut<crate::simulation::campaign::GalaxyCampaignMap>>,
 ) {
@@ -384,6 +389,9 @@ fn reset_phase2_resources_on_scenario_load_system(
     }
     if let Some(ref mut c) = cluster {
         **c = crate::simulation::scenarios::ClusterEvolutionState::default();
+    }
+    if let Some(ref mut n) = neighborhood {
+        **n = crate::simulation::scenarios::StellarNeighborhoodState::default();
     }
     if let Some(ref mut s) = seti {
         **s = crate::simulation::seti::SetiScanState::default();

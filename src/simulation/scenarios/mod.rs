@@ -20,6 +20,7 @@ pub mod pds70;
 pub mod relativistic_mergers;
 pub mod sagittarius;
 pub mod solar;
+pub mod stellar_neighborhood;
 pub mod trappist;
 
 pub use alpha_centauri::*;
@@ -35,6 +36,7 @@ pub use pds70::*;
 pub use relativistic_mergers::*;
 pub use sagittarius::*;
 pub use solar::*;
+pub use stellar_neighborhood::*;
 pub use trappist::*;
 
 use bevy::prelude::*;
