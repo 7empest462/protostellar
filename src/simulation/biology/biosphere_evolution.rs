@@ -70,6 +70,20 @@ pub struct BiosphereEvolutionState {
     /// Tracks previous cometary impact count to detect fresh impact shocks.
     #[serde(default)]
     pub last_observed_impacts: u32,
+    /// Ability to absorb shocks without collapse (`0.0..=1.0`); grows with biodiversity and
+    /// survived extinctions, and softens losses / shortens recoveries.
+    #[serde(default = "default_resilience")]
+    pub resilience: f32,
+    /// Fraction of biodiversity lost in the most recent mass extinction (`0.0..=1.0`).
+    #[serde(default)]
+    pub last_extinction_severity: f32,
+    /// Dominant cause of the most recent mass extinction.
+    #[serde(default)]
+    pub last_extinction_cause: String,
+}
+
+fn default_resilience() -> f32 {
+    0.3
 }
 
 impl Default for BiosphereEvolutionState {
@@ -89,6 +103,9 @@ impl Default for BiosphereEvolutionState {
             last_transition_note: "Pre-biotic chemistry; awaiting stable habitable niche"
                 .to_string(),
             last_observed_impacts: 0,
+            resilience: default_resilience(),
+            last_extinction_severity: 0.0,
+            last_extinction_cause: String::new(),
         }
     }
 }
@@ -102,6 +119,7 @@ impl BiosphereEvolutionState {
                 dominant_era: BiosphereEra::ComplexMulticellular,
                 ecosystem_health: 0.88,
                 biodiversity_index: 0.78,
+                resilience: 0.62,
                 net_primary_productivity: 1.05,
                 biogenic_o2_bar: 0.21,
                 biogenic_ch4_ppm: 1.8,
@@ -150,7 +168,7 @@ impl BiosphereEvolutionState {
             "\n━━━ ⟪ BIOSPHERE EVOLUTION ⟫ ━━━\n\
              ▸ Era: {} | Health: {:.0}% | Biodiversity: {:.0}%\n\
              ▸ NPP: {:.2}× Earth | O₂: {:.3} bar | CH₄: {:.1} ppm | Red-Edge: {:.0}%\n\
-             ▸ Extinctions: {} | {}",
+             ▸ Resilience: {:.0}% | Extinctions: {}{} | {}",
             self.dominant_era.label(),
             self.ecosystem_health * 100.0,
             self.biodiversity_index * 100.0,
@@ -158,7 +176,17 @@ impl BiosphereEvolutionState {
             self.biogenic_o2_bar,
             self.biogenic_ch4_ppm,
             self.red_edge_strength * 100.0,
+            self.resilience * 100.0,
             self.extinction_events_count,
+            if self.last_extinction_cause.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " (last: {} -{:.0}%)",
+                    self.last_extinction_cause,
+                    self.last_extinction_severity * 100.0
+                )
+            },
             self.last_transition_note,
         )
     }
@@ -198,6 +226,78 @@ fn compute_carrying_capacity(env: &BiosphereEnvironmentInput) -> f32 {
         * stellar_fit
         * (1.0 - pollution_penalty))
         .clamp(0.0, 1.25)
+}
+
+/// Sums acute stressors and reports the dominant cause.
+fn acute_stress_with_cause(
+    state: &BiosphereEvolutionState,
+    env: &BiosphereEnvironmentInput,
+) -> (f32, &'static str) {
+    let impact = env.impact_shock.clamp(0.0, 1.0);
+    let thermal = if env.surface_temp_k > 355.0 || env.surface_temp_k < 215.0 {
+        0.45
+    } else {
+        0.0
+    };
+    let ocean = if env.ocean_coverage_frac < 0.03 && state.dominant_era != BiosphereEra::Abiotic {
+        0.55
+    } else {
+        0.0
+    };
+    // Flood-basalt style volcanism (Siberian-Traps analog): extreme sustained eruptions.
+    let volcanic = if env.volcanic_activity > 1.6 {
+        (0.4 + (env.volcanic_activity - 1.6) * 1.2).min(0.8)
+    } else {
+        0.0
+    };
+    let cause = [
+        (impact, "Impact Winter"),
+        (thermal, "Climate Shock"),
+        (ocean, "Ocean Loss"),
+        (volcanic, "Flood-Basalt Volcanism"),
+    ]
+    .into_iter()
+    .max_by(|a, b| a.0.total_cmp(&b.0))
+    .map_or("Unknown", |(_, label)| label);
+    (impact + thermal + ocean + volcanic, cause)
+}
+
+/// Applies a mass extinction scaled by resilience and ocean refugia; longer recoveries follow
+/// deeper losses. Returns the milestone note.
+fn apply_mass_extinction(
+    state: &mut BiosphereEvolutionState,
+    env: &BiosphereEnvironmentInput,
+    acute_stress: f32,
+    cause: &str,
+) -> String {
+    let base = (acute_stress * 0.55).clamp(0.30, 0.80);
+    let refugia = (env.ocean_coverage_frac / 0.5).clamp(0.0, 1.0);
+    let loss_frac =
+        (base * (1.20 - 0.5 * state.resilience) * (1.0 - 0.15 * refugia)).clamp(0.20, 0.92);
+    state.biodiversity_index = (state.biodiversity_index * (1.0 - loss_frac)).max(0.05);
+    state.ecosystem_health = (state.ecosystem_health * (1.0 - loss_frac * 0.75)).max(0.08);
+    state.net_primary_productivity *= 1.0 - loss_frac * 0.8;
+    state.red_edge_strength *= 1.0 - loss_frac * 0.7;
+    state.extinction_events_count = state.extinction_events_count.saturating_add(1);
+    state.recovery_timer_myr = (4.0 + loss_frac * 22.0) * (1.25 - 0.5 * state.resilience);
+    state.last_extinction_severity = loss_frac;
+    state.last_extinction_cause = cause.to_string();
+    state.dominant_era = BiosphereEra::PostExtinctionRecovery;
+    let class = if loss_frac >= 0.70 {
+        "Big-Five class"
+    } else if loss_frac >= 0.50 {
+        "Major"
+    } else {
+        "Minor"
+    };
+    let note = format!(
+        "Mass Extinction #{} ({class}, {cause}): -{:.0}% biodiversity; recovery ~{:.0} Myr",
+        state.extinction_events_count,
+        loss_frac * 100.0,
+        state.recovery_timer_myr
+    );
+    state.last_transition_note.clone_from(&note);
+    note
 }
 
 fn evaluate_era_transitions(
@@ -261,39 +361,19 @@ pub fn step_biosphere_evolution(
     state.evolutionary_age_myr += f64::from(dt);
 
     let carrying_capacity = compute_carrying_capacity(env);
-    let acute_stress = env.impact_shock.clamp(0.0, 1.0)
-        + if env.surface_temp_k > 355.0 || env.surface_temp_k < 215.0 {
-            0.45
-        } else {
-            0.0
-        }
-        + if env.ocean_coverage_frac < 0.03 && state.dominant_era != BiosphereEra::Abiotic {
-            0.55
-        } else {
-            0.0
-        };
+    let (acute_stress, cause) = acute_stress_with_cause(state, env);
 
     let mut milestone: Option<String> = None;
     if acute_stress >= 0.55 && state.biodiversity_index >= 0.20 && state.recovery_timer_myr <= 0.0 {
-        let loss_frac = (acute_stress * 0.55).clamp(0.30, 0.80);
-        state.biodiversity_index = (state.biodiversity_index * (1.0 - loss_frac)).max(0.05);
-        state.ecosystem_health = (state.ecosystem_health * (1.0 - loss_frac * 0.75)).max(0.08);
-        state.net_primary_productivity *= 1.0 - loss_frac * 0.8;
-        state.red_edge_strength *= 1.0 - loss_frac * 0.7;
-        state.extinction_events_count = state.extinction_events_count.saturating_add(1);
-        state.recovery_timer_myr = 8.0;
-        state.dominant_era = BiosphereEra::PostExtinctionRecovery;
-        let note = format!(
-            "Mass Extinction #{}: -{:.0}% biodiversity (stress {:.2})",
-            state.extinction_events_count,
-            loss_frac * 100.0,
-            acute_stress
-        );
-        state.last_transition_note.clone_from(&note);
-        milestone = Some(note);
+        milestone = Some(apply_mass_extinction(state, env, acute_stress, cause));
     }
 
     let relax = (dt * 0.22).clamp(0.002, 0.35);
+    let resilience_target = (0.15
+        + 0.60 * state.biodiversity_index
+        + 0.04 * state.extinction_events_count.min(5) as f32)
+        .clamp(0.10, 0.95);
+    state.resilience += (resilience_target - state.resilience) * (relax * 0.5);
     state.ecosystem_health += (carrying_capacity.clamp(0.0, 1.0) - state.ecosystem_health) * relax;
     if state.recovery_timer_myr > 0.0 {
         state.recovery_timer_myr = (state.recovery_timer_myr - dt).max(0.0);

@@ -454,7 +454,7 @@ fn update_time_warp_diagnostics(
     energy_monitor: &EnergyMonitor,
     config: &SimulationConfig,
     sim_time: &SimTime,
-    opt_benchmark: Option<&crate::game::diagnostics::LivePerformanceBenchmark>,
+    extra_block: &str,
 ) {
     let speed_str = time_warp.human_readable_speed();
     let clock_str = sim_time.format_visual_clock();
@@ -479,8 +479,6 @@ fn update_time_warp_diagnostics(
         format!("{:.2}x", config.size_exaggeration)
     };
 
-    let bench_block = opt_benchmark.map_or_default(|b| format!("\n{}", b.format_hud_summary()));
-
     set_text_if_changed(
         text,
         format!(
@@ -498,9 +496,17 @@ fn update_time_warp_diagnostics(
             config.accretion_rate_multiplier,
             drift_pct,
             sim_time.step_count,
-            bench_block,
+            extra_block,
         ),
     );
+}
+
+fn hud_extra_block(
+    bench: Option<&crate::game::diagnostics::LivePerformanceBenchmark>,
+    hood: Option<&crate::simulation::scenarios::StellarNeighborhoodState>,
+) -> String {
+    let b = bench.map_or_default(|b| format!("\n{}", b.format_hud_summary()));
+    b + &hood.map_or_default(|n| format!("\n{}", n.format_hud_summary()))
 }
 
 fn update_bottom_timer(
@@ -872,6 +878,7 @@ pub fn update_hud(
         opt_audio,
         opt_visibility,
         opt_benchmark,
+        opt_hood,
     ): (
         Res<Time>,
         Res<SimTime>,
@@ -884,6 +891,7 @@ pub fn update_hud(
         Option<Res<crate::game::audio::CosmicAudioState>>,
         Option<Res<HudVisibilityState>>,
         Option<Res<crate::game::diagnostics::LivePerformanceBenchmark>>,
+        Option<Res<crate::simulation::scenarios::StellarNeighborhoodState>>,
     ),
     player_state: Res<PlayerInteractionState>,
     mut toast: ResMut<NotificationToast>,
@@ -942,7 +950,7 @@ pub fn update_hud(
             &energy_monitor,
             &config,
             &sim_time,
-            opt_benchmark.as_deref(),
+            &hud_extra_block(opt_benchmark.as_deref(), opt_hood.as_deref()),
         );
     }
     for (mut text, marker) in &mut text_queries.bottom_timer {

@@ -253,3 +253,49 @@ fn biosphere_evolution_progresses_through_goe_complex_life_extinction_and_biosig
     assert_ne!(evo.dominant_era, BiosphereEra::PostExtinctionRecovery);
     assert!(evo.ecosystem_health > 0.65);
 }
+
+#[test]
+fn mass_extinctions_scale_with_resilience_cause_and_recovery_time() {
+    use protostellar::simulation::biology::{
+        BiosphereEnvironmentInput, BiosphereEra, BiosphereEvolutionState, step_biosphere_evolution,
+    };
+
+    let healthy = |resilience: f32| BiosphereEvolutionState {
+        dominant_era: BiosphereEra::ComplexMulticellular,
+        biodiversity_index: 0.80,
+        ecosystem_health: 0.85,
+        net_primary_productivity: 0.90,
+        resilience,
+        ..Default::default()
+    };
+    let impact_env = BiosphereEnvironmentInput {
+        surface_temp_k: 288.0,
+        ocean_coverage_frac: 0.40,
+        volcanic_activity: 0.5,
+        impact_shock: 0.9,
+        stellar_flux_earth: 1.0,
+        industrial_pollution_ppm: 0.0,
+        habitability_score: 0.90,
+    };
+
+    // Fragile vs resilient biospheres under the same impact.
+    let mut fragile = healthy(0.10);
+    let mut robust = healthy(0.90);
+    step_biosphere_evolution(&mut fragile, &impact_env, 0.5);
+    step_biosphere_evolution(&mut robust, &impact_env, 0.5);
+    assert!(fragile.last_extinction_severity > robust.last_extinction_severity);
+    assert!(fragile.recovery_timer_myr > robust.recovery_timer_myr);
+    assert_eq!(fragile.last_extinction_cause, "Impact Winter");
+    assert_eq!(fragile.dominant_era, BiosphereEra::PostExtinctionRecovery);
+
+    // Flood-basalt volcanism triggers its own extinction with the right cause.
+    let mut traps = healthy(0.4);
+    let volcanic_env = BiosphereEnvironmentInput {
+        impact_shock: 0.0,
+        volcanic_activity: 2.0,
+        ..impact_env
+    };
+    let note = step_biosphere_evolution(&mut traps, &volcanic_env, 0.5).expect("extinction note");
+    assert!(note.contains("Mass Extinction") && note.contains("Flood-Basalt Volcanism"));
+    assert!(traps.format_telemetry().contains("Resilience"));
+}
