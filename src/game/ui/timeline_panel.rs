@@ -113,6 +113,8 @@ pub fn format_timeline_comparison_text(tree: &TimelineBranchTree) -> String {
          Total Bodies    | {:>10} | {:>10} | {:>+9}\n\
          Planets / Moons | {:>4}P / {:>2}M | {:>4}P / {:>2}M | {:>+3}P / {:>+2}M\n\
          Habitable / Civ | {:>4}H / {:>2}C | {:>4}H / {:>2}C | {:>+3}H / {:>+2}C\n\
+         Bio Health / Div| {:>3}W {:>3.0}%/{:>3.0}% | {:>3}W {:>3.0}%/{:>3.0}% | {:+.0}%/{:+.0}%\n\
+         Extinctions     | {:>10} | {:>10} | {:>+9}\n\
          Max Kardashev   | {:>10.2} | {:>10.2} | {:>+9.2}\n\
          Mean Eccentric. | {:>10.4} | {:>10.4} | {:>+9.4}\n\
          {body_diff}",
@@ -138,6 +140,17 @@ pub fn format_timeline_comparison_text(tree: &TimelineBranchTree) -> String {
         b.summary.total_civilizations,
         d.habitable_delta,
         d.civ_delta,
+        a.summary.evolved_worlds,
+        a.summary.mean_ecosystem_health * 100.0,
+        a.summary.mean_biodiversity * 100.0,
+        b.summary.evolved_worlds,
+        b.summary.mean_ecosystem_health * 100.0,
+        b.summary.mean_biodiversity * 100.0,
+        d.mean_ecosystem_health_delta * 100.0,
+        d.mean_biodiversity_delta * 100.0,
+        a.summary.total_extinctions,
+        b.summary.total_extinctions,
+        d.total_extinctions_delta,
         a.summary.max_kardashev,
         b.summary.max_kardashev,
         d.max_kardashev_delta,
@@ -169,14 +182,78 @@ fn format_body_level_diff(
         .collect();
 
     let mut biggest_temp: Option<(&str, f64, f64)> = None;
+    let mut biosphere_changes = Vec::new();
     for ba in &a.save_data.bodies {
-        if !ba.body_type.is_planet() {
+        if !ba.body_type.is_planet()
+            && ba.body_type != crate::simulation::components::BodyType::Moon
+        {
             continue;
         }
-        if let Some(bb) = b.save_data.bodies.iter().find(|bb| bb.name == ba.name) {
+        if let Some(bb) = b
+            .save_data
+            .bodies
+            .iter()
+            .find(|bb| match (ba.save_id, bb.save_id) {
+                (Some(a_id), Some(b_id)) => a_id == b_id,
+                _ => ba.name == bb.name,
+            })
+        {
             let delta = (bb.temperature - ba.temperature).abs();
             if delta >= 1.0 && biggest_temp.is_none_or(|(_, ta, tb)| delta > (tb - ta).abs()) {
                 biggest_temp = Some((ba.name.as_str(), ba.temperature, bb.temperature));
+            }
+            let evo_a = a.save_data.biosphere_evolution_for_body(ba);
+            let evo_b = b.save_data.biosphere_evolution_for_body(bb);
+            if let (Some(evo_a), Some(evo_b)) = (evo_a, evo_b) {
+                let health_delta = evo_b.ecosystem_health - evo_a.ecosystem_health;
+                let biodiversity_delta = evo_b.biodiversity_index - evo_a.biodiversity_index;
+                if evo_a.dominant_era != evo_b.dominant_era
+                    || evo_a.extinction_events_count != evo_b.extinction_events_count
+                    || health_delta.abs() >= 0.05
+                    || biodiversity_delta.abs() >= 0.05
+                {
+                    let mut change = format!(
+                        "{} {}→{}",
+                        ba.name,
+                        evo_a.dominant_era.label(),
+                        evo_b.dominant_era.label()
+                    );
+                    if health_delta.abs() >= 0.05 {
+                        let _ = write!(
+                            change,
+                            ", health {:.0}%→{:.0}%",
+                            evo_a.ecosystem_health * 100.0,
+                            evo_b.ecosystem_health * 100.0
+                        );
+                    }
+                    if biodiversity_delta.abs() >= 0.05 {
+                        let _ = write!(
+                            change,
+                            ", biodiversity {:.0}%→{:.0}%",
+                            evo_a.biodiversity_index * 100.0,
+                            evo_b.biodiversity_index * 100.0
+                        );
+                    }
+                    if evo_a.extinction_events_count != evo_b.extinction_events_count {
+                        let _ = write!(
+                            change,
+                            ", extinctions {:+}",
+                            i64::from(evo_b.extinction_events_count)
+                                - i64::from(evo_a.extinction_events_count)
+                        );
+                    }
+                    biosphere_changes.push(change);
+                }
+            } else if evo_a.is_some() != evo_b.is_some() {
+                biosphere_changes.push(format!(
+                    "{} biosphere evolution {}",
+                    ba.name,
+                    if evo_b.is_some() {
+                        "began"
+                    } else {
+                        "state unavailable"
+                    }
+                ));
             }
         }
     }
@@ -196,8 +273,23 @@ fn format_body_level_diff(
             tb - ta
         ));
     }
+    if !biosphere_changes.is_empty() {
+        parts.push(format!(
+            "Biosphere changes: {}",
+            biosphere_changes
+                .iter()
+                .take(3)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
+        if biosphere_changes.len() > 3 {
+            parts.push(format!("+{} more worlds", biosphere_changes.len() - 3));
+        }
+    }
     if parts.is_empty() {
-        "BODY DIFF: Same worlds preserved (no mergers/ejections or major temp shifts).".to_string()
+        "BODY DIFF: No body losses, gains, major temperature shifts, or biosphere changes."
+            .to_string()
     } else {
         format!("BODY DIFF: {}", parts.join(" | "))
     }
@@ -229,7 +321,20 @@ pub fn format_timeline_causal_text(
         let cause_str = if ev.cause_ids.is_empty() {
             String::new()
         } else {
-            let joined: Vec<String> = ev.cause_ids.iter().map(|c| format!("#{c}")).collect();
+            let joined: Vec<String> = ev
+                .cause_ids
+                .iter()
+                .map(|cause_id| {
+                    causal
+                        .events
+                        .iter()
+                        .find(|cause| cause.id == *cause_id)
+                        .map_or_else(
+                            || format!("#{cause_id}"),
+                            |cause| format!("#{} {}", cause.id, cause.title),
+                        )
+                })
+                .collect();
             format!(" ← caused by {}", joined.join(", "))
         };
         let _ = writeln!(

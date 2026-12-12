@@ -105,6 +105,7 @@ fn sanitize_legacy_body_thermal_state(
 pub(super) fn spawn_saved_body(
     commands: &mut Commands,
     save: &CelestialBodySave,
+    biosphere_evolution: Option<&crate::simulation::biology::BiosphereEvolutionState>,
     star: StellarIrradiance,
     save_version: u32,
     is_multi_star: bool,
@@ -148,6 +149,9 @@ pub(super) fn spawn_saved_body(
     }
     if let Some(bio) = save.biosphere {
         cmd.insert(bio);
+    }
+    if let Some(bio_evolution) = biosphere_evolution {
+        cmd.insert(bio_evolution.clone());
     }
     if let Some(em) = save.electromagnetic {
         cmd.insert(em);
@@ -706,6 +710,7 @@ pub(super) fn spawn_and_link_saved_bodies(
         let ent = spawn_saved_body(
             commands,
             body_save,
+            save_data.biosphere_evolution_for_body(body_save),
             star_irrad,
             save_data.version,
             is_multi_star,

@@ -30,6 +30,8 @@ mod body_visuals;
 mod camera;
 #[path = "simulation_tests/camera_monotonicity.rs"]
 mod camera_monotonicity;
+#[path = "simulation_tests/campaign_consequences.rs"]
+mod campaign_consequences;
 #[path = "simulation_tests/campaign_tests.rs"]
 mod campaign_tests;
 #[path = "simulation_tests/circumplanetary_moons.rs"]

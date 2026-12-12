@@ -1,5 +1,6 @@
 //! Campaign mode, scenario objectives, and mission progress evaluation.
 
+pub mod consequences;
 pub mod galaxy_map;
 pub mod missions;
 pub mod systems;
@@ -7,6 +8,7 @@ pub mod types;
 
 use bevy::prelude::*;
 
+pub use consequences::*;
 pub use galaxy_map::*;
 pub use missions::*;
 pub use systems::*;
@@ -26,6 +28,7 @@ impl Plugin for CampaignPlugin {
                 Update,
                 (
                     handle_start_campaign_mission,
+                    apply_pending_campaign_modifiers_system.after(handle_start_campaign_mission),
                     handle_launch_galaxy_expedition_system
                         .before(
                             crate::simulation::serialization::handle_clipboard_seed_import_events,

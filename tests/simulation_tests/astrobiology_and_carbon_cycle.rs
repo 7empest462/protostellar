@@ -299,3 +299,50 @@ fn mass_extinctions_scale_with_resilience_cause_and_recovery_time() {
     assert!(note.contains("Mass Extinction") && note.contains("Flood-Basalt Volcanism"));
     assert!(traps.format_telemetry().contains("Resilience"));
 }
+
+#[test]
+fn complete_biosphere_collapse_is_recorded_as_sterilization_event() {
+    use protostellar::simulation::biology::{
+        BiosphereEnvironmentInput, BiosphereEra, BiosphereEvolutionState, step_biosphere_evolution,
+    };
+    use protostellar::simulation::timeline::{CausalEventCategory, CausalEventGraph};
+
+    let mut state = BiosphereEvolutionState {
+        dominant_era: BiosphereEra::ComplexMulticellular,
+        ecosystem_health: 0.10,
+        biodiversity_index: 0.15,
+        net_primary_productivity: 0.10,
+        ..Default::default()
+    };
+    let hostile_environment = BiosphereEnvironmentInput {
+        surface_temp_k: 400.0,
+        ocean_coverage_frac: 0.0,
+        volcanic_activity: 0.0,
+        impact_shock: 0.0,
+        stellar_flux_earth: 3.0,
+        industrial_pollution_ppm: 0.0,
+        habitability_score: 0.0,
+    };
+
+    let note = (0..40)
+        .find_map(|_| step_biosphere_evolution(&mut state, &hostile_environment, 0.5))
+        .expect("Collapse should emit a sterilization transition");
+    assert!(note.contains("Complete biosphere sterilization"));
+    assert_eq!(state.dominant_era, BiosphereEra::Abiotic);
+
+    let mut causal = CausalEventGraph::default();
+    protostellar::simulation::biology::biosphere_evolution::record_biosphere_timeline_event(
+        &mut causal,
+        1_000_000.0,
+        "Main",
+        "Gaia",
+        &state,
+        &note,
+        None,
+    );
+    assert_eq!(
+        causal.events[0].category,
+        CausalEventCategory::BiosphereSterilization
+    );
+    assert!(causal.events[0].detail.contains("Ecosystem health"));
+}

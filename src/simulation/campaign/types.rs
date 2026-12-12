@@ -195,6 +195,13 @@ pub struct CampaignState {
     pub flyby_visited_entities: BTreeSet<Entity>,
     pub stable_biosphere_years: f64,
     pub evacuated_probe_count: usize,
+    /// Persistent branching storyline chronicle carried across chapters.
+    #[serde(default)]
+    pub chronicle: super::consequences::CampaignChronicle,
+    /// Deferred modifiers applied to newly spawned entities on the frame after a chapter launch.
+    #[serde(skip)]
+    #[reflect(ignore)]
+    pub pending_chapter_modifiers: Option<super::consequences::CampaignModifiers>,
 }
 
 impl CampaignState {

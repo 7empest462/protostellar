@@ -93,6 +93,37 @@ pub struct SystemSaveData {
     /// Deterministic seed, version, and branch metadata for reproducible replay & branching.
     #[serde(default)]
     pub run_metadata: DeterministicRunMetadata,
+    /// Per-body biosphere evolution data, kept at the end for postcard schema compatibility.
+    #[serde(default)]
+    pub biosphere_evolution: Vec<BiosphereEvolutionSave>,
+}
+
+/// Biosphere evolution state associated with a saved body without changing body record layout.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BiosphereEvolutionSave {
+    #[serde(default)]
+    pub body_save_id: Option<u64>,
+    pub body_name: String,
+    pub state: crate::simulation::biology::BiosphereEvolutionState,
+}
+
+impl SystemSaveData {
+    /// Looks up a body's saved evolution state by persistent ID, falling back to its name.
+    #[must_use]
+    pub fn biosphere_evolution_for_body(
+        &self,
+        body: &CelestialBodySave,
+    ) -> Option<&crate::simulation::biology::BiosphereEvolutionState> {
+        self.biosphere_evolution
+            .iter()
+            .find(|saved| body.save_id.is_some() && saved.body_save_id == body.save_id)
+            .or_else(|| {
+                self.biosphere_evolution
+                    .iter()
+                    .find(|saved| saved.body_name == body.name)
+            })
+            .map(|saved| &saved.state)
+    }
 }
 
 /// Serializable snapshot of active campaign mission progress and persistent visited-world IDs.

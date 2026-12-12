@@ -747,6 +747,7 @@ pub enum UiButtonAction {
     ToggleSettingsPanel,
     ToggleNeighborhoodPanel,
     TriggerNeighborSupernova,
+    ToggleCampaignConnectedMode,
     CycleTemperatureUnit,
     CycleDistanceUnit,
     CycleSpacecraftFailureMode,

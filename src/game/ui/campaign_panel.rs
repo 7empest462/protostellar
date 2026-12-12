@@ -4,7 +4,8 @@ use bevy::prelude::*;
 
 use super::types::*;
 use crate::simulation::campaign::{
-    CampaignMissionId, CampaignState, MissionObjective, MissionStatus,
+    CAMPAIGN_CHAPTER_ORDER, CampaignChronicle, CampaignMissionId, CampaignState, MissionObjective,
+    MissionStatus,
 };
 
 #[derive(Resource, Default)]
@@ -138,9 +139,11 @@ fn spawn_campaign_tracker_panel(root: &mut ChildSpawnerCommands) {
 fn spawn_mission_card(
     col: &mut ChildSpawnerCommands,
     mission: CampaignMissionId,
-    active_mission: Option<CampaignMissionId>,
+    state: &CampaignState,
 ) {
-    let is_active = active_mission == Some(mission);
+    let is_active = state.active_mission == Some(mission);
+    let chapter_num = CampaignChronicle::chapter_number(mission);
+    let record = state.chronicle.records.get(&mission);
     let (card_bg, card_border) = if is_active {
         (
             Color::srgba(0.08, 0.04, 0.16, 0.90),
@@ -172,7 +175,11 @@ fn spawn_mission_card(
         })
         .with_children(|top| {
             top.spawn((
-                Text::new(format!("{} // {}", mission.title(), mission.difficulty())),
+                Text::new(format!(
+                    "Ch. {chapter_num}: {} // {}",
+                    mission.title(),
+                    mission.difficulty()
+                )),
                 TextFont {
                     font_size: FontSize::Px(11.5),
                     ..default()
@@ -199,6 +206,21 @@ fn spawn_mission_card(
             },
             TextColor(Color::srgb(0.75, 0.80, 0.90)),
         ));
+
+        if let Some(rec) = record {
+            card.spawn((
+                Text::new(format!(
+                    "✓ Branch: {} — {}",
+                    rec.branch.label(),
+                    rec.branch.consequence_summary()
+                )),
+                TextFont {
+                    font_size: FontSize::Px(9.8),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.45, 0.96, 0.72)),
+            ));
+        }
 
         // Row 3: Action Buttons
         card.spawn(Node {
@@ -306,14 +328,39 @@ fn rebuild_tracker_content(
             ));
 
             if state.reward_claimed {
-                col.spawn((
-                    Text::new("✓ Reward Claimed"),
-                    TextFont {
-                        font_size: FontSize::Px(10.0),
-                        ..default()
-                    },
-                    TextColor(Color::srgb(0.40, 0.80, 0.50)),
-                ));
+                if let Some(rec) = state.chronicle.records.get(&mission) {
+                    col.spawn((
+                        Text::new(format!(
+                            "Branch: {} ({})",
+                            rec.branch.label(),
+                            rec.branch.consequence_summary()
+                        )),
+                        TextFont {
+                            font_size: FontSize::Px(9.5),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.50, 0.95, 0.80)),
+                    ));
+                }
+                if let Some(next_m) = CampaignChronicle::next_chapter(mission) {
+                    let next_ch = CampaignChronicle::chapter_number(next_m);
+                    create_compact_button(
+                        col,
+                        UiButtonAction::StartCampaignMission(next_m),
+                        &format!("▶ CONTINUE CH. {next_ch}: {}", next_m.title()),
+                        Color::srgba(0.14, 0.08, 0.28, 0.95),
+                        Color::srgb(0.90, 0.65, 1.0),
+                    );
+                } else {
+                    col.spawn((
+                        Text::new("✓ Chronicle Complete & Reward Claimed"),
+                        TextFont {
+                            font_size: FontSize::Px(10.0),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.40, 0.85, 0.55)),
+                    ));
+                }
             } else {
                 create_compact_button(
                     col,
@@ -443,6 +490,8 @@ fn compute_campaign_objectives_hash(campaign_state: &CampaignState) -> u64 {
     let mut h = (campaign_state.status as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     h ^= u64::from(campaign_state.reward_claimed) << 8;
     h ^= u64::from(campaign_state.failure_reason.is_some()) << 9;
+    h ^= u64::from(campaign_state.chronicle.connected_mode) << 10;
+    h ^= (campaign_state.chronicle.records.len() as u64) << 12;
     h ^= (campaign_state.objectives.len() as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     for (idx, obj) in campaign_state.objectives.iter().enumerate() {
         let q_val = (obj.current_value * 100.0).round() as i64;
@@ -517,15 +566,36 @@ pub fn update_campaign_ui(
             if matches!(elem, CampaignPanelElement::ModalContent) {
                 commands.entity(entity).despawn_children();
                 commands.entity(entity).with_children(|col| {
-                    let missions = [
-                        CampaignMissionId::TheStellarForge,
-                        CampaignMissionId::GenesisWorld,
-                        CampaignMissionId::TheGrandTour,
-                        CampaignMissionId::Exodus,
-                        CampaignMissionId::SolarTwilight,
-                    ];
-                    for m in missions {
-                        spawn_mission_card(col, m, campaign_state.active_mission);
+                    col.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(8.0),
+                        ..default()
+                    })
+                    .with_children(|bar| {
+                        bar.spawn((
+                            Text::new(campaign_state.chronicle.format_summary()),
+                            TextFont {
+                                font_size: FontSize::Px(10.0),
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.65, 0.90, 1.0)),
+                        ));
+                        create_compact_button(
+                            bar,
+                            UiButtonAction::ToggleCampaignConnectedMode,
+                            if campaign_state.chronicle.connected_mode {
+                                "🔗 Connected: ON"
+                            } else {
+                                "🔓 Standalone"
+                            },
+                            Color::srgba(0.10, 0.14, 0.24, 0.90),
+                            Color::srgb(0.60, 0.90, 1.0),
+                        );
+                    });
+                    for m in CAMPAIGN_CHAPTER_ORDER {
+                        spawn_mission_card(col, m, &campaign_state);
                     }
                 });
             }

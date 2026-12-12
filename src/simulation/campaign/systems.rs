@@ -183,9 +183,12 @@ pub fn handle_start_campaign_mission(
         campaign_state.flyby_visited_entities.clear();
         campaign_state.stable_biosphere_years = 0.0;
         campaign_state.evacuated_probe_count = 0;
+        let mods = campaign_state.chronicle.modifiers_for_chapter(mission_id);
+        campaign_state.pending_chapter_modifiers = Some(mods);
 
         if let Some(ref mut t) = toast {
-            t.message = format!("🎯 CAMPAIGN MISSION LAUNCHED // {}", mission_id.title());
+            let ch = super::consequences::CampaignChronicle::chapter_number(mission_id);
+            t.message = format!("🎯 CHAPTER {ch} LAUNCHED // {}", mission_id.title());
             t.timer = 5.0;
         }
     }
@@ -227,6 +230,7 @@ pub fn evaluate_campaign_objectives(
     probes_query: Query<(Entity, &CelestialBody, &SimPosition, &SpaceProbe)>,
     mut complete_events: MessageWriter<CampaignMissionCompletedEvent>,
     mut fail_events: MessageWriter<CampaignMissionFailedEvent>,
+    mut unlocked_techs: Option<ResMut<crate::simulation::economy::UnlockedTechs>>,
 ) {
     if !campaign_state.is_mission_active() || (time_warp.is_paused && !time_warp.step_once) {
         return;
@@ -260,6 +264,7 @@ pub fn evaluate_campaign_objectives(
         mission_id,
         &mut campaign_state,
         &mut science_data,
+        unlocked_techs.as_deref_mut(),
         &mut complete_events,
         &mut fail_events,
     );
@@ -621,6 +626,7 @@ fn check_mission_completion(
     mission: CampaignMissionId,
     state: &mut CampaignState,
     science_data: &mut ScienceData,
+    unlocked_techs: Option<&mut crate::simulation::economy::UnlockedTechs>,
     complete_events: &mut MessageWriter<CampaignMissionCompletedEvent>,
     fail_events: &mut MessageWriter<CampaignMissionFailedEvent>,
 ) {
@@ -641,6 +647,33 @@ fn check_mission_completion(
         state.status = MissionStatus::Victory;
         state.completed_missions.insert(mission);
 
+        let primary_metric = match mission {
+            CampaignMissionId::TheStellarForge => state
+                .objectives
+                .iter()
+                .find(|o| o.id == "forge_mass")
+                .map_or(0.08, |o| o.current_value),
+            CampaignMissionId::GenesisWorld => state
+                .objectives
+                .iter()
+                .find(|o| o.id == "genesis_oceans")
+                .map_or(0.20, |o| o.current_value),
+            _ => 0.0,
+        };
+        let branch = super::consequences::classify_chapter_outcome(
+            mission,
+            state.elapsed_mission_years,
+            primary_metric,
+            state.evacuated_probe_count,
+        );
+        let surviving = state.evacuated_probe_count.max(1) as u32;
+        state
+            .chronicle
+            .record_outcome(mission, branch, state.elapsed_mission_years, surviving);
+        if let Some(techs) = unlocked_techs {
+            state.chronicle.apply_tech_unlocks(techs);
+        }
+
         if !state.reward_claimed {
             let reward = mission.reward_science();
             science_data.points += reward;
@@ -651,6 +684,69 @@ fn check_mission_completion(
                 mission,
                 science_reward: reward,
             });
+        }
+    }
+}
+
+/// Applies deferred [`CampaignModifiers`] from completed prior chapters once newly spawned chapter
+/// entities exist in the ECS world.
+#[allow(
+    clippy::type_complexity,
+    reason = "Applies connected-campaign carry-over modifiers across spawned stars, worlds, civs, and probes"
+)]
+pub fn apply_pending_campaign_modifiers_system(
+    mut campaign_state: ResMut<CampaignState>,
+    mut science_data: Option<ResMut<ScienceData>>,
+    mut unlocked_techs: Option<ResMut<crate::simulation::economy::UnlockedTechs>>,
+    mut stars: Query<&mut Luminosity, With<CentralStar>>,
+    mut worlds: Query<(
+        Option<&mut VolatileInventory>,
+        Option<&mut crate::simulation::biology::types::CivilizationState>,
+        Option<&mut crate::simulation::biology::BiosphereEvolutionState>,
+    )>,
+    mut probes: Query<&mut SpaceProbe>,
+) {
+    let Some(mods) = campaign_state.pending_chapter_modifiers.take() else {
+        return;
+    };
+    if let Some(ref mut techs) = unlocked_techs {
+        campaign_state.chronicle.apply_tech_unlocks(techs);
+    }
+    if mods.starting_science_bonus > 0.0
+        && let Some(ref mut sci) = science_data
+    {
+        sci.add_science(mods.starting_science_bonus);
+    }
+    if (mods.star_luminosity_mult - 1.0).abs() > 1e-4 {
+        for mut lum in &mut stars {
+            lum.0 *= mods.star_luminosity_mult;
+        }
+    }
+    for (opt_vol, opt_civ, opt_evo) in &mut worlds {
+        if let Some(mut vol) = opt_vol
+            && (mods.volatile_bonus_mult - 1.0).abs() > 1e-4
+        {
+            vol.delivered_water_m_earth *= f64::from(mods.volatile_bonus_mult);
+            vol.ocean_coverage_frac = (vol.ocean_coverage_frac * mods.volatile_bonus_mult).min(1.0);
+        }
+        if let Some(mut civ) = opt_civ {
+            civ.mineral_stockpile =
+                (civ.mineral_stockpile * mods.mineral_stockpile_mult).clamp(5.0, 10_000.0);
+            civ.stability = (civ.stability + mods.civ_stability_bonus).clamp(0.05, 1.0);
+            civ.kardashev_level = (civ.kardashev_level + mods.civ_kardashev_bonus).clamp(0.4, 2.2);
+            civ.defense_readiness =
+                (civ.defense_readiness + mods.civ_defense_bonus).clamp(0.0, 1.0);
+        }
+        if let Some(mut evo) = opt_evo
+            && mods.biosphere_resilience_bonus > 0.0
+        {
+            evo.resilience = (evo.resilience + mods.biosphere_resilience_bonus).clamp(0.1, 0.98);
+        }
+    }
+    if (mods.probe_dv_mult - 1.0).abs() > 1e-4 {
+        for mut probe in &mut probes {
+            probe.mcc_delta_v_remaining_kms =
+                (probe.mcc_delta_v_remaining_kms.max(4.0) * mods.probe_dv_mult).min(40.0);
         }
     }
 }

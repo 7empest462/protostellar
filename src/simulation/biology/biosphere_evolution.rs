@@ -204,6 +204,59 @@ pub struct BiosphereEnvironmentInput {
     pub habitability_score: f32,
 }
 
+/// Records a named-world biosphere milestone and its ecological state in causal history.
+pub fn record_biosphere_timeline_event(
+    causal: &mut CausalEventGraph,
+    epoch_yr: f64,
+    branch: &str,
+    world_name: &str,
+    state: &BiosphereEvolutionState,
+    note: &str,
+    related_cause: Option<&str>,
+) {
+    let is_mass_extinction = note.contains("Mass Extinction") || note.contains("UV Extinction");
+    let is_sterilization = note.contains("Complete biosphere sterilization");
+    let category = if is_sterilization {
+        CausalEventCategory::BiosphereSterilization
+    } else if is_mass_extinction {
+        CausalEventCategory::MassExtinction
+    } else {
+        CausalEventCategory::BiosphereTransition
+    };
+    let driver = if state.last_extinction_cause.is_empty() {
+        String::new()
+    } else {
+        format!(" | Driver: {}", state.last_extinction_cause)
+    };
+    let detail = format!(
+        "{note} | Era: {} | Ecosystem health: {:.0}% | Biodiversity: {:.0}% | Resilience: {:.0}% | Extinctions: {} | Recovery: {:.1} Myr{driver}",
+        state.dominant_era.label(),
+        state.ecosystem_health * 100.0,
+        state.biodiversity_index * 100.0,
+        state.resilience * 100.0,
+        state.extinction_events_count,
+        state.recovery_timer_myr,
+    );
+    causal.record_event(
+        epoch_yr,
+        branch,
+        category,
+        format!(
+            "{}: {world_name}",
+            if is_sterilization {
+                "Biosphere Sterilized"
+            } else if is_mass_extinction {
+                "Mass Extinction"
+            } else {
+                "Biosphere Transition"
+            }
+        ),
+        detail,
+        world_name.to_string(),
+        related_cause.map(str::to_string),
+    );
+}
+
 fn compute_carrying_capacity(env: &BiosphereEnvironmentInput) -> f32 {
     let thermal_fit = (1.0 - ((env.surface_temp_k - 288.0).abs() / 68.0).powf(1.6)).clamp(0.0, 1.0);
     let ocean_fit = (env.ocean_coverage_frac / 0.25).clamp(0.0, 1.0);
@@ -416,6 +469,7 @@ pub fn step_biosphere_evolution(
             state.red_edge_strength = 0.0;
             state.last_transition_note =
                 "Complete biosphere sterilization following habitable collapse".to_string();
+            milestone = Some(state.last_transition_note.clone());
         } else {
             update_evolving_biosignature_gases(state, relax);
         }
@@ -558,20 +612,7 @@ pub fn update_biosphere_evolution_system(
             let branch = timeline
                 .as_deref()
                 .map_or("Main", |t| t.active_branch.as_str());
-            let cat = if note.contains("Mass Extinction") {
-                CausalEventCategory::Crisis
-            } else {
-                CausalEventCategory::Civilization
-            };
-            cg.record_event(
-                epoch_yr,
-                branch,
-                cat,
-                format!("Biosphere Transition: {}", body.name),
-                note,
-                body.name.clone(),
-                None,
-            );
+            record_biosphere_timeline_event(cg, epoch_yr, branch, &body.name, &evo, &note, None);
         }
 
         // Feed evolving biosphere back into BiosphereState, CarbonSilicateCycleState, and CivilizationState.

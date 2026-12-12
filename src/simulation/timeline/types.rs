@@ -20,6 +20,10 @@ pub struct TimelineSummaryMetrics {
     pub planet_count: usize,
     pub moon_count: usize,
     pub habitable_worlds: usize,
+    pub evolved_worlds: usize,
+    pub mean_ecosystem_health: f32,
+    pub mean_biodiversity: f32,
+    pub total_extinctions: u32,
     pub total_civilizations: usize,
     pub max_kardashev: f32,
     pub mean_eccentricity: f64,
@@ -34,6 +38,10 @@ pub struct TimelineComparisonDelta {
     pub planet_delta: isize,
     pub moon_delta: isize,
     pub habitable_delta: isize,
+    pub evolved_worlds_delta: isize,
+    pub mean_ecosystem_health_delta: f32,
+    pub mean_biodiversity_delta: f32,
+    pub total_extinctions_delta: i64,
     pub civ_delta: isize,
     pub max_kardashev_delta: f32,
     pub mean_eccentricity_delta: f64,
@@ -46,6 +54,10 @@ impl TimelineSummaryMetrics {
         let mut planet_count = 0usize;
         let mut moon_count = 0usize;
         let mut habitable_worlds = 0usize;
+        let mut evolved_worlds = 0usize;
+        let mut ecosystem_health_sum = 0.0_f64;
+        let mut biodiversity_sum = 0.0_f64;
+        let mut total_extinctions = 0_u32;
         let mut total_civilizations = 0usize;
         let mut max_kardashev = 0.0_f32;
         let mut total_mass_solar = 0.0_f64;
@@ -92,6 +104,16 @@ impl TimelineSummaryMetrics {
                 habitable_worlds += 1;
             }
 
+            if (b.body_type.is_planet() || b.body_type == BodyType::Moon)
+                && let Some(evolution) = save.biosphere_evolution_for_body(b)
+            {
+                evolved_worlds += 1;
+                ecosystem_health_sum += f64::from(evolution.ecosystem_health);
+                biodiversity_sum += f64::from(evolution.biodiversity_index);
+                total_extinctions =
+                    total_extinctions.saturating_add(evolution.extinction_events_count);
+            }
+
             if let Some(ref civ) = b.civilization {
                 total_civilizations += 1;
                 max_kardashev = max_kardashev.max(civ.kardashev_level);
@@ -103,12 +125,26 @@ impl TimelineSummaryMetrics {
         } else {
             0.0
         };
+        let mean_ecosystem_health = if evolved_worlds > 0 {
+            (ecosystem_health_sum / evolved_worlds as f64) as f32
+        } else {
+            0.0
+        };
+        let mean_biodiversity = if evolved_worlds > 0 {
+            (biodiversity_sum / evolved_worlds as f64) as f32
+        } else {
+            0.0
+        };
 
         Self {
             body_count: save.bodies.len(),
             planet_count,
             moon_count,
             habitable_worlds,
+            evolved_worlds,
+            mean_ecosystem_health,
+            mean_biodiversity,
+            total_extinctions,
             total_civilizations,
             max_kardashev,
             mean_eccentricity,
@@ -126,6 +162,12 @@ impl TimelineSummaryMetrics {
             moon_delta: other.moon_count.cast_signed() - self.moon_count.cast_signed(),
             habitable_delta: other.habitable_worlds.cast_signed()
                 - self.habitable_worlds.cast_signed(),
+            evolved_worlds_delta: other.evolved_worlds.cast_signed()
+                - self.evolved_worlds.cast_signed(),
+            mean_ecosystem_health_delta: other.mean_ecosystem_health - self.mean_ecosystem_health,
+            mean_biodiversity_delta: other.mean_biodiversity - self.mean_biodiversity,
+            total_extinctions_delta: i64::from(other.total_extinctions)
+                - i64::from(self.total_extinctions),
             civ_delta: other.total_civilizations.cast_signed()
                 - self.total_civilizations.cast_signed(),
             max_kardashev_delta: other.max_kardashev - self.max_kardashev,
@@ -404,9 +446,13 @@ pub enum CausalEventCategory {
     Impact,
     MoonFormation,
     StellarEvolution,
+    StellarNeighborhood,
     RelativisticMerger,
     RocheDisruption,
     AtmosphereStripped,
+    BiosphereTransition,
+    MassExtinction,
+    BiosphereSterilization,
     Crisis,
     Civilization,
     ColonyFounded,
@@ -420,9 +466,13 @@ impl CausalEventCategory {
             Self::Impact => "IMPACT",
             Self::MoonFormation => "MOON",
             Self::StellarEvolution => "STELLAR",
+            Self::StellarNeighborhood => "NEIGHBORHOOD",
             Self::RelativisticMerger => "GW-MERGER",
             Self::RocheDisruption => "ROCHE",
             Self::AtmosphereStripped => "ATMO",
+            Self::BiosphereTransition => "BIOSPHERE",
+            Self::MassExtinction => "EXTINCTION",
+            Self::BiosphereSterilization => "STERILIZATION",
             Self::Crisis => "CRISIS",
             Self::Civilization => "CIV",
             Self::ColonyFounded => "COLONY",
@@ -462,8 +512,8 @@ impl Default for CausalEventGraph {
 }
 
 impl CausalEventGraph {
-    /// Records a causal event and automatically links prior events on the same branch
-    /// that affected `primary_body` or `secondary_body`.
+    /// Records a causal event and links the latest prior event for each involved body
+    /// on the same branch.
     pub fn record_event(
         &mut self,
         epoch_yr: f64,
@@ -475,22 +525,18 @@ impl CausalEventGraph {
         secondary_body: Option<String>,
     ) -> u64 {
         let mut cause_ids = Vec::new();
-        for prev in self.events.iter().rev() {
-            if prev.branch_name != branch_name {
-                continue;
-            }
-            let matches_primary = !primary_body.is_empty()
-                && (prev.primary_body == primary_body
-                    || prev.secondary_body.as_deref() == Some(primary_body.as_str()));
-            let matches_secondary = secondary_body.as_deref().is_some_and(|sec| {
-                !sec.is_empty()
-                    && (prev.primary_body == sec || prev.secondary_body.as_deref() == Some(sec))
-            });
-            if matches_primary || matches_secondary {
-                cause_ids.push(prev.id);
-                if cause_ids.len() >= 2 {
-                    break;
-                }
+        for subject in [Some(primary_body.as_str()), secondary_body.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|subject| !subject.is_empty())
+        {
+            if let Some(previous) = self.events.iter().rev().find(|prev| {
+                prev.branch_name == branch_name
+                    && (prev.primary_body == subject
+                        || prev.secondary_body.as_deref() == Some(subject))
+            }) && !cause_ids.contains(&previous.id)
+            {
+                cause_ids.push(previous.id);
             }
         }
 

@@ -435,7 +435,7 @@ pub fn handle_launch_galaxy_expedition_system(
 
     // 1. Snapshot the current departure system before jumping
     let entity_to_name = collect_entity_name_map(&snap.bodies_query);
-    let bodies = collect_bodies_save(
+    let (bodies, biosphere_evolution) = collect_bodies_save(
         &snap.bodies_query,
         &entity_to_name,
         &snap.phase5_queries.bodies_extra,
@@ -454,6 +454,7 @@ pub fn handle_launch_galaxy_expedition_system(
         probes,
         alfven,
     );
+    save_data.biosphere_evolution = biosphere_evolution;
     save_data.progression = build_progression_save(&snap.phase5_queries);
     save_data.campaign_state = build_campaign_save(&snap.phase5_queries);
     save_data.interstellar_lineage = snap.phase5_queries.progression.5.as_deref().cloned();

@@ -64,6 +64,7 @@ pub(crate) type BodySerializeQuery<'w, 's> = Query<
             Option<&'static PlanetaryBasins>,
             Option<&'static PlanetaryClimate>,
             Option<&'static BiosphereState>,
+            Option<&'static crate::simulation::biology::BiosphereEvolutionState>,
         ),
         (
             Option<&'static ElectromagneticFieldState>,
@@ -311,8 +312,9 @@ pub(crate) fn collect_bodies_save(
     bodies_query: &BodySerializeQuery,
     entity_to_name: &FxHashMap<Entity, String>,
     extra_q: &Phase5BodyComponentsQuery,
-) -> Vec<CelestialBodySave> {
+) -> (Vec<CelestialBodySave>, Vec<BiosphereEvolutionSave>) {
     let mut bodies = Vec::new();
+    let mut biosphere_evolution = Vec::new();
     for (
         ent,
         body,
@@ -324,7 +326,7 @@ pub(crate) fn collect_bodies_save(
         opt_lum,
         opt_comp,
         opt_spin,
-        (opt_diff, opt_vol, opt_ring, opt_basins, opt_clim, opt_bio),
+        (opt_diff, opt_vol, opt_ring, opt_basins, opt_clim, opt_bio, opt_bio_evolution),
         (
             opt_em,
             opt_ign,
@@ -392,12 +394,19 @@ pub(crate) fn collect_bodies_save(
                 .map(Entity::to_bits),
             ..Default::default()
         };
+        if let Some(state) = opt_bio_evolution {
+            biosphere_evolution.push(BiosphereEvolutionSave {
+                body_save_id: Some(ent.to_bits()),
+                body_name: body.name.clone(),
+                state: state.clone(),
+            });
+        }
         extract_extra_body_components(&mut body_save, extra);
         attach_phase5_body_components(&mut body_save, ent, entity_to_name, extra_q);
         bodies.push(body_save);
     }
 
-    bodies
+    (bodies, biosphere_evolution)
 }
 
 pub(crate) fn collect_probes_save(probes_query: &SpaceProbeSaveQuery) -> Vec<SpaceProbeSave> {
@@ -569,7 +578,7 @@ pub fn handle_save_system_events(
     for event in events.read() {
         let path = normalize_save_path(&event.filename);
         let entity_to_name = collect_entity_name_map(&bodies_query);
-        let bodies =
+        let (bodies, biosphere_evolution) =
             collect_bodies_save(&bodies_query, &entity_to_name, &phase5_queries.bodies_extra);
         let probes = collect_probes_save(&phase5_queries.probes);
         let alfven_waves =
@@ -586,6 +595,7 @@ pub fn handle_save_system_events(
             probes,
             alfven_waves,
         );
+        save_data.biosphere_evolution = biosphere_evolution;
         save_data.progression = build_progression_save(&phase5_queries);
         save_data.campaign_state = build_campaign_save(&phase5_queries);
         save_data.interstellar_lineage = phase5_queries.progression.5.as_deref().cloned();
@@ -758,7 +768,7 @@ pub fn handle_clipboard_seed_export_events(
 ) {
     for _ in events.read() {
         let entity_to_name = collect_entity_name_map(&bodies_query);
-        let bodies =
+        let (bodies, biosphere_evolution) =
             collect_bodies_save(&bodies_query, &entity_to_name, &phase5_queries.bodies_extra);
         let probes = collect_probes_save(&phase5_queries.probes);
         let alfven_waves =
@@ -775,6 +785,7 @@ pub fn handle_clipboard_seed_export_events(
             probes,
             alfven_waves,
         );
+        save_data.biosphere_evolution = biosphere_evolution;
         save_data.progression = build_progression_save(&phase5_queries);
         save_data.campaign_state = build_campaign_save(&phase5_queries);
         save_data.interstellar_lineage = phase5_queries.progression.5.as_deref().cloned();

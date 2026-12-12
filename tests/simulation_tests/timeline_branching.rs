@@ -9,7 +9,7 @@ use protostellar::game::ui::timeline_panel::{
 use protostellar::game::ui::{
     ActiveModalKind, ModalPanelStates, PlanetBuilderState, TelemetryPanelState,
 };
-use protostellar::simulation::biology::CivilizationState;
+use protostellar::simulation::biology::{BiosphereEvolutionState, CivilizationState};
 use protostellar::simulation::components::*;
 use protostellar::simulation::resources::*;
 use protostellar::simulation::serialization::{
@@ -70,6 +70,23 @@ fn make_test_save(epoch_yr: f64, include_colony_moon: bool) -> SystemSaveData {
             scenario_id: "solar_nebula_mmsn".into(),
             ..Default::default()
         },
+        biosphere_evolution: vec![
+            protostellar::simulation::serialization::BiosphereEvolutionSave {
+                body_save_id: None,
+                body_name: "Earth".into(),
+                state: BiosphereEvolutionState {
+                    ecosystem_health: if epoch_yr < 100.0 { 0.85 } else { 0.45 },
+                    biodiversity_index: if epoch_yr < 100.0 { 0.75 } else { 0.30 },
+                    extinction_events_count: if epoch_yr < 100.0 { 0 } else { 2 },
+                    dominant_era: if epoch_yr < 100.0 {
+                        protostellar::simulation::biology::BiosphereEra::ComplexMulticellular
+                    } else {
+                        protostellar::simulation::biology::BiosphereEra::PostExtinctionRecovery
+                    },
+                    ..default()
+                },
+            },
+        ],
         ..Default::default()
     }
 }
@@ -96,6 +113,10 @@ fn timeline_snapshot_metrics_and_branch_comparison_deltas() {
     assert_eq!(delta.body_delta, 1);
     assert_eq!(delta.moon_delta, 1);
     assert_eq!(delta.civ_delta, 1);
+    assert_eq!(delta.evolved_worlds_delta, 0);
+    assert!((delta.mean_ecosystem_health_delta + 0.40).abs() < 1e-6);
+    assert!((delta.mean_biodiversity_delta + 0.45).abs() < 1e-6);
+    assert_eq!(delta.total_extinctions_delta, 2);
     assert!((delta.max_kardashev_delta - 0.14).abs() < 1e-4);
 
     // DeterministicRunMetadata round-trip check
@@ -103,6 +124,10 @@ fn timeline_snapshot_metrics_and_branch_comparison_deltas() {
     let decoded: SystemSaveData = serde_json::from_str(&json).expect("deserialize SystemSaveData");
     assert_eq!(decoded.run_metadata.seed, 42);
     assert_eq!(decoded.run_metadata.branch_name, "Main");
+    assert_eq!(
+        decoded.biosphere_evolution[0].state.extinction_events_count,
+        2
+    );
 }
 
 #[test]
@@ -135,6 +160,24 @@ fn timeline_causal_graph_auto_links_body_history_and_isolates_branches() {
         "Earth".into(),
         None,
     );
+    let neighborhood_event = causal.record_event(
+        130.0,
+        "Main",
+        CausalEventCategory::StellarNeighborhood,
+        "Nearby Supernova Radiation Pulse".into(),
+        "8 pc progenitor".into(),
+        "Local Neighborhood".into(),
+        None,
+    );
+    let extinction_event = causal.record_event(
+        131.0,
+        "Main",
+        CausalEventCategory::MassExtinction,
+        "Mass Extinction: Earth".into(),
+        "Supernova UV stripped ozone".into(),
+        "Earth".into(),
+        Some("Local Neighborhood".into()),
+    );
 
     assert_eq!(causal.events[0].cause_ids, Vec::<u64>::new());
     assert_eq!(
@@ -146,12 +189,26 @@ fn timeline_causal_graph_auto_links_body_history_and_isolates_branches() {
         causal.events[2].cause_ids.is_empty(),
         "Events on Alt-1 must not falsely link to Main-branch events"
     );
+    let extinction = causal
+        .events
+        .iter()
+        .find(|event| event.id == extinction_event)
+        .expect("Extinction event recorded");
+    assert_eq!(
+        extinction.cause_ids,
+        vec![e2, neighborhood_event],
+        "Ecological events should link the latest event for the world and their external driver"
+    );
 
     let chain = causal.trace_causes_for_body("Earth", 5);
-    assert_eq!(chain.len(), 3);
-    assert_eq!(chain[0].id, e3);
-    assert_eq!(chain[1].id, e2);
-    assert_eq!(chain[2].id, e1);
+    assert_eq!(chain.len(), 4);
+    assert_eq!(chain[0].id, extinction_event);
+    assert_eq!(chain[1].id, e3);
+    assert_eq!(chain[2].id, e2);
+    assert_eq!(chain[3].id, e1);
+    let formatted = format_timeline_causal_text(&causal, Some("Earth"));
+    assert!(formatted.contains("EXTINCTION]"));
+    assert!(formatted.contains("Nearby Supernova Radiation Pulse"));
 }
 
 #[test]
@@ -267,6 +324,15 @@ fn timeline_modal_exclusion_and_ui_formatting() {
     assert!(
         cmp_txt.contains("New in B: Luna"),
         "Body-level diff should report newly formed Luna: {cmp_txt}"
+    );
+    assert!(
+        cmp_txt.contains("Extinctions") && cmp_txt.contains("-40%"),
+        "Comparison should report biosphere health and extinction changes: {cmp_txt}"
+    );
+    assert!(
+        cmp_txt.contains("Biosphere changes:")
+            && cmp_txt.contains("Complex Multicellular Flora & Fauna→Post-Extinction Recovery"),
+        "Comparison should identify the affected world and its biosphere transition: {cmp_txt}"
     );
 
     let mut causal = CausalEventGraph::default();

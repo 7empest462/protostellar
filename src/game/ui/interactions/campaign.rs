@@ -64,6 +64,18 @@ pub fn handle_campaign_action(
             }
             true
         }
+        UiButtonAction::ToggleCampaignConnectedMode => {
+            if let Some(camp_state) = opt_campaign_state {
+                camp_state.chronicle.connected_mode = !camp_state.chronicle.connected_mode;
+                toast.message = if camp_state.chronicle.connected_mode {
+                    "🔗 Connected Campaign Storyline ENABLED (consequences carry over)".to_string()
+                } else {
+                    "🔓 Standalone Mission Replay Mode (consequences disabled)".to_string()
+                };
+                toast.timer = 3.0;
+            }
+            true
+        }
         UiButtonAction::AbandonCampaignMission => {
             if let Some(camp_state) = opt_campaign_state {
                 camp_state.active_mission = None;

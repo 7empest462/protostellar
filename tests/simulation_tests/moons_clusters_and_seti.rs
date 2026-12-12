@@ -250,7 +250,7 @@ fn stellar_neighborhood_nearby_supernova_depletes_ozone_and_stresses_biosphere()
     use protostellar::simulation::resources::TimeWarp;
     use protostellar::simulation::scenarios::{
         NeighborStar, StellarNeighborhoodState, compute_supernova_ozone_depletion,
-        step_stellar_neighborhood, trigger_nearby_supernova, update_stellar_neighborhood_system,
+        step_stellar_neighborhood, update_stellar_neighborhood_system,
     };
 
     // 1. Distance scaling for ozone depletion (Gehrels et al. 2003 calibration)
@@ -303,7 +303,15 @@ fn stellar_neighborhood_nearby_supernova_depletes_ozone_and_stresses_biosphere()
 
     {
         let mut hood = app.world_mut().resource_mut::<StellarNeighborhoodState>();
-        trigger_nearby_supernova(&mut hood, 7.5, 1_000_000.0);
+        hood.neighbors = vec![NeighborStar {
+            name: "Nearby WR Progenitor".into(),
+            distance_pc: 7.5,
+            mass_solar: 20.0,
+            age_myr: 7.99995,
+            ms_lifespan_myr: 8.0,
+            has_gone_supernova: false,
+            supernova_epoch_yr: None,
+        }];
     }
 
     let planet = app
@@ -345,6 +353,32 @@ fn stellar_neighborhood_nearby_supernova_depletes_ozone_and_stresses_biosphere()
         "Severe <10 pc supernova pulse must trigger mass-extinction recovery"
     );
     assert!(evo.extinction_events_count >= 1);
+    assert!(evo.last_extinction_severity > 0.0);
+    assert!(evo.last_extinction_cause.contains("Nearby Supernova"));
+    let causal = app.world().resource::<CausalEventGraph>();
+    let supernova = causal
+        .events
+        .iter()
+        .find(|event| event.category == CausalEventCategory::StellarNeighborhood)
+        .expect("Nearby supernova should be recorded as a neighborhood event");
+    let extinction = causal
+        .events
+        .iter()
+        .find(|event| {
+            event.category == CausalEventCategory::MassExtinction
+                && event.primary_body == "Gaia-Prime"
+        })
+        .expect("Planetary extinction should be recorded as a distinct event");
+    assert!(
+        extinction.cause_ids.contains(&supernova.id),
+        "Supernova must be linked as the cause of the planetary extinction"
+    );
+    let history = protostellar::game::ui::timeline_panel::format_timeline_causal_text(
+        causal,
+        Some("Gaia-Prime"),
+    );
+    assert!(history.contains("EXTINCTION]"));
+    assert!(history.contains("Nearby Supernova Radiation Pulse"));
     assert!(
         app.world()
             .resource::<StellarNeighborhoodState>()

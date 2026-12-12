@@ -729,6 +729,9 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::TriggerNeighborSupernova => {
             "Force the nearest massive neighbor to explode (unpause to watch it swell and flare in the sky)."
         }
+        UiButtonAction::ToggleCampaignConnectedMode => {
+            "Toggle Connected Storyline mode: carry chapter outcomes, tech unlocks, and starting modifiers into downstream chapters."
+        }
         UiButtonAction::CycleTemperatureUnit => {
             "Switch displayed temperatures between Kelvin (K), Celsius (°C), and Fahrenheit (°F)."
         }

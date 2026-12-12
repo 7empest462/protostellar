@@ -60,7 +60,8 @@ pub fn handle_capture_timeline_snapshot_system(
     }
 
     let entity_to_name = collect_entity_name_map(&bodies_query);
-    let bodies = collect_bodies_save(&bodies_query, &entity_to_name, &phase5_queries.bodies_extra);
+    let (bodies, biosphere_evolution) =
+        collect_bodies_save(&bodies_query, &entity_to_name, &phase5_queries.bodies_extra);
     let probes = collect_probes_save(&phase5_queries.probes);
     let alfven_waves =
         collect_standalone_alfven_save(&entity_to_name, &phase5_queries.alfven_waves);
@@ -76,6 +77,7 @@ pub fn handle_capture_timeline_snapshot_system(
         probes,
         alfven_waves,
     );
+    save_data.biosphere_evolution = biosphere_evolution;
     save_data.progression = build_progression_save(&phase5_queries);
     save_data.campaign_state = build_campaign_save(&phase5_queries);
     save_data.interstellar_lineage = phase5_queries.progression.5.as_deref().cloned();

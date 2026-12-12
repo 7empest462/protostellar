@@ -191,7 +191,11 @@ pub fn update_stellar_neighborhood_system(
     sim_time: Option<Res<SimTime>>,
     cluster: Option<Res<ClusterEvolutionState>>,
     mut neighborhood: ResMut<StellarNeighborhoodState>,
-    mut biospheres: Query<(&mut BiosphereState, Option<&mut BiosphereEvolutionState>)>,
+    mut biospheres: Query<(
+        &crate::simulation::components::CelestialBody,
+        &mut BiosphereState,
+        Option<&mut BiosphereEvolutionState>,
+    )>,
     mut causal: Option<ResMut<CausalEventGraph>>,
     timeline: Option<Res<TimelineBranchTree>>,
     mut toast: Option<ResMut<NotificationToast>>,
@@ -227,7 +231,7 @@ pub fn update_stellar_neighborhood_system(
             cg.record_event(
                 epoch_yr,
                 branch,
-                CausalEventCategory::Crisis,
+                CausalEventCategory::StellarNeighborhood,
                 "Nearby Supernova Radiation Pulse".to_string(),
                 msg,
                 "Local Neighborhood".to_string(),
@@ -240,7 +244,7 @@ pub fn update_stellar_neighborhood_system(
     if neighborhood.ozone_depletion_frac > 0.15 {
         let uv_stress =
             (neighborhood.ozone_depletion_frac * (dt_myr as f32).max(0.002) * 1.8).clamp(0.0, 0.45);
-        for (mut bio, opt_evo) in &mut biospheres {
+        for (body, mut bio, opt_evo) in &mut biospheres {
             if bio.biomass_coverage_frac > 0.01 {
                 bio.biomass_coverage_frac =
                     (bio.biomass_coverage_frac * (1.0 - uv_stress * 0.5)).max(0.005);
@@ -248,6 +252,7 @@ pub fn update_stellar_neighborhood_system(
             if let Some(mut evo) = opt_evo
                 && evo.dominant_era != BiosphereEra::Abiotic
             {
+                let biodiversity_before = evo.biodiversity_index;
                 evo.ecosystem_health = (evo.ecosystem_health - uv_stress * 0.65).max(0.05);
                 evo.biodiversity_index = (evo.biodiversity_index - uv_stress * 0.55).max(0.05);
                 if neighborhood.ozone_depletion_frac >= 0.55
@@ -256,10 +261,31 @@ pub fn update_stellar_neighborhood_system(
                     evo.dominant_era = BiosphereEra::PostExtinctionRecovery;
                     evo.extinction_events_count = evo.extinction_events_count.saturating_add(1);
                     evo.recovery_timer_myr = 6.0;
+                    evo.last_extinction_severity = if biodiversity_before > 1e-6 {
+                        ((biodiversity_before - evo.biodiversity_index) / biodiversity_before)
+                            .clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    evo.last_extinction_cause = "Nearby Supernova UV / Ozone Depletion".to_string();
                     evo.last_transition_note = format!(
                         "Supernova UV Extinction: {:.0}% ozone layer stripped!",
                         neighborhood.ozone_depletion_frac * 100.0
                     );
+                    if let Some(ref mut cg) = causal {
+                        let branch = timeline
+                            .as_deref()
+                            .map_or("Main", |tl| tl.active_branch.as_str());
+                        crate::simulation::biology::biosphere_evolution::record_biosphere_timeline_event(
+                            cg,
+                            epoch_yr,
+                            branch,
+                            &body.name,
+                            &evo,
+                            &evo.last_transition_note,
+                            Some("Local Neighborhood"),
+                        );
+                    }
                 }
             }
         }

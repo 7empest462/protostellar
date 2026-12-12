@@ -4,6 +4,7 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 
 use protostellar::simulation::accretion::TheiaImpactState;
+use protostellar::simulation::biology::BiosphereEvolutionState;
 use protostellar::simulation::components::*;
 use protostellar::simulation::resources::*;
 use protostellar::simulation::serialization::*;
@@ -714,7 +715,23 @@ fn spawn_extended_subsystems_test_body(
         SpinState::default(),
     ));
     ent.insert((
-        geo, terra, volc, storm, kerr, glitch, stress, oort, flare, aurora, cv,
+        geo,
+        terra,
+        volc,
+        storm,
+        kerr,
+        glitch,
+        stress,
+        oort,
+        flare,
+        aurora,
+        cv,
+        BiosphereEvolutionState {
+            ecosystem_health: 0.63,
+            biodiversity_index: 0.41,
+            extinction_events_count: 2,
+            ..Default::default()
+        },
     ));
     (volc, storm, kerr)
 }
@@ -760,6 +777,15 @@ fn test_extended_subsystem_serialization_roundtrip() {
     assert!(seed.starts_with(SEED_PREFIX));
     let decoded = decode_system_seed_json(&seed).expect("Decode seed");
     assert_eq!(decoded.bodies.len(), 1);
+    let postcard_bytes = postcard::to_allocvec(&decoded).expect("Encode postcard save");
+    let postcard_decoded: SystemSaveData =
+        postcard::from_bytes(&postcard_bytes).expect("Decode postcard save");
+    assert_eq!(
+        postcard_decoded
+            .biosphere_evolution_for_body(&postcard_decoded.bodies[0])
+            .map(|state| state.extinction_events_count),
+        Some(2)
+    );
 
     app.world_mut()
         .resource_mut::<Messages<LoadSystemEvent>>()
@@ -781,6 +807,7 @@ fn test_extended_subsystem_serialization_roundtrip() {
         &StellarFlareState,
         &AuroralOvalState,
         &protostellar::simulation::accretion::CataclysmicVariable,
+        &BiosphereEvolutionState,
     )>();
     let (
         body,
@@ -795,6 +822,7 @@ fn test_extended_subsystem_serialization_roundtrip() {
         r_flare,
         r_aurora,
         r_cv,
+        r_biosphere,
     ) = q
         .single(app.world())
         .expect("All extended subsystem components must round-trip across save/load");
@@ -811,6 +839,9 @@ fn test_extended_subsystem_serialization_roundtrip() {
     assert_eq!(r_aurora.storm_level, GeomagneticStormLevel::SevereStorm);
     assert_eq!(r_cv.nova_count, 4);
     assert!((r_cv.accreted_hydrogen_mass - 2.5e-5).abs() < 1e-12);
+    assert!((r_biosphere.ecosystem_health - 0.63).abs() < 1e-6);
+    assert!((r_biosphere.biodiversity_index - 0.41).abs() < 1e-6);
+    assert_eq!(r_biosphere.extinction_events_count, 2);
 
     let _ = std::fs::remove_file(save_path);
 }
