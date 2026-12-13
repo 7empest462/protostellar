@@ -289,3 +289,95 @@ fn diplomacy_trade_and_stellar_brightening_refugee_migration_work() {
         "Refugee migration must be recorded in CausalEventGraph"
     );
 }
+
+#[test]
+fn civilization_policy_tradeoffs_shape_economy_pollution_defense_and_diplomacy() {
+    use protostellar::simulation::biology::{CivilizationPolicy, compute_policy_trust_modifier};
+
+    // 1. Policy diplomacy alignment vs friction
+    assert!(
+        compute_policy_trust_modifier(
+            CivilizationPolicy::Conservation,
+            CivilizationPolicy::Exploration
+        ) > 0.0
+    );
+    assert!(
+        compute_policy_trust_modifier(CivilizationPolicy::Growth, CivilizationPolicy::Conservation)
+            < 0.0
+    );
+    assert!(
+        compute_policy_trust_modifier(CivilizationPolicy::Defense, CivilizationPolicy::Defense)
+            < -0.05
+    );
+
+    // 2. Demographics trade-offs across Growth, Conservation, Defense, and Exploration
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(SimTime {
+            elapsed_years: 100.0,
+            current_dt_yr: 10.0,
+            step_count: 1,
+            visual_time_secs: 0.0,
+        })
+        .insert_resource(TimeWarp {
+            multiplier: 1.0,
+            is_paused: false,
+            step_once: false,
+            is_reversed: false,
+        })
+        .add_systems(Update, step_civilization_demographics_and_climate_system);
+
+    let spawn_with_policy = |world: &mut World, policy: CivilizationPolicy| {
+        world
+            .spawn((
+                CivilizationState {
+                    policy,
+                    mineral_stockpile: 100.0,
+                    industrial_pollution_ppm: 120.0,
+                    stability: 0.75,
+                    defense_readiness: 0.40,
+                    colony_cooldown_years: 100.0,
+                    ..Default::default()
+                },
+                PlanetaryClimate {
+                    surface_temperature_k: 288.0,
+                    ..Default::default()
+                },
+            ))
+            .id()
+    };
+
+    let growth = spawn_with_policy(app.world_mut(), CivilizationPolicy::Growth);
+    let cons = spawn_with_policy(app.world_mut(), CivilizationPolicy::Conservation);
+    let defense = spawn_with_policy(app.world_mut(), CivilizationPolicy::Defense);
+    let explore = spawn_with_policy(app.world_mut(), CivilizationPolicy::Exploration);
+
+    app.update();
+
+    let g = app
+        .world()
+        .get::<CivilizationState>(growth)
+        .expect("growth");
+    let c = app.world().get::<CivilizationState>(cons).expect("cons");
+    let d = app.world().get::<CivilizationState>(defense).expect("def");
+    let e = app.world().get::<CivilizationState>(explore).expect("exp");
+
+    assert!(
+        g.mineral_stockpile > c.mineral_stockpile
+            && g.industrial_pollution_ppm > c.industrial_pollution_ppm,
+        "Growth must mine more and pollute more than Conservation"
+    );
+    assert!(
+        c.stability > g.stability,
+        "Conservation must boost stability relative to Growth"
+    );
+    assert!(
+        d.defense_readiness > g.defense_readiness,
+        "Defense policy must increase planetary defense readiness"
+    );
+    assert!(
+        e.colony_cooldown_years < g.colony_cooldown_years,
+        "Exploration policy must shorten colony launch cooldown"
+    );
+    assert!(g.format_telemetry().contains("Policy: Growth"));
+}

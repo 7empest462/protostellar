@@ -629,6 +629,7 @@ pub enum UiButtonAction {
     CycleFloraAndBiolum,
     ClearCivilization,
     CycleCivilizationSpecialization,
+    CycleCivilizationPolicy,
     AdvanceAstrobiologyMission,
     ToggleTutorialBanner,
     TutorialNextMission,

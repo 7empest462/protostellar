@@ -14,7 +14,7 @@ use crate::simulation::components::planetary::PlanetaryClimate;
 use crate::simulation::resources::{SimTime, TimeWarp};
 use crate::simulation::timeline::{CausalEventCategory, CausalEventGraph, TimelineBranchTree};
 
-use super::types::CivilizationState;
+use super::types::{CivilizationPolicy, CivilizationState};
 
 /// Diplomatic stance between two inhabited worlds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +161,25 @@ struct WorldSnapshot {
     energy_surplus_tw: f64,
     online_ratio: f32,
     stress: f32,
+    policy: CivilizationPolicy,
+}
+
+/// Pairwise diplomatic trust drift modifier (per year) arising from planetary policy alignment.
+#[must_use]
+pub fn compute_policy_trust_modifier(a: CivilizationPolicy, b: CivilizationPolicy) -> f32 {
+    match (a, b) {
+        (
+            CivilizationPolicy::Conservation | CivilizationPolicy::Exploration,
+            CivilizationPolicy::Conservation | CivilizationPolicy::Exploration,
+        ) => 0.07,
+        (CivilizationPolicy::Growth, CivilizationPolicy::Conservation)
+        | (CivilizationPolicy::Conservation, CivilizationPolicy::Growth) => -0.06,
+        (CivilizationPolicy::Defense, CivilizationPolicy::Defense) => -0.09,
+        (CivilizationPolicy::Defense, _) | (_, CivilizationPolicy::Defense) => -0.04,
+        (CivilizationPolicy::Conservation | CivilizationPolicy::Exploration, _)
+        | (_, CivilizationPolicy::Conservation | CivilizationPolicy::Exploration) => 0.03,
+        _ => 0.0,
+    }
 }
 
 fn evaluate_migration_threat(
@@ -221,6 +240,7 @@ pub fn step_civilization_diplomacy_and_migration_system(
             energy_surplus_tw: civ.energy_production_tw - civ.energy_demand_tw,
             online_ratio: civ.megastructure_online_ratio,
             stress: civ.great_filter_stress,
+            policy: civ.policy,
         })
         .collect();
 
@@ -301,13 +321,14 @@ fn evaluate_diplomacy_and_trade(
                 || wb.online_ratio < 0.65;
             let unstable = wa.stability < 0.50 || wb.stability < 0.50;
 
+            let policy_bias = compute_policy_trust_modifier(wa.policy, wb.policy) * (dt_eff as f32);
             let trust_delta = if scarce && unstable {
                 -0.18 * (dt_eff as f32)
             } else if scarce {
                 -0.06 * (dt_eff as f32)
             } else {
                 0.08 * (dt_eff as f32)
-            };
+            } + policy_bias;
             let trust = (prev_trust + trust_delta).clamp(-1.0, 1.0);
 
             let relation = if trust >= 0.55 {

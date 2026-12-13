@@ -612,6 +612,7 @@ fn contextual_button_display(
         | UiButtonAction::CycleFloraAndBiolum
         | UiButtonAction::ClearCivilization
         | UiButtonAction::CycleCivilizationSpecialization
+        | UiButtonAction::CycleCivilizationPolicy
         | UiButtonAction::AdvanceAstrobiologyMission => {
             flex_or_none(!flags.is_star_like && !flags.is_probe)
         }

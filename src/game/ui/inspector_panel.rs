@@ -857,7 +857,7 @@ fn spawn_civ_biosphere_setup_row(section: &mut ChildSpawnerCommands) {
             ..default()
         })
         .with_children(|row| {
-            const CIV_BUTTONS: [(UiButtonAction, &str, Color, Color); 7] = [
+            const CIV_BUTTONS: [(UiButtonAction, &str, Color, Color); 8] = [
                 (
                     UiButtonAction::ToggleCivOrbitalRing,
                     "🛸 Ring",
@@ -887,6 +887,12 @@ fn spawn_civ_biosphere_setup_row(section: &mut ChildSpawnerCommands) {
                     "🏭 Spec",
                     Color::srgba(0.16, 0.12, 0.24, 0.9),
                     Color::srgb(0.80, 0.65, 1.0),
+                ),
+                (
+                    UiButtonAction::CycleCivilizationPolicy,
+                    "⚖️ Civ Policy",
+                    Color::srgba(0.08, 0.16, 0.24, 0.9),
+                    Color::srgb(0.55, 0.90, 1.0),
                 ),
                 (
                     UiButtonAction::AdvanceAstrobiologyMission,

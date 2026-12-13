@@ -150,6 +150,57 @@ impl CivilizationSpecialization {
     }
 }
 
+/// Player-steered high-level planetary policy shaping economy, pollution, defense, and diplomacy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CivilizationPolicy {
+    /// Nominal baseline across output, ecology, defense, and diplomacy.
+    #[default]
+    Balanced,
+    /// +30% energy/mineral output & faster growth; +45% pollution & diplomatic friction with Conservation worlds.
+    Growth,
+    /// Active pollution scrubbing, +stability & diplomatic trust; -22% mineral extraction.
+    Conservation,
+    /// +defense readiness recovery & stronger crisis resilience; +20% energy upkeep & rival tension.
+    Defense,
+    /// Faster colony/ark launches & diplomatic openness; +15% mineral upkeep.
+    Exploration,
+}
+
+impl CivilizationPolicy {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Balanced => "Balanced",
+            Self::Growth => "Growth",
+            Self::Conservation => "Conservation",
+            Self::Defense => "Defense",
+            Self::Exploration => "Exploration",
+        }
+    }
+
+    #[must_use]
+    pub const fn tradeoff_hint(self) -> &'static str {
+        match self {
+            Self::Balanced => "Nominal balance",
+            Self::Growth => "+30% Output/Mining | +45% Pollution",
+            Self::Conservation => "-55% Pollution, +Trust | -22% Mining",
+            Self::Defense => "+Defense Readiness | +20% Upkeep, +Tension",
+            Self::Exploration => "-30% Colony Cooldown, +Trust | +15% Mineral Upkeep",
+        }
+    }
+
+    #[must_use]
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::Balanced => Self::Growth,
+            Self::Growth => Self::Conservation,
+            Self::Conservation => Self::Defense,
+            Self::Defense => Self::Exploration,
+            Self::Exploration => Self::Balanced,
+        }
+    }
+}
+
 fn default_online_ratio() -> f32 {
     1.0
 }
@@ -199,6 +250,9 @@ pub struct CivilizationState {
     /// Strategic technological & economic specialization (M22).
     #[serde(default)]
     pub specialization: CivilizationSpecialization,
+    /// Player-steered high-level policy governing economic, ecological, defense, and diplomatic trade-offs.
+    #[serde(default)]
+    pub policy: CivilizationPolicy,
     /// Total energy generation capacity in terawatts (`TW`).
     #[serde(default = "default_energy_production_tw")]
     pub energy_production_tw: f64,
@@ -240,6 +294,7 @@ impl Default for CivilizationState {
             force_solar_mirrors: false,
             force_planetary_shield: false,
             specialization: CivilizationSpecialization::Industrial,
+            policy: CivilizationPolicy::Balanced,
             energy_production_tw: default_energy_production_tw(),
             energy_demand_tw: default_energy_demand_tw(),
             mineral_stockpile: default_mineral_stockpile(),
@@ -285,6 +340,7 @@ impl CivilizationState {
             force_solar_mirrors: false,
             force_planetary_shield: false,
             specialization: CivilizationSpecialization::Industrial,
+            policy: CivilizationPolicy::Balanced,
             energy_production_tw: (10.0 * 10.0_f64.powf(f64::from((k - 0.65).max(0.0)) * 3.0))
                 .clamp(5.0, 1e9),
             energy_demand_tw: (8.0 * 10.0_f64.powf(f64::from((k - 0.65).max(0.0)) * 3.0))
@@ -382,11 +438,12 @@ impl CivilizationState {
         };
         let _ = write!(
             out,
-            "\n▸ Kardashev: K{:.2} ({} | {} | Spec: {})\n▸ Population: {} | Stability: {:.0}% | Colonies: {}\n▸ Economy: {:.1} / {:.1} TW (Upkeep {:.1} TW | Online {:.0}%) | Minerals: {:.0}\n▸ Pollution: {:.0} ppm (+{:.1} K greenhouse) | Defense: {:.0}% | Infra: {:.0}% | Crises: {}",
+            "\n▸ Kardashev: K{:.2} ({} | {} | Spec: {} | Policy: {})\n▸ Population: {} | Stability: {:.0}% | Colonies: {}\n▸ Economy: {:.1} / {:.1} TW (Upkeep {:.1} TW | Online {:.0}%) | Minerals: {:.0}\n▸ Pollution: {:.0} ppm (+{:.1} K greenhouse) | Defense: {:.0}% | Infra: {:.0}% | Crises: {}",
             self.kardashev_level,
             self.era().short_badge(),
             role,
             self.specialization.label(),
+            self.policy.label(),
             pop_str,
             self.stability * 100.0,
             self.colonies_founded,

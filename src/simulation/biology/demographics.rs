@@ -11,7 +11,7 @@ use crate::simulation::components::planetary::{ClimateRegime, PlanetaryClimate};
 use crate::simulation::economy::{DysonPowerBeam, RingworldSegments, SpaceElevator};
 use crate::simulation::resources::{SimTime, TimeWarp};
 
-use super::types::{CivilizationSpecialization, CivilizationState};
+use super::types::{CivilizationPolicy, CivilizationSpecialization, CivilizationState};
 
 /// Computed energy & upkeep balance for a single planetary civilization.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,10 +57,26 @@ pub fn compute_energy_budget(
         CivilizationSpecialization::Ecological | CivilizationSpecialization::Research => 1.0,
     };
 
+    let policy_prod_mult = match civ.policy {
+        CivilizationPolicy::Growth => 1.30,
+        CivilizationPolicy::Conservation => 0.94,
+        CivilizationPolicy::Balanced
+        | CivilizationPolicy::Defense
+        | CivilizationPolicy::Exploration => 1.0,
+    };
+    let policy_upkeep_mult = match civ.policy {
+        CivilizationPolicy::Defense => 1.20,
+        CivilizationPolicy::Exploration => 1.08,
+        CivilizationPolicy::Balanced
+        | CivilizationPolicy::Growth
+        | CivilizationPolicy::Conservation => 1.0,
+    };
+
     let base_prod_tw = (4.0 + civ.population_billions * 2.6)
         * 10.0_f64.powf((k_excess * 2.2).min(4.0))
         * (0.75 + 0.50 * f64::from(civ.orbital_infrastructure))
-        * spec_prod_mult;
+        * spec_prod_mult
+        * policy_prod_mult;
     let dyson_bonus_tw = f64::from(dyson_completion.clamp(0.0, 1.0)) * 2500.0;
     let production_tw = (base_prod_tw + dyson_bonus_tw).clamp(1.0, 1e9);
 
@@ -80,7 +96,7 @@ pub fn compute_energy_budget(
     if civ.force_planetary_shield || civ.shield_overdrive_secs > 0.0 {
         upkeep_tw += 12.0;
     }
-    upkeep_tw *= spec_upkeep_mult;
+    upkeep_tw *= spec_upkeep_mult * policy_upkeep_mult;
 
     let base_demand_tw =
         (3.0 + civ.population_billions * 2.1) * 10.0_f64.powf((k_excess * 2.05).min(4.0));
@@ -115,6 +131,64 @@ type CivDemographicsQuery<'w, 's> = Query<
         Option<&'static mut SpaceElevator>,
     ),
 >;
+
+fn compute_policy_mining_and_pollution(
+    civ: &CivilizationState,
+    budget: &CivilizationEnergyBudget,
+) -> (f64, f64, f32) {
+    let policy_mining_mult = match civ.policy {
+        CivilizationPolicy::Growth => 1.30,
+        CivilizationPolicy::Conservation => 0.78,
+        CivilizationPolicy::Balanced
+        | CivilizationPolicy::Defense
+        | CivilizationPolicy::Exploration => 1.0,
+    };
+    let policy_min_upkeep_mult = match civ.policy {
+        CivilizationPolicy::Exploration => 1.15,
+        CivilizationPolicy::Defense => 1.10,
+        CivilizationPolicy::Balanced
+        | CivilizationPolicy::Growth
+        | CivilizationPolicy::Conservation => 1.0,
+    };
+    let mining_rate = match civ.specialization {
+        CivilizationSpecialization::Industrial => 3.8,
+        CivilizationSpecialization::Voidfarer => 2.6,
+        CivilizationSpecialization::Research => 1.8,
+        CivilizationSpecialization::Ecological => 1.4,
+    } * (0.5 + 0.5 * f64::from(civ.stability))
+        * policy_mining_mult;
+    let mineral_upkeep = (budget.upkeep_tw * 0.035 * policy_min_upkeep_mult).min(14.0);
+
+    let base_pollution_rate = match civ.specialization {
+        CivilizationSpecialization::Industrial => {
+            (14.0 + civ.population_billions as f32 * 2.2)
+                * (1.15 - civ.orbital_infrastructure * 0.4)
+        }
+        CivilizationSpecialization::Voidfarer => 3.5,
+        CivilizationSpecialization::Research => 2.0,
+        CivilizationSpecialization::Ecological => -24.0,
+    };
+    let pollution_rate_per_yr = match civ.policy {
+        CivilizationPolicy::Growth => {
+            if base_pollution_rate >= 0.0 {
+                base_pollution_rate * 1.45 + 6.0
+            } else {
+                base_pollution_rate * 0.55 + 6.0
+            }
+        }
+        CivilizationPolicy::Conservation => {
+            if base_pollution_rate >= 0.0 {
+                base_pollution_rate * 0.45 - 12.0
+            } else {
+                base_pollution_rate - 14.0
+            }
+        }
+        CivilizationPolicy::Balanced
+        | CivilizationPolicy::Defense
+        | CivilizationPolicy::Exploration => base_pollution_rate,
+    };
+    (mining_rate, mineral_upkeep, pollution_rate_per_yr)
+}
 
 /// Updates planetary civilization energy budgets, mineral stockpiles, industrial pollution,
 /// anthropogenic greenhouse warming, and megastructure upkeep degradation.
@@ -155,27 +229,11 @@ pub fn step_civilization_demographics_and_climate_system(
         civ.megastructure_upkeep_tw = budget.upkeep_tw;
         civ.megastructure_online_ratio = budget.online_ratio;
 
-        // 1. Mineral extraction minus megastructure & orbital upkeep draw
-        let mining_rate = match civ.specialization {
-            CivilizationSpecialization::Industrial => 3.8,
-            CivilizationSpecialization::Voidfarer => 2.6,
-            CivilizationSpecialization::Research => 1.8,
-            CivilizationSpecialization::Ecological => 1.4,
-        } * (0.5 + 0.5 * f64::from(civ.stability));
-        let mineral_upkeep = (budget.upkeep_tw * 0.035).min(12.0);
+        // 1. Mineral extraction & industrial pollution under specialization + policy
+        let (mining_rate, mineral_upkeep, pollution_rate_per_yr) =
+            compute_policy_mining_and_pollution(&civ, &budget);
         civ.mineral_stockpile =
             (civ.mineral_stockpile + (mining_rate - mineral_upkeep) * dt_eff).clamp(0.0, 10_000.0);
-
-        // 2. Industrial pollution accumulation or ecological carbon scrubbing
-        let pollution_rate_per_yr = match civ.specialization {
-            CivilizationSpecialization::Industrial => {
-                (14.0 + civ.population_billions as f32 * 2.2)
-                    * (1.15 - civ.orbital_infrastructure * 0.4)
-            }
-            CivilizationSpecialization::Voidfarer => 3.5,
-            CivilizationSpecialization::Research => 2.0,
-            CivilizationSpecialization::Ecological => -24.0,
-        };
         let scrubber_bonus = if civ.climate_stabilizer_secs > 0.0 {
             -35.0
         } else {
@@ -202,7 +260,22 @@ pub fn step_civilization_demographics_and_climate_system(
             }
         }
 
-        // 4. Earned space expansion & megastructure upkeep consequences
+        // 4. Policy direct effects on stability, defense readiness, and colony cooldown
+        match civ.policy {
+            CivilizationPolicy::Conservation => {
+                civ.stability = (civ.stability + 0.012 * (dt_eff as f32)).clamp(0.05, 1.0);
+            }
+            CivilizationPolicy::Defense => {
+                civ.defense_readiness =
+                    (civ.defense_readiness + 0.035 * (dt_eff as f32)).clamp(0.0, 1.0);
+            }
+            CivilizationPolicy::Exploration => {
+                civ.colony_cooldown_years = (civ.colony_cooldown_years - dt_eff * 0.30).max(0.0);
+            }
+            CivilizationPolicy::Balanced | CivilizationPolicy::Growth => {}
+        }
+
+        // 5. Earned space expansion & megastructure upkeep consequences
         if budget.online_ratio < 0.80 {
             let deficit = 0.80 - budget.online_ratio;
             civ.stability = (civ.stability - deficit * 0.04 * (dt_eff as f32)).max(0.05);

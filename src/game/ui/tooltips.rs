@@ -407,6 +407,9 @@ impl UiButtonAction {
             UiButtonAction::ClearCivilization => {
                 "Remove civilization state, night lights, and orbital megastructures from the selected world."
             }
+            UiButtonAction::CycleCivilizationPolicy => {
+                "Cycle Planetary Policy: Balanced → Growth (+Output/+Pollution) → Conservation (-Pollution/+Trust) → Defense (+Readiness/+Tension) → Exploration (-Colony Cooldown/+Trust)."
+            }
             UiButtonAction::CycleCivilizationSpecialization => {
                 "Cycle civilization specialization: Industrial (high minerals/pollution) → Ecological (scrubs CO₂) → Voidfarer (low upkeep) → Research."
             }
