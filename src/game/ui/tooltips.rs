@@ -741,6 +741,12 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::TriggerNeighborSupernova => {
             "Force the nearest massive neighbor to explode (unpause to watch it swell and flare in the sky)."
         }
+        UiButtonAction::ToggleGravityWellOverlay => {
+            "Toggle the 3D Spacetime Gravity-Well ('Rubber Sheet') wireframe lattice showing gravitational potential wells."
+        }
+        UiButtonAction::TogglePhysicsVectorsOverlay => {
+            "Toggle 3D Physics Vectors on bodies: Velocity (Cyan), Gravitational Acceleration (Orange-Red), and Spin Axis (Gold)."
+        }
         UiButtonAction::ToggleCampaignConnectedMode => {
             "Toggle Connected Storyline mode: carry chapter outcomes, tech unlocks, and starting modifiers into downstream chapters."
         }

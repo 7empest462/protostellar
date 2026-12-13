@@ -594,17 +594,47 @@ fn handle_neighborhood_button_action(
     core: &mut UiCoreState,
     campaign: &mut UiCampaignParams,
 ) -> bool {
-    if matches!(action, UiButtonAction::ToggleNeighborhoodPanel) {
-        if let Some(ref mut p) = campaign.neighborhood_panel {
-            p.is_open = !p.is_open;
+    match action {
+        UiButtonAction::ToggleNeighborhoodPanel => {
+            if let Some(ref mut p) = campaign.neighborhood_panel {
+                p.is_open = !p.is_open;
+            }
         }
-    } else if let Some(ref mut n) = campaign.neighborhood {
-        core.toast.message =
-            match crate::game::ui::neighborhood_panel::force_nearest_progenitor_supernova(n) {
-                Some(name) => format!("🌠 {name} is collapsing — unpause to watch!"),
-                None => "🌠 No massive progenitors remain in the neighborhood".to_string(),
-            };
-        core.toast.timer = 3.0;
+        UiButtonAction::TriggerNeighborSupernova => {
+            if let Some(ref mut n) = campaign.neighborhood {
+                core.toast.message =
+                    match crate::game::ui::neighborhood_panel::force_nearest_progenitor_supernova(n)
+                    {
+                        Some(name) => format!("🌠 {name} is collapsing — unpause to watch!"),
+                        None => "🌠 No massive progenitors remain in the neighborhood".to_string(),
+                    };
+                core.toast.timer = 3.0;
+            }
+        }
+        UiButtonAction::ToggleGravityWellOverlay => {
+            if let Some(ref mut gw) = campaign.gravity_well {
+                gw.enabled = !gw.enabled;
+                core.toast.message = if gw.enabled {
+                    "🕸️ Spacetime Gravity-Well Grid: ON".to_string()
+                } else {
+                    "🕸️ Spacetime Gravity-Well Grid: OFF".to_string()
+                };
+                core.toast.timer = 2.5;
+            }
+        }
+        UiButtonAction::TogglePhysicsVectorsOverlay => {
+            if let Some(ref mut pv) = campaign.physics_vectors {
+                pv.enabled = !pv.enabled;
+                core.toast.message = if pv.enabled {
+                    "➡️ 3D Physics Vectors: ON (Velocity Cyan | Gravity Orange | Spin Gold)"
+                        .to_string()
+                } else {
+                    "➡️ 3D Physics Vectors: OFF".to_string()
+                };
+                core.toast.timer = 2.8;
+            }
+        }
+        _ => {}
     }
     true
 }
@@ -711,7 +741,10 @@ fn handle_crash_viewer_button_action(
             }
             true
         }
-        UiButtonAction::ToggleNeighborhoodPanel | UiButtonAction::TriggerNeighborSupernova => {
+        UiButtonAction::ToggleNeighborhoodPanel
+        | UiButtonAction::TriggerNeighborSupernova
+        | UiButtonAction::ToggleGravityWellOverlay
+        | UiButtonAction::TogglePhysicsVectorsOverlay => {
             handle_neighborhood_button_action(action, core, campaign)
         }
         UiButtonAction::CycleTemperatureUnit => {

@@ -89,6 +89,8 @@ pub struct UiCampaignParams<'w> {
     pub neighborhood_panel:
         Option<ResMut<'w, crate::game::ui::neighborhood_panel::NeighborhoodPanelState>>,
     pub neighborhood: Option<ResMut<'w, crate::simulation::scenarios::StellarNeighborhoodState>>,
+    pub gravity_well: Option<ResMut<'w, crate::rendering::effects::GravityWellOverlayConfig>>,
+    pub physics_vectors: Option<ResMut<'w, crate::rendering::effects::PhysicsVectorOverlayConfig>>,
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
     pub validation_events:
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,

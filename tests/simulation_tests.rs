@@ -158,6 +158,8 @@ mod relativistic_mergers_m18;
 mod relativity;
 #[path = "simulation_tests/ring_shepherding.rs"]
 mod ring_shepherding;
+#[path = "simulation_tests/sandbox_overlays.rs"]
+mod sandbox_overlays;
 #[path = "simulation_tests/save_load.rs"]
 mod save_load;
 #[path = "simulation_tests/save_load_phase5.rs"]

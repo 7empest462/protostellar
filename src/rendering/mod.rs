@@ -96,7 +96,9 @@ fn register_rendering_plugins_and_resources(app: &mut App) {
                 crate::rendering::effects::neighbor_sky::spawn_neighbor_sky_star,
             ),
         )
-        .init_resource::<crate::rendering::effects::neighbor_sky::NeighborSkyFlare>();
+        .init_resource::<crate::rendering::effects::neighbor_sky::NeighborSkyFlare>()
+        .init_resource::<crate::rendering::effects::GravityWellOverlayConfig>()
+        .init_resource::<crate::rendering::effects::PhysicsVectorOverlayConfig>();
 }
 
 fn register_rendering_update_systems(app: &mut App) {
@@ -179,6 +181,8 @@ fn register_rendering_update_systems(app: &mut App) {
             draw_atmospheric_reentry_trails.after(surface_camera::update_surface_horizon_camera),
             surface_camera::draw_surface_horizon_environment_gizmos
                 .after(surface_camera::update_surface_horizon_camera),
+            draw_gravity_well_grid_system.after(surface_camera::update_surface_horizon_camera),
+            draw_physics_vectors_system.after(surface_camera::update_surface_horizon_camera),
         ),
     )
     .add_systems(

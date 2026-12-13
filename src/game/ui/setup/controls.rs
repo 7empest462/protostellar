@@ -279,7 +279,7 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
     );
 }
 
-fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
+fn spawn_sandbox_overlay_shortcuts(col: &mut ChildSpawnerCommands) {
     create_compact_button(
         col,
         UiButtonAction::ToggleNeighborhoodPanel,
@@ -287,6 +287,24 @@ fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.14, 0.08, 0.22, 0.90),
         Color::srgb(0.85, 0.70, 1.0),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleGravityWellOverlay,
+        "🕸️ Gravity Well",
+        Color::srgba(0.08, 0.12, 0.24, 0.90),
+        Color::srgb(0.45, 0.80, 1.0),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::TogglePhysicsVectorsOverlay,
+        "➡️ Vectors",
+        Color::srgba(0.16, 0.10, 0.06, 0.90),
+        Color::srgb(1.0, 0.72, 0.35),
+    );
+}
+
+fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
+    spawn_sandbox_overlay_shortcuts(col);
     create_compact_button(
         col,
         UiButtonAction::ToggleSettingsPanel,
