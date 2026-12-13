@@ -294,6 +294,15 @@ impl UiButtonAction {
             UiButtonAction::ToggleMinimizeHrDiagram => {
                 "Minimize or restore the Hertzsprung–Russell Stellar Evolution panel."
             }
+            UiButtonAction::ObservatoryNextAgendaTarget => {
+                "Select the next discovered exoplanet candidate in the Observatory Science Agenda."
+            }
+            UiButtonAction::ObservatoryCycleFollowUpMode => {
+                "Cycle follow-up instrument mode (Deep Transit 18h → High-Res RV 24h → Transmission Spectroscopy 30h)."
+            }
+            UiButtonAction::ObservatoryStartFollowUp => {
+                "Spend recharging telescope hours to run a follow-up observation on the selected candidate, reducing uncertainty and resolving or overturning its hypothesis."
+            }
             UiButtonAction::ToggleObservatoryPanel => {
                 "[Shift-B]: Open or close the Exoplanet Transit & Spectroscopy Observatory (live light curve, RV, astrometry & 0.6–14 µm spectrum)."
             }

@@ -80,8 +80,57 @@ pub(super) fn handle_science_drawer_button_action(
             }
             true
         }
+        UiButtonAction::ObservatoryNextAgendaTarget
+        | UiButtonAction::ObservatoryCycleFollowUpMode
+        | UiButtonAction::ObservatoryStartFollowUp => {
+            handle_observatory_agenda_action(action, core, optional)
+        }
         _ => handle_timeline_button_action(action, core, optional, ser, campaign),
     }
+}
+
+fn handle_observatory_agenda_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    optional: &mut UiOptionalState,
+) -> bool {
+    let Some(ref mut obs) = optional.observatory else {
+        return true;
+    };
+    match action {
+        UiButtonAction::ObservatoryNextAgendaTarget => {
+            obs.agenda.select_next_candidate();
+            core.toast.message = obs.agenda.selected_entry().map_or_else(
+                || "🎯 Science Agenda: No candidates detected yet".to_string(),
+                |e| {
+                    format!(
+                        "🎯 Agenda Target: {} ({}, ±{:.0}%)",
+                        e.target_name,
+                        e.current_hypothesis.label(),
+                        e.uncertainty_pct
+                    )
+                },
+            );
+        }
+        UiButtonAction::ObservatoryCycleFollowUpMode => {
+            obs.agenda.selected_instrument = obs.agenda.selected_instrument.cycle();
+            core.toast.message = format!(
+                "🔬 Follow-Up Mode: {} ({:.0} hr)",
+                obs.agenda.selected_instrument.label(),
+                obs.agenda.selected_instrument.hour_cost()
+            );
+        }
+        UiButtonAction::ObservatoryStartFollowUp => {
+            obs.view_mode = crate::simulation::observatory::ObservatoryViewMode::Discoveries;
+            match crate::simulation::observatory::start_followup_observation(&mut obs.agenda) {
+                Ok(msg) => core.toast.message = msg,
+                Err(err) => core.toast.message = format!("⚠️ {err}"),
+            }
+        }
+        _ => {}
+    }
+    core.toast.timer = 3.0;
+    true
 }
 
 fn handle_timeline_button_action(

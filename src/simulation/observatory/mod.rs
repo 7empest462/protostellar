@@ -6,9 +6,11 @@
 //! platform-calibrated instrument noise & SNR discovery thresholds, $0.6\text{–}14\,\mu\text{m}$
 //! molecular transmission absorption spectra, and publication-ready CSV/JSON/SVG exports.
 
+pub mod agenda;
 pub mod export;
 pub mod instruments;
 
+pub use agenda::*;
 pub use export::*;
 pub use instruments::*;
 
@@ -102,6 +104,8 @@ pub struct ObservatoryState {
     pub discovered_candidates: Vec<DiscoveredCandidate>,
     /// Path of the most recent CSV/JSON/SVG export bundle.
     pub last_export_path: Option<String>,
+    /// Active science agenda with recharging telescope-time budget and follow-up campaigns.
+    pub agenda: ScienceAgendaState,
 }
 
 impl Default for ObservatoryState {
@@ -134,6 +138,7 @@ impl Default for ObservatoryState {
             current_astrom_uas: 0.0,
             discovered_candidates: Vec::new(),
             last_export_path: None,
+            agenda: ScienceAgendaState::default(),
         }
     }
 }
@@ -743,6 +748,60 @@ pub fn update_observatory_system(
         &mut science,
         &bodies_query,
     );
+
+    step_observatory_science_agenda(
+        &mut state,
+        time.delta_secs(),
+        elapsed_yr,
+        &bodies_query,
+        science.as_deref_mut(),
+    );
+}
+
+fn step_observatory_science_agenda(
+    state: &mut ObservatoryState,
+    dt_secs: f32,
+    elapsed_yr: f64,
+    bodies_query: &Query<ObservatoryBodyQueryItem, Without<CentralStar>>,
+    science: Option<&mut ScienceData>,
+) {
+    let seed = state.noise_seed;
+    let platform = state.platform;
+    let cands = state.discovered_candidates.clone();
+    sync_agenda_from_candidates(&mut state.agenda, &cands, seed);
+
+    let res = advance_science_agenda(&mut state.agenda, platform, dt_secs, |target| {
+        bodies_query
+            .iter()
+            .find(|(_, body, ..)| body.name == target)
+            .map_or_else(
+                TargetPhysicalTruth::default,
+                |(_, body, _, _, _, _, _, opt_vol, opt_bio, _)| TargetPhysicalTruth {
+                    is_gas_or_ice_giant: matches!(
+                        body.body_type,
+                        BodyType::GasGiant | BodyType::IceGiant
+                    ),
+                    has_liquid_ocean: opt_vol.is_some_and(|v| v.ocean_coverage_frac >= 0.05),
+                    has_living_biosphere: opt_bio.is_some_and(|b| {
+                        b.biomass_coverage_frac >= 0.02 || b.oxygen_fraction >= 0.01
+                    }),
+                    has_strong_volcanism: opt_vol.is_some_and(|v| {
+                        v.atmospheric_pressure_bar >= 0.5 && v.ocean_coverage_frac < 0.05
+                    }),
+                },
+            )
+    });
+
+    if let Some(outcome) = res
+        && let Some(sci) = science
+    {
+        let title = if outcome.was_overturned {
+            format!("Observatory Overturn: {}", outcome.target_name)
+        } else {
+            format!("Observatory Follow-Up: {}", outcome.target_name)
+        };
+        sci.record_discovery(title, outcome.summary, outcome.science_reward, elapsed_yr);
+    }
 }
 
 /// Handles [`ExportObservatoryDataEvent`] by writing publication CSV, JSON, and SVG plots to disk.

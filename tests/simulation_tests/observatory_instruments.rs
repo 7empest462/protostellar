@@ -199,3 +199,79 @@ fn observatory_publication_export_writes_valid_csv_json_and_svg() {
 
     let _ = fs::remove_dir_all(&out_dir);
 }
+
+#[test]
+fn science_agenda_spends_telescope_time_reduces_uncertainty_and_overturns_false_positives() {
+    use protostellar::simulation::observatory::{
+        AgendaEntry, CandidateHypothesis, DiscoveredCandidate, FollowUpInstrument,
+        ObserverPlatform, ScienceAgendaState, TargetPhysicalTruth, advance_science_agenda,
+        start_followup_observation, sync_agenda_from_candidates,
+    };
+
+    // 1. Syncing candidates populates the agenda with initial hypotheses & uncertainty.
+    let mut agenda = ScienceAgendaState::default();
+    let cand = DiscoveredCandidate {
+        name: "Kepler-FalsePos b".into(),
+        detected_via_transit: true,
+        detected_via_rv: false,
+        detected_via_astrometry: false,
+        best_snr: 7.5,
+        est_radius_earth: Some(1.6),
+        est_m_sin_i_earth: None,
+        est_period_yr: Some(0.25),
+        discovery_epoch_yr: 12.0,
+    };
+    sync_agenda_from_candidates(&mut agenda, &[cand], 42);
+    assert_eq!(agenda.entries.len(), 1);
+    assert!(agenda.entries[0].uncertainty_pct >= 25.0);
+
+    // 2. Force an AmbiguousBiosignature initial hypothesis on an abiotic volcanic world to test overturn.
+    agenda.entries[0] = AgendaEntry {
+        target_name: "Kepler-FalsePos b".into(),
+        initial_hypothesis: CandidateHypothesis::AmbiguousBiosignature,
+        current_hypothesis: CandidateHypothesis::AmbiguousBiosignature,
+        uncertainty_pct: 64.0,
+        follow_ups_completed: 0,
+        was_overturned: false,
+        resolution_note: String::new(),
+    };
+    agenda.available_hours = 35.0;
+    agenda.selected_instrument = FollowUpInstrument::TransmissionSpec;
+
+    let started = start_followup_observation(&mut agenda);
+    assert!(
+        started.is_ok(),
+        "35h budget must afford 30h TransmissionSpec"
+    );
+    assert!(agenda.available_hours < 10.0);
+    // Starting a second campaign while one is active must be rejected.
+    assert!(start_followup_observation(&mut agenda).is_err());
+
+    // 3. Advance until completion — uncertainty drops and false positive is overturned.
+    let mut outcome = None;
+    for _ in 0..10 {
+        if let Some(res) =
+            advance_science_agenda(&mut agenda, ObserverPlatform::SpaceTelescope, 1.0, |_| {
+                TargetPhysicalTruth {
+                    is_gas_or_ice_giant: false,
+                    has_liquid_ocean: false,
+                    has_living_biosphere: false,
+                    has_strong_volcanism: true,
+                }
+            })
+        {
+            outcome = Some(res);
+            break;
+        }
+    }
+    let res = outcome.expect("Follow-up campaign must finish within 10s");
+    assert!(res.was_overturned);
+    assert_eq!(
+        res.new_hypothesis,
+        CandidateHypothesis::OverturnedFalsePositive
+    );
+    assert!(res.science_reward >= 90.0);
+    assert_eq!(agenda.total_overturns, 1);
+    assert!(agenda.entries[0].uncertainty_pct < 35.0);
+    assert!(agenda.format_readout().contains("[OVERTURNED]"));
+}

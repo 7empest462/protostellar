@@ -428,6 +428,27 @@ fn spawn_observatory_toolbar(panel: &mut ChildSpawnerCommands) {
                 Color::srgba(0.05, 0.22, 0.18, 0.90),
                 Color::srgb(0.35, 0.95, 0.75),
             );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatoryNextAgendaTarget,
+                "🎯 Target",
+                Color::srgba(0.10, 0.16, 0.24, 0.90),
+                Color::srgb(0.55, 0.90, 1.0),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatoryCycleFollowUpMode,
+                "🔬 Mode",
+                Color::srgba(0.14, 0.10, 0.24, 0.90),
+                Color::srgb(0.82, 0.68, 1.0),
+            );
+            create_compact_button(
+                bar,
+                UiButtonAction::ObservatoryStartFollowUp,
+                "🔭 Follow-Up",
+                Color::srgba(0.06, 0.22, 0.12, 0.92),
+                Color::srgb(0.45, 0.96, 0.62),
+            );
         });
 }
 
@@ -543,7 +564,7 @@ pub fn update_observatory_panel_ui(
         ),
         ObservatoryViewMode::Discoveries => (
             format_discovered_candidates_readout(obs),
-            format_light_curve_chart(obs),
+            obs.agenda.format_readout(),
             format_rv_chart(obs),
         ),
     };
