@@ -261,6 +261,11 @@ pub fn update_stellar_neighborhood_system(
                     evo.dominant_era = BiosphereEra::PostExtinctionRecovery;
                     evo.extinction_events_count = evo.extinction_events_count.saturating_add(1);
                     evo.recovery_timer_myr = 6.0;
+                    crate::simulation::biology::apply_guild_extinction_shock(
+                        &mut evo.guilds,
+                        neighborhood.ozone_depletion_frac * 0.75,
+                        "Supernova UV / Ozone Loss",
+                    );
                     evo.last_extinction_severity = if biodiversity_before > 1e-6 {
                         ((biodiversity_before - evo.biodiversity_index) / biodiversity_before)
                             .clamp(0.0, 1.0)

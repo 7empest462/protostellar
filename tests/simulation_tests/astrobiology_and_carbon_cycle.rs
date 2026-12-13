@@ -301,6 +301,63 @@ fn mass_extinctions_scale_with_resilience_cause_and_recovery_time() {
 }
 
 #[test]
+fn ecological_succession_orders_guilds_and_differentiates_extinction_shocks() {
+    use protostellar::simulation::biology::{
+        BiosphereEnvironmentInput, BiosphereEra, BiosphereEvolutionState, EcologicalGuilds,
+        apply_guild_extinction_shock, step_biosphere_evolution_with_uv,
+    };
+
+    let temperate = BiosphereEnvironmentInput {
+        surface_temp_k: 288.0,
+        ocean_coverage_frac: 0.65,
+        volcanic_activity: 0.6,
+        impact_shock: 0.0,
+        stellar_flux_earth: 1.0,
+        industrial_pollution_ppm: 0.0,
+        habitability_score: 0.90,
+    };
+
+    // 1. Succession from abiotic -> microbes -> marine producers -> land plants -> consumers.
+    let mut evo = BiosphereEvolutionState::default();
+    step_biosphere_evolution_with_uv(&mut evo, &temperate, 0.0, 1.0);
+    assert!(evo.guilds.microbes > 0.20);
+    assert_eq!(evo.guilds.land_plants, 0.0);
+    assert_eq!(evo.guilds.consumers, 0.0);
+
+    for _ in 0..18 {
+        step_biosphere_evolution_with_uv(&mut evo, &temperate, 0.0, 2.0);
+    }
+    assert_eq!(evo.dominant_era, BiosphereEra::ComplexMulticellular);
+    assert!(evo.guilds.marine_producers > 0.45);
+    assert!(evo.guilds.land_plants > 0.35);
+    assert!(evo.guilds.consumers > 0.25);
+    assert!(evo.red_edge_strength > 0.30);
+    assert!(evo.format_telemetry().contains("Guilds:"));
+
+    // 2. Impact winter hits land_plants & consumers far harder than microbes.
+    let mut impact_guilds = EcologicalGuilds::seed_for_era(BiosphereEra::ComplexMulticellular);
+    let pre_micro = impact_guilds.microbes;
+    let pre_fauna = impact_guilds.consumers;
+    apply_guild_extinction_shock(&mut impact_guilds, 0.65, "Impact Winter");
+    let micro_survival = impact_guilds.microbes / pre_micro;
+    let fauna_survival = impact_guilds.consumers / pre_fauna;
+    assert!(
+        micro_survival > fauna_survival + 0.40,
+        "Microbes ({micro_survival:.2}) must survive impact winter far better than fauna ({fauna_survival:.2})"
+    );
+
+    // 3. Supernova UV / ozone depletion selectively suppresses land_plants over marine_producers.
+    let mut uv_guilds = EcologicalGuilds::seed_for_era(BiosphereEra::ComplexMulticellular);
+    let pre_marine = uv_guilds.marine_producers;
+    let pre_flora = uv_guilds.land_plants;
+    apply_guild_extinction_shock(&mut uv_guilds, 0.60, "Supernova UV / Ozone Loss");
+    assert!(
+        uv_guilds.marine_producers / pre_marine > uv_guilds.land_plants / pre_flora + 0.30,
+        "Deep marine producers must act as UV refugia over exposed land plants"
+    );
+}
+
+#[test]
 fn complete_biosphere_collapse_is_recorded_as_sterilization_event() {
     use protostellar::simulation::biology::{
         BiosphereEnvironmentInput, BiosphereEra, BiosphereEvolutionState, step_biosphere_evolution,

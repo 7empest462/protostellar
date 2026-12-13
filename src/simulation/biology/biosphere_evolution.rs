@@ -10,6 +10,9 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::succession::{
+    EcologicalGuilds, apply_guild_extinction_shock, step_ecological_succession,
+};
 use crate::simulation::VolcanicState;
 use crate::simulation::biology::CivilizationState;
 use crate::simulation::components::celestial::{
@@ -80,6 +83,9 @@ pub struct BiosphereEvolutionState {
     /// Dominant cause of the most recent mass extinction.
     #[serde(default)]
     pub last_extinction_cause: String,
+    /// Interacting trophic guild abundances (microbes, marine producers, land plants, consumers).
+    #[serde(default)]
+    pub guilds: EcologicalGuilds,
 }
 
 fn default_resilience() -> f32 {
@@ -106,6 +112,7 @@ impl Default for BiosphereEvolutionState {
             resilience: default_resilience(),
             last_extinction_severity: 0.0,
             last_extinction_cause: String::new(),
+            guilds: EcologicalGuilds::default(),
         }
     }
 }
@@ -127,6 +134,7 @@ impl BiosphereEvolutionState {
                 great_oxidation_triggered: true,
                 last_transition_note: "Mature complex biosphere with strong O₂ + red-edge signal"
                     .to_string(),
+                guilds: EcologicalGuilds::seed_for_era(BiosphereEra::ComplexMulticellular),
                 ..Default::default()
             }
         } else if bio.biomass_coverage_frac >= 0.08 {
@@ -141,6 +149,7 @@ impl BiosphereEvolutionState {
                 great_oxidation_triggered: true,
                 last_transition_note: "Oxygenic marine blooms actively oxidizing the atmosphere"
                     .to_string(),
+                guilds: EcologicalGuilds::seed_for_era(BiosphereEra::PhotosyntheticOceans),
                 ..Default::default()
             }
         } else if bio.biomass_coverage_frac > 0.005 || bio.hydrothermal_biomass > 0.02 {
@@ -154,6 +163,7 @@ impl BiosphereEvolutionState {
                 red_edge_strength: 0.0,
                 last_transition_note:
                     "Anaerobic chemotrophic microbes; methane-rich anoxic atmosphere".to_string(),
+                guilds: EcologicalGuilds::seed_for_era(BiosphereEra::ChemotrophicMicrobes),
                 ..Default::default()
             }
         } else {
@@ -168,6 +178,7 @@ impl BiosphereEvolutionState {
             "\n━━━ ⟪ BIOSPHERE EVOLUTION ⟫ ━━━\n\
              ▸ Era: {} | Health: {:.0}% | Biodiversity: {:.0}%\n\
              ▸ NPP: {:.2}× Earth | O₂: {:.3} bar | CH₄: {:.1} ppm | Red-Edge: {:.0}%\n\
+             ▸ Guilds: {}\n\
              ▸ Resilience: {:.0}% | Extinctions: {}{} | {}",
             self.dominant_era.label(),
             self.ecosystem_health * 100.0,
@@ -176,6 +187,7 @@ impl BiosphereEvolutionState {
             self.biogenic_o2_bar,
             self.biogenic_ch4_ppm,
             self.red_edge_strength * 100.0,
+            self.guilds.format_compact(),
             self.resilience * 100.0,
             self.extinction_events_count,
             if self.last_extinction_cause.is_empty() {
@@ -336,6 +348,7 @@ fn apply_mass_extinction(
     state.last_extinction_severity = loss_frac;
     state.last_extinction_cause = cause.to_string();
     state.dominant_era = BiosphereEra::PostExtinctionRecovery;
+    apply_guild_extinction_shock(&mut state.guilds, loss_frac, cause);
     let class = if loss_frac >= 0.70 {
         "Big-Five class"
     } else if loss_frac >= 0.50 {
@@ -407,6 +420,17 @@ pub fn step_biosphere_evolution(
     env: &BiosphereEnvironmentInput,
     dt_myr: f32,
 ) -> Option<String> {
+    step_biosphere_evolution_with_uv(state, env, 0.0, dt_myr)
+}
+
+/// Advances a world's [`BiosphereEvolutionState`] and [`EcologicalGuilds`] over `dt_myr`,
+/// including optional stratospheric ozone-depletion UV stress (`0.0..=0.95`).
+pub fn step_biosphere_evolution_with_uv(
+    state: &mut BiosphereEvolutionState,
+    env: &BiosphereEnvironmentInput,
+    ozone_depletion_frac: f32,
+    dt_myr: f32,
+) -> Option<String> {
     if !dt_myr.is_finite() || dt_myr <= 0.0 {
         return None;
     }
@@ -437,6 +461,7 @@ pub fn step_biosphere_evolution(
         state.biodiversity_index = state.biodiversity_index.max(0.10);
         state.net_primary_productivity = state.net_primary_productivity.max(0.12);
         state.dominant_era = BiosphereEra::ChemotrophicMicrobes;
+        state.guilds.microbes = state.guilds.microbes.max(0.28);
         let note = "Abiogenesis: Chemotrophic microbes colonized hydrothermal & coastal niches"
             .to_string();
         state.last_transition_note.clone_from(&note);
@@ -444,16 +469,29 @@ pub fn step_biosphere_evolution(
     }
 
     if state.dominant_era != BiosphereEra::Abiotic {
+        step_ecological_succession(
+            &mut state.guilds,
+            env,
+            state.biogenic_o2_bar,
+            ozone_depletion_frac,
+            dt,
+        );
         let bio_rate = if state.recovery_timer_myr > 0.0 {
             relax * 0.45
         } else {
             relax * 0.65
         };
-        let target_bio = (carrying_capacity * state.ecosystem_health).clamp(0.02, 1.0);
+        let guild_div = state.guilds.composite_diversity();
+        let target_bio =
+            (carrying_capacity * state.ecosystem_health * 0.65 + guild_div * 0.35).clamp(0.02, 1.0);
         state.biodiversity_index += (target_bio - state.biodiversity_index) * bio_rate;
-        let target_npp =
-            (carrying_capacity * (0.25 + 0.95 * state.biodiversity_index) * state.ecosystem_health)
-                .clamp(0.02, 2.0);
+        let producer_drive = (state.guilds.marine_producers * 0.55
+            + state.guilds.land_plants * 0.70)
+            .clamp(0.0, 1.2);
+        let target_npp = (carrying_capacity
+            * (0.20 + 0.65 * state.biodiversity_index + 0.35 * producer_drive)
+            * state.ecosystem_health)
+            .clamp(0.02, 2.0);
         state.net_primary_productivity += (target_npp - state.net_primary_productivity) * relax;
 
         if let Some(trans) = evaluate_era_transitions(state, env.ocean_coverage_frac) {
@@ -464,6 +502,7 @@ pub fn step_biosphere_evolution(
             state.dominant_era = BiosphereEra::Abiotic;
             state.biodiversity_index = 0.0;
             state.net_primary_productivity = 0.0;
+            state.guilds = EcologicalGuilds::default();
             state.biogenic_o2_bar *= 0.2;
             state.biogenic_ch4_ppm *= 0.2;
             state.red_edge_strength = 0.0;
@@ -498,11 +537,13 @@ fn update_evolving_biosignature_gases(state: &mut BiosphereEvolutionState, relax
             )
         }
         BiosphereEra::ComplexMulticellular => {
-            // Mature Earth-like world: ~0.21 bar O2, ~2-15 ppm CH4, strong vegetation red-edge.
+            // Mature Earth-like world: O2 from marine+land producers, red-edge tied to land_plants.
+            let o2_prod =
+                (state.guilds.marine_producers * 0.14 + state.guilds.land_plants * 0.16).min(0.32);
             (
-                (0.14 + state.net_primary_productivity * 0.12).min(0.32),
+                (0.08 + o2_prod).min(0.32),
                 (2.0 + state.biodiversity_index * 12.0).min(35.0),
-                (0.35 + state.biodiversity_index * 0.60).clamp(0.0, 1.0),
+                (state.guilds.land_plants * 0.90 + state.biodiversity_index * 0.10).clamp(0.0, 1.0),
             )
         }
         BiosphereEra::PostExtinctionRecovery => {
@@ -533,6 +574,7 @@ pub fn update_biosphere_evolution_system(
     sim_time: Option<Res<SimTime>>,
     mut causal: Option<ResMut<CausalEventGraph>>,
     timeline: Option<Res<TimelineBranchTree>>,
+    neighborhood: Option<Res<crate::simulation::scenarios::StellarNeighborhoodState>>,
     stars: Query<(&SimPosition, &Luminosity), With<CentralStar>>,
     mut worlds: Query<(
         Entity,
@@ -606,7 +648,10 @@ pub fn update_biosphere_evolution_system(
             habitability_score: bio.habitability_score,
         };
 
-        if let Some(note) = step_biosphere_evolution(&mut evo, &env, dt_myr)
+        let ozone_dep = neighborhood
+            .as_deref()
+            .map_or(0.0, |n| n.ozone_depletion_frac);
+        if let Some(note) = step_biosphere_evolution_with_uv(&mut evo, &env, ozone_dep, dt_myr)
             && let Some(ref mut cg) = causal
         {
             let branch = timeline
