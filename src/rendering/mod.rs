@@ -183,6 +183,10 @@ fn register_rendering_update_systems(app: &mut App) {
                 .after(surface_camera::update_surface_horizon_camera),
             draw_gravity_well_grid_system.after(surface_camera::update_surface_horizon_camera),
             draw_physics_vectors_system.after(surface_camera::update_surface_horizon_camera),
+            crate::simulation::terraforming::draw_surface_laser_gizmo_system
+                .after(surface_camera::update_surface_horizon_camera),
+            crate::simulation::physics::draw_orbit_shaper_handles_system
+                .after(surface_camera::update_surface_horizon_camera),
         ),
     )
     .add_systems(

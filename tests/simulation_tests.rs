@@ -160,6 +160,8 @@ mod relativity;
 mod ring_shepherding;
 #[path = "simulation_tests/sandbox_overlays.rs"]
 mod sandbox_overlays;
+#[path = "simulation_tests/sandbox_tools.rs"]
+mod sandbox_tools;
 #[path = "simulation_tests/save_load.rs"]
 mod save_load;
 #[path = "simulation_tests/save_load_phase5.rs"]

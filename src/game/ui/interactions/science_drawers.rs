@@ -634,6 +634,50 @@ fn handle_neighborhood_button_action(
                 core.toast.timer = 2.8;
             }
         }
+        UiButtonAction::ToggleSurfaceLaser => {
+            if let Some(ref mut laser) = campaign.surface_laser {
+                if !laser.active {
+                    laser.active = true;
+                    laser.cooling_mode = false;
+                    core.toast.message =
+                        "🔦 Surface Laser: 🔥 HEATING BEAM ACTIVE on selected world".to_string();
+                } else if !laser.cooling_mode {
+                    laser.cooling_mode = true;
+                    core.toast.message =
+                        "🔦 Surface Laser: ❄️ COOLING BEAM ACTIVE on selected world".to_string();
+                } else {
+                    laser.active = false;
+                    laser.cooling_mode = false;
+                    core.toast.message = "🔦 Surface Laser: OFF".to_string();
+                }
+                core.toast.timer = 2.8;
+            }
+        }
+        UiButtonAction::FragmentSelectedBody => {
+            if let Some(target) = core.player_state.selected_entity {
+                if let Some(ref mut w) = campaign.fragment_events {
+                    w.write(crate::simulation::accretion::FragmentBodyEvent {
+                        target,
+                        fragment_count: 10,
+                        ejection_speed_factor: 1.25,
+                    });
+                }
+            } else {
+                core.toast.message = "💥 Select a planet or moon to detonate".to_string();
+                core.toast.timer = 2.5;
+            }
+        }
+        UiButtonAction::ToggleOrbitShaperHandles => {
+            if let Some(ref mut shaper) = campaign.orbit_shaper {
+                shaper.show_handles = !shaper.show_handles;
+                core.toast.message = if shaper.show_handles {
+                    "🛸 Orbit Handles: ON (Green = Periapsis q | Magenta = Apoapsis Q)".to_string()
+                } else {
+                    "🛸 Orbit Handles: OFF".to_string()
+                };
+                core.toast.timer = 2.8;
+            }
+        }
         _ => {}
     }
     true
@@ -744,7 +788,10 @@ fn handle_crash_viewer_button_action(
         UiButtonAction::ToggleNeighborhoodPanel
         | UiButtonAction::TriggerNeighborSupernova
         | UiButtonAction::ToggleGravityWellOverlay
-        | UiButtonAction::TogglePhysicsVectorsOverlay => {
+        | UiButtonAction::TogglePhysicsVectorsOverlay
+        | UiButtonAction::ToggleSurfaceLaser
+        | UiButtonAction::FragmentSelectedBody
+        | UiButtonAction::ToggleOrbitShaperHandles => {
             handle_neighborhood_button_action(action, core, campaign)
         }
         UiButtonAction::CycleTemperatureUnit => {

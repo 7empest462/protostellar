@@ -6,6 +6,7 @@ mod analysis;
 pub mod diagnostics;
 pub mod forces;
 pub mod integrator;
+pub mod orbit_shaper;
 
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -25,6 +26,7 @@ use diagnostics::update_physics_energy_monitor;
 pub use diagnostics::{enforce_dynamic_galactic_nucleus, update_simulation_visual_time};
 pub use forces::*;
 pub use integrator::*;
+pub use orbit_shaper::*;
 
 #[allow(clippy::type_complexity, reason = "Physics State Writeback")]
 fn write_back_physics_results(

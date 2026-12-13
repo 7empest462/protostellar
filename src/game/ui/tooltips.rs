@@ -741,6 +741,15 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::TriggerNeighborSupernova => {
             "Force the nearest massive neighbor to explode (unpause to watch it swell and flare in the sky)."
         }
+        UiButtonAction::ToggleSurfaceLaser => {
+            "Cycle Surface Laser on the selected world: OFF → 🔥 Heating Beam (boil oceans/melt crust) → ❄️ Cooling Beam (freeze to Snowball) → OFF."
+        }
+        UiButtonAction::FragmentSelectedBody => {
+            "Shatter the selected planet or moon into 10 persistent, mass- and momentum-conserving N-body rocky/molten fragments."
+        }
+        UiButtonAction::ToggleOrbitShaperHandles => {
+            "Toggle interactive 3D Periapsis (green) & Apoapsis (magenta) orbit handles on the selected body."
+        }
         UiButtonAction::ToggleGravityWellOverlay => {
             "Toggle the 3D Spacetime Gravity-Well ('Rubber Sheet') wireframe lattice showing gravitational potential wells."
         }

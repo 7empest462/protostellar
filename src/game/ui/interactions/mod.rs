@@ -91,6 +91,9 @@ pub struct UiCampaignParams<'w> {
     pub neighborhood: Option<ResMut<'w, crate::simulation::scenarios::StellarNeighborhoodState>>,
     pub gravity_well: Option<ResMut<'w, crate::rendering::effects::GravityWellOverlayConfig>>,
     pub physics_vectors: Option<ResMut<'w, crate::rendering::effects::PhysicsVectorOverlayConfig>>,
+    pub surface_laser: Option<ResMut<'w, crate::simulation::terraforming::SurfaceLaserState>>,
+    pub orbit_shaper: Option<ResMut<'w, crate::simulation::physics::OrbitShaperState>>,
+    pub fragment_events: Option<MessageWriter<'w, crate::simulation::accretion::FragmentBodyEvent>>,
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
     pub validation_events:
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,

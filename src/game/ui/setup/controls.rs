@@ -301,6 +301,27 @@ fn spawn_sandbox_overlay_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.16, 0.10, 0.06, 0.90),
         Color::srgb(1.0, 0.72, 0.35),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleSurfaceLaser,
+        "🔦 Laser",
+        Color::srgba(0.24, 0.08, 0.04, 0.90),
+        Color::srgb(1.0, 0.50, 0.25),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::FragmentSelectedBody,
+        "💥 Detonate",
+        Color::srgba(0.26, 0.06, 0.08, 0.90),
+        Color::srgb(1.0, 0.38, 0.38),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::ToggleOrbitShaperHandles,
+        "🛸 Orbit Handles",
+        Color::srgba(0.12, 0.08, 0.22, 0.90),
+        Color::srgb(0.88, 0.55, 1.0),
+    );
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {

@@ -143,6 +143,10 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<crate::simulation::seti::SetiScanState>()
         .init_resource::<crate::simulation::probes::ProbeMissionPlannerState>()
         .init_resource::<crate::simulation::probes::SpacecraftFailureSettings>()
+        .init_resource::<crate::simulation::terraforming::SurfaceLaserState>()
+        .init_resource::<crate::simulation::physics::OrbitShaperState>()
+        .add_message::<crate::simulation::accretion::FragmentBodyEvent>()
+        .add_message::<crate::simulation::physics::OrbitShapeNudgeEvent>()
         .add_message::<crate::simulation::probes::ExportProbeMissionReportEvent>()
         .add_message::<crate::simulation::validation::RunScientificValidationEvent>()
         .init_resource::<TrajectoryPredictorState>()
@@ -365,6 +369,12 @@ fn register_phase2_simulation_systems(app: &mut App) {
                 .after(crate::simulation::probes::navigation::probe_navigation_system),
             crate::simulation::probes::handle_export_probe_mission_report_system,
             crate::simulation::validation::handle_run_scientific_validation_system,
+            crate::simulation::terraforming::update_surface_laser_system
+                .after(update_thermodynamics),
+            crate::simulation::accretion::handle_fragment_body_events_system
+                .after(step_physics_simulation),
+            crate::simulation::physics::handle_orbit_shape_nudge_events_system
+                .before(step_physics_simulation),
         ),
     );
 }
