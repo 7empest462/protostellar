@@ -495,7 +495,13 @@ pub fn clear_transient_pools_and_entities(
         **slingshot = SlingshotState::default();
     }
     if let Some(camp) = extra.campaign.as_mut() {
-        **camp = crate::simulation::campaign::CampaignState::default();
+        let chronicle = camp.chronicle.clone();
+        let completed_missions = camp.completed_missions.clone();
+        **camp = crate::simulation::campaign::CampaignState {
+            completed_missions,
+            chronicle,
+            ..Default::default()
+        };
     }
     if let Some(science) = extra.science.as_mut() {
         **science = crate::simulation::economy::ScienceData::default();

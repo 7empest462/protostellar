@@ -612,6 +612,17 @@ fn update_inspected_transmission_spectrum(
     }
 }
 
+fn reset_empty_observatory_state(state: &mut ObservatoryState) {
+    state.host_star_name.clear();
+    state.current_flux = 1.0;
+    state.current_dip_ppm = 0.0;
+    state.current_rv_ms = 0.0;
+    state.current_rv_noisy_ms = 0.0;
+    state.current_astrom_uas = 0.0;
+    state.active_transiting_body = None;
+    state.inspected_spectrum = None;
+}
+
 /// Updates live exoplanet transit photometry, radial velocity, astrometry, SNR detections,
 /// rolling light curves, and transmission spectroscopy.
 #[allow(
@@ -627,6 +638,9 @@ pub fn update_observatory_system(
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     player_state: Option<Res<PlayerInteractionState>>,
     mut science: Option<ResMut<ScienceData>>,
+    mut toast: Option<ResMut<NotificationToast>>,
+    mut causal: Option<ResMut<crate::simulation::timeline::CausalEventGraph>>,
+    timeline: Option<Res<crate::simulation::timeline::TimelineBranchTree>>,
     camera_query: Query<&Transform, With<Camera3d>>,
     stars_query: Query<ObservatoryStarQueryItem, With<CentralStar>>,
     bodies_query: Query<ObservatoryBodyQueryItem, Without<CentralStar>>,
@@ -634,14 +648,7 @@ pub fn update_observatory_system(
     let Some((star_body, star_pos, opt_star_vel, opt_star_mass, star_rad)) =
         stars_query.iter().next()
     else {
-        state.host_star_name.clear();
-        state.current_flux = 1.0;
-        state.current_dip_ppm = 0.0;
-        state.current_rv_ms = 0.0;
-        state.current_rv_noisy_ms = 0.0;
-        state.current_astrom_uas = 0.0;
-        state.active_transiting_body = None;
-        state.inspected_spectrum = None;
+        reset_empty_observatory_state(&mut state);
         return;
     };
     state.host_star_name.clone_from(&star_body.name);
@@ -751,19 +758,29 @@ pub fn update_observatory_system(
 
     step_observatory_science_agenda(
         &mut state,
-        time.delta_secs(),
+        if is_paused { 0.0 } else { time.delta_secs() },
         elapsed_yr,
         &bodies_query,
         science.as_deref_mut(),
+        toast.as_deref_mut(),
+        causal.as_deref_mut(),
+        timeline.as_deref(),
     );
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Coordinates observatory agenda progression with science data, toast alerts, and causal timeline"
+)]
 fn step_observatory_science_agenda(
     state: &mut ObservatoryState,
     dt_secs: f32,
     elapsed_yr: f64,
     bodies_query: &Query<ObservatoryBodyQueryItem, Without<CentralStar>>,
     science: Option<&mut ScienceData>,
+    toast: Option<&mut NotificationToast>,
+    causal: Option<&mut crate::simulation::timeline::CausalEventGraph>,
+    timeline: Option<&crate::simulation::timeline::TimelineBranchTree>,
 ) {
     let seed = state.noise_seed;
     let platform = state.platform;
@@ -792,15 +809,34 @@ fn step_observatory_science_agenda(
             )
     });
 
-    if let Some(outcome) = res
-        && let Some(sci) = science
-    {
+    if let Some(outcome) = res {
         let title = if outcome.was_overturned {
             format!("Observatory Overturn: {}", outcome.target_name)
         } else {
             format!("Observatory Follow-Up: {}", outcome.target_name)
         };
-        sci.record_discovery(title, outcome.summary, outcome.science_reward, elapsed_yr);
+        if let Some(t) = toast {
+            t.message = format!(
+                "🔭 {} (+{:.0} Science)",
+                outcome.summary, outcome.science_reward
+            );
+            t.timer = 4.5;
+        }
+        if let Some(cg) = causal {
+            let branch = timeline.map_or("Main", |tl| tl.active_branch.as_str());
+            cg.record_event(
+                elapsed_yr,
+                branch,
+                crate::simulation::timeline::CausalEventCategory::Civilization,
+                title.clone(),
+                outcome.summary.clone(),
+                outcome.target_name.clone(),
+                None,
+            );
+        }
+        if let Some(sci) = science {
+            sci.record_discovery(title, outcome.summary, outcome.science_reward, elapsed_yr);
+        }
     }
 }
 

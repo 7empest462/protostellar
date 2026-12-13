@@ -521,19 +521,24 @@ fn update_evolving_biosignature_gases(state: &mut BiosphereEvolutionState, relax
     let (target_o2, target_ch4, target_red_edge) = match state.dominant_era {
         BiosphereEra::Abiotic => (0.0, 0.0, 0.0),
         BiosphereEra::ChemotrophicMicrobes => {
-            // Anoxic methanogen world: strong biogenic CH4, negligible O2.
+            // Anoxic methanogen world: strong biogenic CH4 driven by microbial guild, negligible O2.
             (
                 0.001,
-                (180.0 + state.net_primary_productivity * 650.0).min(1200.0),
+                (140.0 + state.guilds.microbes * 420.0 + state.net_primary_productivity * 450.0)
+                    .min(1200.0),
                 0.0,
             )
         }
         BiosphereEra::PhotosyntheticOceans => {
-            // Oxygenating ocean world: rising O2, moderate CH4 disequilibrium.
+            // Oxygenating ocean world: rising O2 driven by marine producers, early shoreline flora.
             (
-                (0.03 + state.net_primary_productivity * 0.16).min(0.24),
-                (12.0 + state.biodiversity_index * 45.0).min(120.0),
-                (state.biodiversity_index * 0.25).clamp(0.0, 0.30),
+                (0.02
+                    + state.guilds.marine_producers * 0.14
+                    + state.net_primary_productivity * 0.08)
+                    .min(0.24),
+                (12.0 + state.guilds.microbes * 45.0).min(120.0),
+                (state.guilds.land_plants * 0.45 + state.biodiversity_index * 0.12)
+                    .clamp(0.0, 0.35),
             )
         }
         BiosphereEra::ComplexMulticellular => {
