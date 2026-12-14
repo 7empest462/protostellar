@@ -119,9 +119,22 @@ fn live_property_sliders_map_log_linear_and_sync_stellar_physics() {
 fn live_sliders_and_catalog_ui_systems_have_no_query_conflicts() {
     use protostellar::game::ui::catalog_panel::{CatalogPanelState, update_catalog_panel_ui};
     use protostellar::game::ui::sliders::{
-        LiveSlidersPanelState, handle_live_slider_drag_system, update_live_sliders_panel_ui,
+        LiveSlidersPanelState, compute_slider_track_t, handle_live_slider_drag_system,
+        update_live_sliders_panel_ui,
     };
     use protostellar::simulation::resources::PlayerInteractionState;
+
+    // Verify HiDPI Retina (scale_factor = 2.0 => inverse_scale_factor = 0.5) mapping:
+    // Logical track at x in [300, 700] (center 500, width 400) has physical center 1000, width 800.
+    let t_left =
+        compute_slider_track_t(300.0, Vec2::new(1000.0, 200.0), Vec2::new(800.0, 28.0), 0.5);
+    let t_mid =
+        compute_slider_track_t(500.0, Vec2::new(1000.0, 200.0), Vec2::new(800.0, 28.0), 0.5);
+    let t_right =
+        compute_slider_track_t(700.0, Vec2::new(1000.0, 200.0), Vec2::new(800.0, 28.0), 0.5);
+    assert!((t_left.unwrap() - 0.0).abs() < 1e-5);
+    assert!((t_mid.unwrap() - 0.5).abs() < 1e-5);
+    assert!((t_right.unwrap() - 1.0).abs() < 1e-5);
 
     let mut app = App::new();
     app.init_resource::<LiveSlidersPanelState>()

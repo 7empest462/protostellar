@@ -123,6 +123,7 @@ pub fn sync_star_properties_from_mass(
 #[derive(Resource, Debug, Clone, Default)]
 pub struct LiveSlidersPanelState {
     pub is_open: bool,
+    pub active_drag: Option<EditableBodyProperty>,
 }
 
 #[derive(Component)]
@@ -138,6 +139,9 @@ pub struct LiveSliderTrack(pub EditableBodyProperty);
 pub struct LiveSliderFill(pub EditableBodyProperty);
 
 #[derive(Component, Clone, Copy)]
+pub struct LiveSliderThumb(pub EditableBodyProperty);
+
+#[derive(Component, Clone, Copy)]
 pub struct LiveSliderValueText(pub EditableBodyProperty);
 
 /// Spawns the hidden Live Property Sliders drawer with interactive drag-tracks.
@@ -145,6 +149,8 @@ pub fn spawn_live_sliders_panel(parent: &mut ChildSpawnerCommands) {
     parent
         .spawn((
             LiveSlidersPanelRoot,
+            bevy::ui::FocusPolicy::Block,
+            bevy::picking::hover::Hovered::default(),
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(74.0),
@@ -238,8 +244,11 @@ fn spawn_slider_row(panel: &mut ChildSpawnerCommands, prop: EditableBodyProperty
                 bevy::picking::hover::Hovered::default(),
                 Node {
                     width: Val::Percent(100.0),
-                    height: Val::Px(12.0),
+                    height: Val::Px(14.0),
                     border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(7.0)),
+                    align_items: AlignItems::Center,
+                    margin: UiRect::vertical(Val::Px(3.0)),
                     ..default()
                 },
                 BackgroundColor(Color::srgba(0.06, 0.10, 0.18, 0.95)),
@@ -251,9 +260,26 @@ fn spawn_slider_row(panel: &mut ChildSpawnerCommands, prop: EditableBodyProperty
                     Node {
                         width: Val::Percent(50.0),
                         height: Val::Percent(100.0),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.28, 0.82, 1.0, 0.88)),
+                    BackgroundColor(Color::srgba(0.24, 0.78, 1.0, 0.85)),
+                ));
+                track.spawn((
+                    LiveSliderThumb(prop),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent(50.0),
+                        top: Val::Px(-3.0),
+                        margin: UiRect::left(Val::Px(-8.0)),
+                        width: Val::Px(16.0),
+                        height: Val::Px(18.0),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(5.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.88, 0.97, 1.0)),
+                    BorderColor::all(Color::srgb(0.20, 0.78, 1.0)),
                 ));
             });
         });
@@ -275,6 +301,39 @@ type SliderBodyQuery<'w, 's> = Query<
     ),
 >;
 
+/// Converts physical-pixel UI track geometry into logical pixels and computes normalized `[0, 1]`
+/// horizontal slider position for `cursor_x` (in logical window coordinates).
+#[must_use]
+pub fn compute_slider_track_t(
+    cursor_x: f32,
+    center_physical: Vec2,
+    size_physical: Vec2,
+    inverse_scale_factor: f32,
+) -> Option<f32> {
+    let width = size_physical.x * inverse_scale_factor;
+    if width <= 1.0 {
+        return None;
+    }
+    let left = center_physical.x * inverse_scale_factor - width * 0.5;
+    Some(((cursor_x - left) / width).clamp(0.0, 1.0))
+}
+
+fn cursor_hits_slider_track(
+    cursor: Vec2,
+    computed: &ComputedNode,
+    gtf: &UiGlobalTransform,
+) -> bool {
+    let inv = computed.inverse_scale_factor();
+    let half = computed.size() * inv * 0.5;
+    let center = gtf.translation * inv;
+    let pad_x = 10.0;
+    let pad_y = 6.0;
+    cursor.x >= center.x - half.x - pad_x
+        && cursor.x <= center.x + half.x + pad_x
+        && cursor.y >= center.y - half.y - pad_y
+        && cursor.y <= center.y + half.y + pad_y
+}
+
 /// Handles continuous click-and-drag pointer input on any [`LiveSliderTrack`].
 #[allow(
     clippy::too_many_arguments,
@@ -282,25 +341,22 @@ type SliderBodyQuery<'w, 's> = Query<
     reason = "Maps pointer drag coordinates on slider tracks directly onto selected body physics components"
 )]
 pub fn handle_live_slider_drag_system(
-    panel: Res<LiveSlidersPanelState>,
+    mut panel: ResMut<LiveSlidersPanelState>,
     mouse: Res<ButtonInput<MouseButton>>,
     player_state: Res<PlayerInteractionState>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    tracks: Query<(
-        &bevy::picking::hover::Hovered,
-        &LiveSliderTrack,
-        &ComputedNode,
-        &UiGlobalTransform,
-    )>,
+    tracks: Query<(&LiveSliderTrack, &ComputedNode, &UiGlobalTransform)>,
     mut star_and_bodies: ParamSet<(
         Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
         SliderBodyQuery<'_, '_>,
     )>,
 ) {
     if !panel.is_open || !mouse.pressed(MouseButton::Left) {
+        panel.active_drag = None;
         return;
     }
     let Some(target_ent) = player_state.selected_entity else {
+        panel.active_drag = None;
         return;
     };
     let Ok(window) = windows.single() else {
@@ -309,6 +365,29 @@ pub fn handle_live_slider_drag_system(
     let Some(cursor) = window.cursor_position() else {
         return;
     };
+
+    if mouse.just_pressed(MouseButton::Left) || panel.active_drag.is_none() {
+        panel.active_drag = tracks
+            .iter()
+            .find(|(_, computed, gtf)| cursor_hits_slider_track(cursor, computed, gtf))
+            .map(|(track, _, _)| track.0);
+    }
+    let Some(active_prop) = panel.active_drag else {
+        return;
+    };
+    let Some((_, computed, gtf)) = tracks.iter().find(|(track, _, _)| track.0 == active_prop)
+    else {
+        return;
+    };
+    let Some(t) = compute_slider_track_t(
+        cursor.x,
+        gtf.translation,
+        computed.size(),
+        computed.inverse_scale_factor(),
+    ) else {
+        return;
+    };
+
     let star_ref = star_and_bodies
         .p0()
         .iter()
@@ -316,86 +395,60 @@ pub fn handle_live_slider_drag_system(
         .map(|(p, v, m)| (p.0, v.0, m.0));
     let mut bodies = star_and_bodies.p1();
 
-    for (hovered, track, computed, gtf) in &tracks {
-        if !hovered.get() {
-            continue;
-        }
-        let size = computed.size();
-        if size.x <= 1.0 {
-            continue;
-        }
-        let left = gtf.translation.x - size.x * 0.5;
-        let t = ((cursor.x - left) / size.x).clamp(0.0, 1.0);
+    if let Ok((body, mut mass, mut rad, mut temp, mut pos, mut vel, opt_lum, opt_spin, opt_clim)) =
+        bodies.get_mut(target_ent)
+    {
+        let is_star = body.body_type.is_star_or_remnant();
+        let (min_v, max_v, is_log) = active_prop.range_and_log(is_star);
+        let val = slider_norm_to_value(t, min_v, max_v, is_log);
 
-        if let Ok((
-            body,
-            mut mass,
-            mut rad,
-            mut temp,
-            mut pos,
-            mut vel,
-            opt_lum,
-            opt_spin,
-            opt_clim,
-        )) = bodies.get_mut(target_ent)
-        {
-            let is_star = body.body_type.is_star_or_remnant();
-            let (min_v, max_v, is_log) = track.0.range_and_log(is_star);
-            let val = slider_norm_to_value(t, min_v, max_v, is_log);
-
-            match track.0 {
-                EditableBodyProperty::MassEarthLog => {
-                    mass.0 = val * EARTH_MASS_SOLAR;
-                    if is_star {
-                        sync_star_properties_from_mass(
-                            mass.0,
-                            &mut rad,
-                            &mut temp,
-                            opt_lum.map(Mut::into_inner),
-                        );
-                    }
+        match active_prop {
+            EditableBodyProperty::MassEarthLog => {
+                mass.0 = val * EARTH_MASS_SOLAR;
+                if is_star {
+                    sync_star_properties_from_mass(
+                        mass.0,
+                        &mut rad,
+                        &mut temp,
+                        opt_lum.map(Mut::into_inner),
+                    );
                 }
-                EditableBodyProperty::RadiusKmLog => {
-                    rad.0 = (val / AU_TO_KM).max(1e-7);
+            }
+            EditableBodyProperty::RadiusKmLog => {
+                rad.0 = (val / AU_TO_KM).max(1e-7);
+            }
+            EditableBodyProperty::ObliquityDeg => {
+                if let Some(mut s) = opt_spin {
+                    s.axial_tilt_degrees = val;
                 }
-                EditableBodyProperty::ObliquityDeg => {
-                    if let Some(mut s) = opt_spin {
-                        s.axial_tilt_degrees = val;
-                    }
+            }
+            EditableBodyProperty::RotationHoursLog => {
+                if let Some(mut s) = opt_spin {
+                    s.rotation_period_hours = val;
                 }
-                EditableBodyProperty::RotationHoursLog => {
-                    if let Some(mut s) = opt_spin {
-                        s.rotation_period_hours = val;
-                    }
+            }
+            EditableBodyProperty::Albedo => {
+                if let Some(mut c) = opt_clim {
+                    c.albedo = val as f32;
                 }
-                EditableBodyProperty::Albedo => {
-                    if let Some(mut c) = opt_clim {
-                        c.albedo = val as f32;
-                    }
-                }
-                EditableBodyProperty::SemiMajorAxisAuLog | EditableBodyProperty::Eccentricity => {
-                    if !is_star
-                        && let Some((sp, sv, sm)) = star_ref
-                        && let Some(elems) =
-                            state_vectors_to_orbital_elements(pos.0 - sp, vel.0 - sv, sm, 0.0)
+            }
+            EditableBodyProperty::SemiMajorAxisAuLog | EditableBodyProperty::Eccentricity => {
+                if !is_star
+                    && let Some((sp, sv, sm)) = star_ref
+                    && let Some(elems) =
+                        state_vectors_to_orbital_elements(pos.0 - sp, vel.0 - sv, sm, 0.0)
+                {
+                    let (scale_a, delta_e) =
+                        if active_prop == EditableBodyProperty::SemiMajorAxisAuLog {
+                            (val / elems.semi_major_axis.max(0.02), 0.0)
+                        } else {
+                            (1.0, val - elems.eccentricity)
+                        };
+                    if let Some((np, nv)) =
+                        reshape_body_orbit_state(pos.0 - sp, vel.0 - sv, sm, scale_a, delta_e, 0.0)
                     {
-                        let (scale_a, delta_e) =
-                            if track.0 == EditableBodyProperty::SemiMajorAxisAuLog {
-                                (val / elems.semi_major_axis.max(0.02), 0.0)
-                            } else {
-                                (1.0, val - elems.eccentricity)
-                            };
-                        if let Some((np, nv)) = reshape_body_orbit_state(
-                            pos.0 - sp,
-                            vel.0 - sv,
-                            sm,
-                            scale_a,
-                            delta_e,
-                            0.0,
-                        ) {
-                            pos.0 = sp + np;
-                            vel.0 = sv + nv;
-                        }
+                        pos.0 = sp + np;
+                        vel.0 = sv + nv;
                     }
                 }
             }
@@ -412,9 +465,28 @@ pub fn handle_live_slider_drag_system(
 pub fn update_live_sliders_panel_ui(
     panel: Res<LiveSlidersPanelState>,
     player_state: Res<PlayerInteractionState>,
-    mut root_q: Query<&mut Node, (With<LiveSlidersPanelRoot>, Without<LiveSliderFill>)>,
+    mut root_q: Query<
+        &mut Node,
+        (
+            With<LiveSlidersPanelRoot>,
+            Without<LiveSliderFill>,
+            Without<LiveSliderThumb>,
+        ),
+    >,
     mut hdr_q: Query<&mut Text, (With<LiveSlidersHeaderText>, Without<LiveSliderValueText>)>,
-    mut fill_q: Query<(&mut Node, &LiveSliderFill), Without<LiveSlidersPanelRoot>>,
+    mut fill_q: Query<
+        (&mut Node, &LiveSliderFill),
+        (Without<LiveSlidersPanelRoot>, Without<LiveSliderThumb>),
+    >,
+    mut thumb_q: Query<
+        (
+            &mut Node,
+            &mut BackgroundColor,
+            &mut BorderColor,
+            &LiveSliderThumb,
+        ),
+        (Without<LiveSlidersPanelRoot>, Without<LiveSliderFill>),
+    >,
     mut val_q: Query<(&mut Text, &LiveSliderValueText), Without<LiveSlidersHeaderText>>,
     stars: Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
     bodies: Query<(
@@ -506,6 +578,23 @@ pub fn update_live_sliders_panel_ui(
         let (min_v, max_v, is_log) = fill.0.range_and_log(is_star);
         let pct = value_to_slider_norm(val, min_v, max_v, is_log) * 100.0;
         node.width = Val::Percent(pct);
+    }
+    for (mut node, mut bg, mut border, thumb) in thumb_q.iter_mut() {
+        let (val, _) = read_prop(thumb.0);
+        let (min_v, max_v, is_log) = thumb.0.range_and_log(is_star);
+        let pct = value_to_slider_norm(val, min_v, max_v, is_log) * 100.0;
+        node.left = Val::Percent(pct);
+        let dragging = panel.active_drag == Some(thumb.0);
+        bg.0 = if dragging {
+            Color::srgb(1.0, 0.94, 0.62)
+        } else {
+            Color::srgb(0.88, 0.97, 1.0)
+        };
+        *border = BorderColor::all(if dragging {
+            Color::srgb(1.0, 0.78, 0.25)
+        } else {
+            Color::srgb(0.20, 0.78, 1.0)
+        });
     }
     for (mut txt, vt) in val_q.iter_mut() {
         let (_, label) = read_prop(vt.0);
