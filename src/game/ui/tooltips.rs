@@ -762,6 +762,9 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
 
 fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> {
     Some(match action {
+        UiButtonAction::ToggleLiveSlidersPanel => {
+            "Open the Live Property Sliders drawer for smooth continuous editing of Mass, Radius, Tilt, Day, Albedo, Orbit a, and Eccentricity."
+        }
         UiButtonAction::ToggleCatalogPanel => {
             "Open the Real-World Object Catalog & 1:1 Scale Comparison Chart (28 planets, moons, exoplanets, and stars)."
         }

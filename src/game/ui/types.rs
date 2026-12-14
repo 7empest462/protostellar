@@ -765,6 +765,7 @@ pub enum UiButtonAction {
     CatalogSpawnSelected,
     CatalogPinComparison,
     CatalogClearComparison,
+    ToggleLiveSlidersPanel,
     CycleTemperatureUnit,
     CycleDistanceUnit,
     CycleSpacecraftFailureMode,

@@ -32,6 +32,7 @@ pub mod scroll;
 pub mod selector;
 pub mod settings_panel;
 pub mod setup;
+pub mod sliders;
 pub mod tech_tree_panel;
 pub mod telemetry_format;
 pub mod telemetry_panel;

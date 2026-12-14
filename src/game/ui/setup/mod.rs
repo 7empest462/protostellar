@@ -426,6 +426,7 @@ fn spawn_hud_modal_drawers(root: &mut ChildSpawnerCommands) {
     super::settings_panel::spawn_settings_panel(root);
     super::neighborhood_panel::spawn_neighborhood_panel(root);
     super::catalog_panel::spawn_catalog_panel(root);
+    super::sliders::spawn_live_sliders_panel(root);
     super::hover_card::spawn_hover_card(root);
     super::cutaway_hud::spawn_cutaway_hud(root);
 }

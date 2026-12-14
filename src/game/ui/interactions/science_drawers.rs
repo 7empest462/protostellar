@@ -756,6 +756,11 @@ fn handle_catalog_button_action(
                 p.comparison_ids.clear();
             }
         }
+        UiButtonAction::ToggleLiveSlidersPanel => {
+            if let Some(ref mut p) = campaign.live_sliders_panel {
+                p.is_open = !p.is_open;
+            }
+        }
         _ => return false,
     }
     true

@@ -71,3 +71,46 @@ fn spawn_catalog_object_creates_physics_active_body_in_circular_orbit() {
     assert!((found.1.0.length() - 1.25).abs() < 1e-6);
     assert!(found.2.0.length() > 1.0);
 }
+
+#[test]
+fn live_property_sliders_map_log_linear_and_sync_stellar_physics() {
+    use protostellar::game::ui::sliders::{
+        EditableBodyProperty, slider_norm_to_value, sync_star_properties_from_mass,
+        value_to_slider_norm,
+    };
+    use protostellar::simulation::components::{Luminosity, Radius, Temperature};
+
+    // 1. Logarithmic round-trip accuracy
+    let (min_m, max_m, is_log) = EditableBodyProperty::MassEarthLog.range_and_log(false);
+    assert!(is_log);
+    for &t in &[0.0_f32, 0.25, 0.5, 0.75, 1.0] {
+        let v = slider_norm_to_value(t, min_m, max_m, true);
+        let t_back = value_to_slider_norm(v, min_m, max_m, true);
+        assert!(
+            (t - t_back).abs() < 1e-4,
+            "Log slider round-trip failed for t={t}"
+        );
+    }
+
+    // 2. Linear round-trip accuracy
+    let v_lin = slider_norm_to_value(0.5, 0.0, 180.0, false);
+    assert!((v_lin - 90.0).abs() < 1e-6);
+    assert!((value_to_slider_norm(90.0, 0.0, 180.0, false) - 0.5).abs() < 1e-6);
+
+    // 3. Dragging star mass updates luminosity, effective temp, and radius
+    let mut rad = Radius(0.00465);
+    let mut temp = Temperature(5778.0);
+    let mut lum = Luminosity(1.0);
+    sync_star_properties_from_mass(2.0, &mut rad, &mut temp, Some(&mut lum));
+    assert!(
+        lum.0 > 10.0,
+        "2 M_sun star must brighten to ~11.3 L_sun (got {})",
+        lum.0
+    );
+    assert!(
+        temp.0 > 8000.0,
+        "2 M_sun star must heat into A-type (got {})",
+        temp.0
+    );
+    assert!(rad.0 > 0.006);
+}

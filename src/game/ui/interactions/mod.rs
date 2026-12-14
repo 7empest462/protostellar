@@ -100,6 +100,7 @@ pub struct UiCampaignParams<'w> {
     pub catalog_panel: Option<ResMut<'w, crate::game::ui::catalog_panel::CatalogPanelState>>,
     pub spawn_catalog_events:
         Option<MessageWriter<'w, crate::simulation::scenarios::SpawnCatalogObjectEvent>>,
+    pub live_sliders_panel: Option<ResMut<'w, crate::game::ui::sliders::LiveSlidersPanelState>>,
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
     pub validation_events:
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,

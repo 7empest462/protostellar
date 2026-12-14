@@ -50,6 +50,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::game::ui::settings_panel::UserDisplaySettings>()
             .init_resource::<crate::game::ui::neighborhood_panel::NeighborhoodPanelState>()
             .init_resource::<crate::game::ui::catalog_panel::CatalogPanelState>()
+            .init_resource::<crate::game::ui::sliders::LiveSlidersPanelState>()
             .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
             .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>()
             .add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
@@ -122,8 +123,6 @@ impl Plugin for GamePlugin {
                         .after(handle_ui_button_interactions),
                     crate::game::ui::neighborhood_panel::update_neighborhood_panel_ui
                         .after(handle_ui_button_interactions),
-                    crate::game::ui::catalog_panel::update_catalog_panel_ui
-                        .after(handle_ui_button_interactions),
                     crate::game::ui::crash_viewer::record_crash_telemetry_tick_system,
                     crate::rendering::camera_bookmarks::track_camera_focus_history_system,
                     crate::rendering::camera_bookmarks::handle_camera_bookmark_and_history_hotkeys
@@ -136,6 +135,16 @@ impl Plugin for GamePlugin {
                     ui::hover_card::update_hover_card_ui
                         .after(crate::rendering::camera::update_pan_orbit_camera),
                     ui::cutaway_hud::update_cutaway_hud_ui,
+                )
+                    .after(handle_ui_button_interactions),
+            )
+            .add_systems(
+                Update,
+                (
+                    crate::game::ui::catalog_panel::update_catalog_panel_ui,
+                    crate::game::ui::sliders::handle_live_slider_drag_system,
+                    crate::game::ui::sliders::update_live_sliders_panel_ui
+                        .after(crate::game::ui::sliders::handle_live_slider_drag_system),
                 )
                     .after(handle_ui_button_interactions),
             );
