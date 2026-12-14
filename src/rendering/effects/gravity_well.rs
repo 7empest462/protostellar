@@ -38,6 +38,26 @@ impl Default for GravityWellOverlayConfig {
     }
 }
 
+fn sum_weighted_inv_distance(
+    point_au: DVec3,
+    attractors: &[(DVec3, f64)],
+    min_softening: f64,
+    softening_au: f64,
+    min_mass: f64,
+    weight_fn: impl Fn(f64) -> f64,
+) -> f64 {
+    let eps_sq = softening_au.max(min_softening).powi(2);
+    let mut acc = 0.0_f64;
+    for &(pos, mass) in attractors {
+        if mass <= min_mass || !mass.is_finite() {
+            continue;
+        }
+        let d_sq = (point_au - pos).length_squared() + eps_sq;
+        acc += weight_fn(mass) / d_sq.sqrt();
+    }
+    acc
+}
+
 /// Evaluates the softened gravitational potential $\Phi(\vec{x})$ in $\text{AU}^2 / \text{yr}^2$
 /// at `point_au` from a slice of `(position_au, mass_solar)` attractors.
 #[must_use]
@@ -46,16 +66,9 @@ pub fn evaluate_gravitational_potential(
     attractors: &[(DVec3, f64)],
     softening_au: f64,
 ) -> f64 {
-    let eps_sq = softening_au.max(1e-4).powi(2);
-    let mut phi = 0.0_f64;
-    for &(pos, mass) in attractors {
-        if mass <= 0.0 || !mass.is_finite() {
-            continue;
-        }
-        let d_sq = (point_au - pos).length_squared() + eps_sq;
-        phi -= G_ASTRO * mass / d_sq.sqrt();
-    }
-    phi
+    sum_weighted_inv_distance(point_au, attractors, 1e-4, softening_au, 0.0, |m| {
+        -G_ASTRO * m
+    })
 }
 
 /// Evaluates a perceptually compressed multi-body well field ($M^{0.22} / \sqrt{r^2 + \epsilon^2}$)
@@ -67,17 +80,9 @@ pub fn evaluate_visual_well_field(
     attractors: &[(DVec3, f64)],
     softening_au: f64,
 ) -> f64 {
-    let eps_sq = softening_au.max(1e-6).powi(2);
-    let mut field = 0.0_f64;
-    for &(pos, mass) in attractors {
-        if mass <= 1e-12 || !mass.is_finite() {
-            continue;
-        }
-        let d_sq = (point_au - pos).length_squared() + eps_sq;
-        let w = mass.powf(0.22);
-        field += w / d_sq.sqrt();
-    }
-    field
+    sum_weighted_inv_distance(point_au, attractors, 1e-6, softening_au, 1e-12, |m| {
+        m.powf(0.22)
+    })
 }
 
 /// Maps gravitational potential $\Phi \le 0$ to a smooth downward visual offset (`>= 0`) in AU.
