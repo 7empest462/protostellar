@@ -114,3 +114,27 @@ fn live_property_sliders_map_log_linear_and_sync_stellar_physics() {
     );
     assert!(rad.0 > 0.006);
 }
+
+#[test]
+fn live_sliders_and_catalog_ui_systems_have_no_query_conflicts() {
+    use protostellar::game::ui::catalog_panel::{CatalogPanelState, update_catalog_panel_ui};
+    use protostellar::game::ui::sliders::{
+        LiveSlidersPanelState, handle_live_slider_drag_system, update_live_sliders_panel_ui,
+    };
+    use protostellar::simulation::resources::PlayerInteractionState;
+
+    let mut app = App::new();
+    app.init_resource::<LiveSlidersPanelState>()
+        .init_resource::<CatalogPanelState>()
+        .init_resource::<PlayerInteractionState>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .add_systems(
+            Update,
+            (
+                update_catalog_panel_ui,
+                handle_live_slider_drag_system,
+                update_live_sliders_panel_ui,
+            ),
+        );
+    app.update();
+}

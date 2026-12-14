@@ -292,11 +292,10 @@ pub fn handle_live_slider_drag_system(
         &ComputedNode,
         &UiGlobalTransform,
     )>,
-    stars: Query<
-        (&SimPosition, &SimVelocity, &Mass),
-        (With<CentralStar>, Without<LiveSliderTrack>),
-    >,
-    mut bodies: SliderBodyQuery<'_, '_>,
+    mut star_and_bodies: ParamSet<(
+        Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
+        SliderBodyQuery<'_, '_>,
+    )>,
 ) {
     if !panel.is_open || !mouse.pressed(MouseButton::Left) {
         return;
@@ -310,7 +309,12 @@ pub fn handle_live_slider_drag_system(
     let Some(cursor) = window.cursor_position() else {
         return;
     };
-    let star_ref = stars.iter().next().map(|(p, v, m)| (p.0, v.0, m.0));
+    let star_ref = star_and_bodies
+        .p0()
+        .iter()
+        .next()
+        .map(|(p, v, m)| (p.0, v.0, m.0));
+    let mut bodies = star_and_bodies.p1();
 
     for (hovered, track, computed, gtf) in &tracks {
         if !hovered.get() {
