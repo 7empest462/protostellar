@@ -741,6 +741,45 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::TriggerNeighborSupernova => {
             "Force the nearest massive neighbor to explode (unpause to watch it swell and flare in the sky)."
         }
+        UiButtonAction::ToggleCampaignConnectedMode => {
+            "Toggle Connected Storyline mode: carry chapter outcomes, tech unlocks, and starting modifiers into downstream chapters."
+        }
+        UiButtonAction::CycleTemperatureUnit => {
+            "Switch displayed temperatures between Kelvin (K), Celsius (°C), and Fahrenheit (°F)."
+        }
+        UiButtonAction::CycleDistanceUnit => {
+            "Switch scale bar units: Auto (AU → km) → Auto (AU → mi) → km → mi → R⊕ → AU."
+        }
+        UiButtonAction::CycleSpacecraftFailureMode => {
+            "Cycle Probe Degradation Mode: Realistic Wear → Harsh Hazards (2.2×) → Relaxed (No Wear)."
+        }
+        UiButtonAction::RunScientificValidationSuite => {
+            "Run the 6-benchmark Scientific Validation Suite (Kepler, Mars, Earth EBM, Solar MS, Mercury GR, Earth–Moon LLR) and export JSON + Markdown to exports/validation/."
+        }
+        _ => return sandbox_and_catalog_tooltip(action),
+    })
+}
+
+fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> {
+    Some(match action {
+        UiButtonAction::ToggleCatalogPanel => {
+            "Open the Real-World Object Catalog & 1:1 Scale Comparison Chart (28 planets, moons, exoplanets, and stars)."
+        }
+        UiButtonAction::CatalogCycleCategory => {
+            "Filter catalog by category: Terrestrial → Moons & Dwarfs → Giants → Real Exoplanets → Stars & Remnants."
+        }
+        UiButtonAction::CatalogNextObject => {
+            "Browse to the next real-world object in the active category."
+        }
+        UiButtonAction::CatalogSpawnSelected => {
+            "Drop the selected real-world catalog body into circular orbit in the active simulation."
+        }
+        UiButtonAction::CatalogPinComparison => {
+            "Pin the selected object to the side-by-side 1:1 diameter & gravity comparison chart."
+        }
+        UiButtonAction::CatalogClearComparison => {
+            "Clear all pinned objects from the 1:1 comparison chart."
+        }
         UiButtonAction::CycleSurfacePaintBrush => {
             "Cycle 2D Planetary Surface Brush: Add Water → Raise Continent → Carve Basin → Scorch Magma → Freeze Ice."
         }
@@ -761,21 +800,6 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         }
         UiButtonAction::TogglePhysicsVectorsOverlay => {
             "Toggle 3D Physics Vectors on bodies: Velocity (Cyan), Gravitational Acceleration (Orange-Red), and Spin Axis (Gold)."
-        }
-        UiButtonAction::ToggleCampaignConnectedMode => {
-            "Toggle Connected Storyline mode: carry chapter outcomes, tech unlocks, and starting modifiers into downstream chapters."
-        }
-        UiButtonAction::CycleTemperatureUnit => {
-            "Switch displayed temperatures between Kelvin (K), Celsius (°C), and Fahrenheit (°F)."
-        }
-        UiButtonAction::CycleDistanceUnit => {
-            "Switch scale bar units: Auto (AU → km) → Auto (AU → mi) → km → mi → R⊕ → AU."
-        }
-        UiButtonAction::CycleSpacecraftFailureMode => {
-            "Cycle Probe Degradation Mode: Realistic Wear → Harsh Hazards (2.2×) → Relaxed (No Wear)."
-        }
-        UiButtonAction::RunScientificValidationSuite => {
-            "Run the 6-benchmark Scientific Validation Suite (Kepler, Mars, Earth EBM, Solar MS, Mercury GR, Earth–Moon LLR) and export JSON + Markdown to exports/validation/."
         }
         _ => return None,
     })

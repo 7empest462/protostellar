@@ -97,6 +97,9 @@ pub struct UiCampaignParams<'w> {
     pub surface_brush: Option<ResMut<'w, crate::simulation::geology::SurfaceBrushState>>,
     pub surface_brush_events:
         Option<MessageWriter<'w, crate::simulation::geology::ApplySurfaceBrushEvent>>,
+    pub catalog_panel: Option<ResMut<'w, crate::game::ui::catalog_panel::CatalogPanelState>>,
+    pub spawn_catalog_events:
+        Option<MessageWriter<'w, crate::simulation::scenarios::SpawnCatalogObjectEvent>>,
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
     pub validation_events:
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,

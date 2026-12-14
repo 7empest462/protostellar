@@ -710,13 +710,66 @@ fn handle_neighborhood_button_action(
     true
 }
 
+fn handle_catalog_button_action(
+    action: &UiButtonAction,
+    core: &mut UiCoreState,
+    campaign: &mut UiCampaignParams,
+) -> bool {
+    match action {
+        UiButtonAction::ToggleCatalogPanel => {
+            if let Some(ref mut p) = campaign.catalog_panel {
+                p.is_open = !p.is_open;
+            }
+        }
+        UiButtonAction::CatalogCycleCategory => {
+            if let Some(ref mut p) = campaign.catalog_panel {
+                p.cycle_category();
+            }
+        }
+        UiButtonAction::CatalogNextObject => {
+            if let Some(ref mut p) = campaign.catalog_panel {
+                p.next_object();
+            }
+        }
+        UiButtonAction::CatalogSpawnSelected => {
+            if let (Some(p), Some(w)) = (
+                campaign.catalog_panel.as_deref(),
+                campaign.spawn_catalog_events.as_mut(),
+            ) && let Some(spec) = p.selected_object()
+            {
+                w.write(crate::simulation::scenarios::SpawnCatalogObjectEvent {
+                    object_id: spec.id.to_string(),
+                    orbit_au: None,
+                });
+            }
+        }
+        UiButtonAction::CatalogPinComparison => {
+            if let Some(ref mut p) = campaign.catalog_panel
+                && let Some(name) = p.pin_selected_to_comparison()
+            {
+                core.toast.message = format!("📏 Pinned {name} to 1:1 Scale Chart");
+                core.toast.timer = 2.2;
+            }
+        }
+        UiButtonAction::CatalogClearComparison => {
+            if let Some(ref mut p) = campaign.catalog_panel {
+                p.comparison_ids.clear();
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
 fn handle_crash_viewer_button_action(
     action: &UiButtonAction,
     core: &mut UiCoreState,
     optional: &mut UiOptionalState,
     campaign: &mut UiCampaignParams,
 ) -> bool {
-    if handle_neighborhood_button_action(action, core, campaign) {
+    if handle_neighborhood_button_action(action, core, campaign)
+        || handle_catalog_button_action(action, core, campaign)
+    {
         return true;
     }
     match action {

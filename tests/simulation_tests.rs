@@ -34,6 +34,8 @@ mod camera_monotonicity;
 mod campaign_consequences;
 #[path = "simulation_tests/campaign_tests.rs"]
 mod campaign_tests;
+#[path = "simulation_tests/catalog_and_comparison.rs"]
+mod catalog_and_comparison;
 #[path = "simulation_tests/circumplanetary_moons.rs"]
 mod circumplanetary_moons;
 #[path = "simulation_tests/civilization_consequences.rs"]

@@ -49,6 +49,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::game::ui::crash_viewer::CrashViewerPanelState>()
             .init_resource::<crate::game::ui::settings_panel::UserDisplaySettings>()
             .init_resource::<crate::game::ui::neighborhood_panel::NeighborhoodPanelState>()
+            .init_resource::<crate::game::ui::catalog_panel::CatalogPanelState>()
             .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
             .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>()
             .add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
@@ -120,6 +121,8 @@ impl Plugin for GamePlugin {
                     crate::game::ui::settings_panel::update_settings_panel_ui
                         .after(handle_ui_button_interactions),
                     crate::game::ui::neighborhood_panel::update_neighborhood_panel_ui
+                        .after(handle_ui_button_interactions),
+                    crate::game::ui::catalog_panel::update_catalog_panel_ui
                         .after(handle_ui_button_interactions),
                     crate::game::ui::crash_viewer::record_crash_telemetry_tick_system,
                     crate::rendering::camera_bookmarks::track_camera_focus_history_system,

@@ -1,0 +1,73 @@
+//! Integration tests for Phase 4: Real-World Object Catalog & 1:1 Size Comparison View.
+
+use bevy::prelude::*;
+use protostellar::game::ui::catalog_panel::CatalogPanelState;
+use protostellar::simulation::components::{
+    CelestialBody, CentralStar, Mass, SimAcceleration, SimPosition, SimVelocity,
+};
+use protostellar::simulation::scenarios::{
+    REAL_WORLD_CATALOG, SpawnCatalogObjectEvent, compute_scale_comparison, find_catalog_object,
+    handle_spawn_catalog_object_events_system,
+};
+
+#[test]
+fn real_world_catalog_physical_constants_and_scale_ratios_are_accurate() {
+    assert!(REAL_WORLD_CATALOG.len() >= 25);
+    for spec in REAL_WORLD_CATALOG {
+        assert!(spec.mass_earth > 0.0 && spec.mass_earth.is_finite());
+        assert!(spec.radius_km > 0.0 && spec.radius_km.is_finite());
+        let comp_sum = spec.metal_frac + spec.silicate_frac + spec.ice_frac + spec.gas_frac;
+        assert!(
+            (comp_sum - 1.0).abs() < 0.02,
+            "{} composition sum must be ~1.0 (got {comp_sum})",
+            spec.name
+        );
+    }
+
+    let earth = find_catalog_object("earth").expect("earth");
+    assert!((earth.surface_gravity_g() - 1.0).abs() < 0.03);
+    assert!((earth.escape_velocity_km_s() - 11.186).abs() < 0.15);
+
+    let rows = compute_scale_comparison(&["earth", "jupiter", "sun"]);
+    assert_eq!(rows.len(), 3);
+    assert!((rows[0].radius_earth - 1.0).abs() < 1e-4);
+    assert!((rows[1].radius_earth - 10.97).abs() < 0.15);
+    assert!((rows[2].radius_earth - 109.3).abs() < 0.5);
+    assert!((rows[2].radius_ratio_to_max - 1.0).abs() < 1e-6);
+
+    let panel = CatalogPanelState::default();
+    let txt = panel.format_panel_text();
+    assert!(txt.contains("1:1 SCALE COMPARISON CHART"));
+    assert!(txt.contains("Jupiter"));
+}
+
+#[test]
+fn spawn_catalog_object_creates_physics_active_body_in_circular_orbit() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<SpawnCatalogObjectEvent>()
+        .add_systems(Update, handle_spawn_catalog_object_events_system);
+
+    app.world_mut().spawn((
+        CentralStar,
+        SimPosition(bevy::math::DVec3::ZERO),
+        SimVelocity(bevy::math::DVec3::ZERO),
+        Mass(1.0),
+    ));
+
+    app.world_mut().write_message(SpawnCatalogObjectEvent {
+        object_id: "kepler_186f".to_string(),
+        orbit_au: Some(1.25),
+    });
+    app.update();
+
+    let mut q = app
+        .world_mut()
+        .query::<(&CelestialBody, &SimPosition, &SimVelocity, &SimAcceleration)>();
+    let found = q
+        .iter(app.world())
+        .find(|(b, ..)| b.name == "Kepler-186f")
+        .expect("Kepler-186f must spawn with SimAcceleration");
+    assert!((found.1.0.length() - 1.25).abs() < 1e-6);
+    assert!(found.2.0.length() > 1.0);
+}

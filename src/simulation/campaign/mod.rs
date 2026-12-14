@@ -27,7 +27,8 @@ impl Plugin for CampaignPlugin {
             .add_systems(
                 Update,
                 (
-                    handle_start_campaign_mission,
+                    handle_start_campaign_mission
+                        .after(crate::simulation::physics::step_physics_simulation),
                     apply_pending_campaign_modifiers_system.after(handle_start_campaign_mission),
                     handle_launch_galaxy_expedition_system
                         .before(
