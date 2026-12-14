@@ -122,10 +122,16 @@ fn fragmentation_strictly_conserves_total_mass_and_linear_momentum() {
 
     let count = app
         .world_mut()
-        .query::<&CelestialBody>()
+        .query::<(
+            &CelestialBody,
+            &protostellar::simulation::components::SimAcceleration,
+        )>()
         .iter(app.world())
         .count();
-    assert_eq!(count, 8, "Parent must despawn and 8 fragments must exist");
+    assert_eq!(
+        count, 8,
+        "Parent must despawn and 8 physics-active fragments (with SimAcceleration) must exist"
+    );
 }
 
 #[test]

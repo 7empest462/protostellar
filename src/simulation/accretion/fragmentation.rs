@@ -9,7 +9,8 @@ use bevy::prelude::*;
 
 use crate::game::ui::NotificationToast;
 use crate::simulation::components::{
-    BodyType, CelestialBody, Composition, Mass, Radius, SimPosition, SimVelocity, Temperature,
+    BodyType, CelestialBody, Composition, Mass, Radius, SimAcceleration, SimPosition, SimVelocity,
+    SpinState, Temperature,
 };
 use crate::simulation::resources::{ImpactShockwave, ImpactShockwavePool, PlayerInteractionState};
 use crate::simulation::timeline::{CausalEventCategory, CausalEventGraph, TimelineBranchTree};
@@ -161,9 +162,15 @@ pub fn handle_fragment_body_events_system(
                     },
                     SimPosition(spec.pos_au),
                     SimVelocity(spec.vel_au_yr),
+                    SimAcceleration::default(),
                     Mass(spec.mass_solar),
                     Radius(spec.radius_au),
-                    Temperature(1850.0),
+                    Temperature(2100.0),
+                    SpinState {
+                        rotation_period_hours: 2.5 + (idx as f64) * 1.3,
+                        axial_tilt_degrees: ((idx * 41) % 180) as f64,
+                        ..Default::default()
+                    },
                     comp,
                 ))
                 .id();

@@ -659,7 +659,7 @@ fn handle_neighborhood_button_action(
                     w.write(crate::simulation::accretion::FragmentBodyEvent {
                         target,
                         fragment_count: 10,
-                        ejection_speed_factor: 1.25,
+                        ejection_speed_factor: 0.85,
                     });
                 }
             } else {
