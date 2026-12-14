@@ -300,8 +300,10 @@ pub fn update_carbon_cycle_and_photochemistry_system(
                 dt_myr,
             );
             // Gently nudge PlanetaryClimate toward the carbon-silicate thermostat equilibrium
+            // scaled by physical simulation dt so heated planets do not snap-freeze in real time.
             let target_t = cycle.global_mean_temp_k();
-            let nudge = ((target_t - climate.surface_temperature_k) * 0.04).clamp(-3.0, 3.0);
+            let relax = ((dt_yr as f32) * 0.02).clamp(0.0, 0.04);
+            let nudge = ((target_t - climate.surface_temperature_k) * relax).clamp(-3.0, 3.0);
             climate.surface_temperature_k =
                 (climate.surface_temperature_k + nudge).clamp(35.0, 1500.0);
         } else {

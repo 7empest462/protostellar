@@ -148,7 +148,7 @@ fn compute_surface_temperature(
         };
         let k_cool = (1.0 - (-cool_rate * dt_yr).exp()).clamp(0.0, 1.0);
         let cooled = (current_temp + (target_temp - current_temp) * k_cool).max(target_temp);
-        if current_temp > 340.0 && cooled <= 360.0 && target_temp < 320.0 {
+        if current_temp > 365.0 && cooled <= 360.0 && target_temp < 320.0 && dt_yr >= 0.5 {
             target_temp
         } else {
             cooled
