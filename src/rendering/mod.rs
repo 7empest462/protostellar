@@ -91,12 +91,14 @@ fn register_rendering_plugins_and_resources(app: &mut App) {
             (
                 setup_camera,
                 setup_gizmo_configuration,
+                crate::rendering::effects::configure_gravity_well_gizmos,
                 setup_visual_assets,
                 setup_space_environment,
                 crate::rendering::effects::neighbor_sky::spawn_neighbor_sky_star,
             ),
         )
         .init_resource::<crate::rendering::effects::neighbor_sky::NeighborSkyFlare>()
+        .init_gizmo_group::<crate::rendering::effects::GravityWellGizmoGroup>()
         .init_resource::<crate::rendering::effects::GravityWellOverlayConfig>()
         .init_resource::<crate::rendering::effects::PhysicsVectorOverlayConfig>();
 }
