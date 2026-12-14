@@ -322,6 +322,20 @@ fn spawn_sandbox_overlay_shortcuts(col: &mut ChildSpawnerCommands) {
         Color::srgba(0.12, 0.08, 0.22, 0.90),
         Color::srgb(0.88, 0.55, 1.0),
     );
+    create_compact_button(
+        col,
+        UiButtonAction::CycleSurfacePaintBrush,
+        "🖌️ Brush",
+        Color::srgba(0.06, 0.16, 0.20, 0.90),
+        Color::srgb(0.45, 0.92, 0.96),
+    );
+    create_compact_button(
+        col,
+        UiButtonAction::ApplySurfacePaintBrush,
+        "🎨 Paint",
+        Color::srgba(0.08, 0.20, 0.12, 0.90),
+        Color::srgb(0.50, 0.96, 0.65),
+    );
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {

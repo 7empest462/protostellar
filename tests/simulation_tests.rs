@@ -208,6 +208,8 @@ mod supernova_explosion;
 mod surface_camera;
 #[path = "simulation_tests/surface_colony_reentry.rs"]
 mod surface_colony_reentry;
+#[path = "simulation_tests/surface_grid.rs"]
+mod surface_grid;
 #[path = "simulation_tests/telemetry.rs"]
 mod telemetry;
 #[path = "simulation_tests/terraforming.rs"]

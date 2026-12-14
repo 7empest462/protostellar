@@ -757,6 +757,8 @@ pub enum UiButtonAction {
     ToggleSurfaceLaser,
     FragmentSelectedBody,
     ToggleOrbitShaperHandles,
+    CycleSurfacePaintBrush,
+    ApplySurfacePaintBrush,
     CycleTemperatureUnit,
     CycleDistanceUnit,
     CycleSpacecraftFailureMode,

@@ -94,6 +94,9 @@ pub struct UiCampaignParams<'w> {
     pub surface_laser: Option<ResMut<'w, crate::simulation::terraforming::SurfaceLaserState>>,
     pub orbit_shaper: Option<ResMut<'w, crate::simulation::physics::OrbitShaperState>>,
     pub fragment_events: Option<MessageWriter<'w, crate::simulation::accretion::FragmentBodyEvent>>,
+    pub surface_brush: Option<ResMut<'w, crate::simulation::geology::SurfaceBrushState>>,
+    pub surface_brush_events:
+        Option<MessageWriter<'w, crate::simulation::geology::ApplySurfaceBrushEvent>>,
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
     pub validation_events:
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,

@@ -741,6 +741,12 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
         UiButtonAction::TriggerNeighborSupernova => {
             "Force the nearest massive neighbor to explode (unpause to watch it swell and flare in the sky)."
         }
+        UiButtonAction::CycleSurfacePaintBrush => {
+            "Cycle 2D Planetary Surface Brush: Add Water → Raise Continent → Carve Basin → Scorch Magma → Freeze Ice."
+        }
+        UiButtonAction::ApplySurfacePaintBrush => {
+            "Paint the active 2D Surface Brush stroke onto the selected planet's 32×16 elevation/temperature/water grid."
+        }
         UiButtonAction::ToggleSurfaceLaser => {
             "Cycle Surface Laser on the selected world: OFF → 🔥 Heating Beam (boil oceans/melt crust) → ❄️ Cooling Beam (freeze to Snowball) → OFF."
         }

@@ -678,7 +678,34 @@ fn handle_neighborhood_button_action(
                 core.toast.timer = 2.8;
             }
         }
-        _ => {}
+        UiButtonAction::CycleSurfacePaintBrush => {
+            if let Some(ref mut brush) = campaign.surface_brush {
+                brush.active_brush = brush.active_brush.cycle();
+                core.toast.message = format!("🖌️ Surface Brush: {}", brush.active_brush.label());
+                core.toast.timer = 2.4;
+            }
+        }
+        UiButtonAction::ApplySurfacePaintBrush => {
+            if let (Some(target), Some(brush), Some(w)) = (
+                core.player_state.selected_entity,
+                campaign.surface_brush.as_deref_mut(),
+                campaign.surface_brush_events.as_mut(),
+            ) {
+                let tick = brush.stroke_counter;
+                brush.stroke_counter = brush.stroke_counter.wrapping_add(1);
+                w.write(crate::simulation::geology::ApplySurfaceBrushEvent {
+                    target,
+                    lat_idx: 5 + (tick % 6),
+                    lon_idx: (tick * 5) % 32,
+                    brush: brush.active_brush,
+                    radius_cells: brush.brush_radius_cells,
+                });
+            } else {
+                core.toast.message = "🎨 Select a solid planet or moon to paint".to_string();
+                core.toast.timer = 2.4;
+            }
+        }
+        _ => return false,
     }
     true
 }
@@ -689,6 +716,9 @@ fn handle_crash_viewer_button_action(
     optional: &mut UiOptionalState,
     campaign: &mut UiCampaignParams,
 ) -> bool {
+    if handle_neighborhood_button_action(action, core, campaign) {
+        return true;
+    }
     match action {
         UiButtonAction::ToggleCrashViewerPanel => {
             if let Some(ref mut cv) = campaign.crash_viewer {
@@ -784,15 +814,6 @@ fn handle_crash_viewer_button_action(
                 core.toast.timer = 2.0;
             }
             true
-        }
-        UiButtonAction::ToggleNeighborhoodPanel
-        | UiButtonAction::TriggerNeighborSupernova
-        | UiButtonAction::ToggleGravityWellOverlay
-        | UiButtonAction::TogglePhysicsVectorsOverlay
-        | UiButtonAction::ToggleSurfaceLaser
-        | UiButtonAction::FragmentSelectedBody
-        | UiButtonAction::ToggleOrbitShaperHandles => {
-            handle_neighborhood_button_action(action, core, campaign)
         }
         UiButtonAction::CycleTemperatureUnit => {
             if let Some(ref mut ds) = campaign.display_settings {
