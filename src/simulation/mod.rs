@@ -145,9 +145,11 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<crate::simulation::probes::SpacecraftFailureSettings>()
         .init_resource::<crate::simulation::terraforming::SurfaceLaserState>()
         .init_resource::<crate::simulation::physics::OrbitShaperState>()
+        .init_resource::<crate::simulation::scenarios::SolarAlmanacState>()
         .add_message::<crate::simulation::accretion::FragmentBodyEvent>()
         .add_message::<crate::simulation::physics::OrbitShapeNudgeEvent>()
         .add_message::<crate::simulation::scenarios::SpawnCatalogObjectEvent>()
+        .add_message::<crate::simulation::scenarios::ApplyEphemerisPresetEvent>()
         .add_message::<crate::simulation::probes::ExportProbeMissionReportEvent>()
         .add_message::<crate::simulation::validation::RunScientificValidationEvent>()
         .init_resource::<TrajectoryPredictorState>()
@@ -377,6 +379,8 @@ fn register_phase2_simulation_systems(app: &mut App) {
             crate::simulation::physics::handle_orbit_shape_nudge_events_system
                 .before(step_physics_simulation),
             crate::simulation::scenarios::handle_spawn_catalog_object_events_system
+                .before(step_physics_simulation),
+            crate::simulation::scenarios::handle_apply_ephemeris_preset_events_system
                 .before(step_physics_simulation),
         ),
     );

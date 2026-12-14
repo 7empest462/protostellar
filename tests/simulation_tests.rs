@@ -56,6 +56,8 @@ mod economy_tests;
 mod elemental_chemistry;
 #[path = "simulation_tests/engulfment.rs"]
 mod engulfment;
+#[path = "simulation_tests/ephemeris_and_constellations.rs"]
+mod ephemeris_and_constellations;
 #[path = "simulation_tests/experiments_and_batch.rs"]
 mod experiments_and_batch;
 #[path = "simulation_tests/flyby_disk_theft.rs"]

@@ -280,76 +280,83 @@ fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
 }
 
 fn spawn_sandbox_overlay_shortcuts(col: &mut ChildSpawnerCommands) {
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleNeighborhoodPanel,
-        "🌠 Neighborhood",
-        Color::srgba(0.14, 0.08, 0.22, 0.90),
-        Color::srgb(0.85, 0.70, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleGravityWellOverlay,
-        "🕸️ Gravity Well",
-        Color::srgba(0.08, 0.12, 0.24, 0.90),
-        Color::srgb(0.45, 0.80, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::TogglePhysicsVectorsOverlay,
-        "➡️ Vectors",
-        Color::srgba(0.16, 0.10, 0.06, 0.90),
-        Color::srgb(1.0, 0.72, 0.35),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleSurfaceLaser,
-        "🔦 Laser",
-        Color::srgba(0.24, 0.08, 0.04, 0.90),
-        Color::srgb(1.0, 0.50, 0.25),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::FragmentSelectedBody,
-        "💥 Detonate",
-        Color::srgba(0.26, 0.06, 0.08, 0.90),
-        Color::srgb(1.0, 0.38, 0.38),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleOrbitShaperHandles,
-        "🛸 Orbit Handles",
-        Color::srgba(0.12, 0.08, 0.22, 0.90),
-        Color::srgb(0.88, 0.55, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::CycleSurfacePaintBrush,
-        "🖌️ Brush",
-        Color::srgba(0.06, 0.16, 0.20, 0.90),
-        Color::srgb(0.45, 0.92, 0.96),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ApplySurfacePaintBrush,
-        "🎨 Paint",
-        Color::srgba(0.08, 0.20, 0.12, 0.90),
-        Color::srgb(0.50, 0.96, 0.65),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleCatalogPanel,
-        "📚 Catalog & 1:1",
-        Color::srgba(0.06, 0.16, 0.24, 0.92),
-        Color::srgb(0.50, 0.92, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleLiveSlidersPanel,
-        "🎛️ Sliders",
-        Color::srgba(0.08, 0.18, 0.22, 0.92),
-        Color::srgb(0.45, 0.96, 0.85),
-    );
+    const BUTTONS: &[(UiButtonAction, &str, Color, Color)] = &[
+        (
+            UiButtonAction::ToggleNeighborhoodPanel,
+            "🌠 Neighborhood",
+            Color::srgba(0.14, 0.08, 0.22, 0.90),
+            Color::srgb(0.85, 0.70, 1.0),
+        ),
+        (
+            UiButtonAction::ToggleGravityWellOverlay,
+            "🕸️ Gravity Well",
+            Color::srgba(0.08, 0.12, 0.24, 0.90),
+            Color::srgb(0.45, 0.80, 1.0),
+        ),
+        (
+            UiButtonAction::TogglePhysicsVectorsOverlay,
+            "➡️ Vectors",
+            Color::srgba(0.16, 0.10, 0.06, 0.90),
+            Color::srgb(1.0, 0.72, 0.35),
+        ),
+        (
+            UiButtonAction::ToggleSurfaceLaser,
+            "🔦 Laser",
+            Color::srgba(0.24, 0.08, 0.04, 0.90),
+            Color::srgb(1.0, 0.50, 0.25),
+        ),
+        (
+            UiButtonAction::FragmentSelectedBody,
+            "💥 Detonate",
+            Color::srgba(0.26, 0.06, 0.08, 0.90),
+            Color::srgb(1.0, 0.38, 0.38),
+        ),
+        (
+            UiButtonAction::ToggleOrbitShaperHandles,
+            "🛸 Orbit Handles",
+            Color::srgba(0.12, 0.08, 0.22, 0.90),
+            Color::srgb(0.88, 0.55, 1.0),
+        ),
+        (
+            UiButtonAction::CycleSurfacePaintBrush,
+            "🖌️ Brush",
+            Color::srgba(0.06, 0.16, 0.20, 0.90),
+            Color::srgb(0.45, 0.92, 0.96),
+        ),
+        (
+            UiButtonAction::ApplySurfacePaintBrush,
+            "🎨 Paint",
+            Color::srgba(0.08, 0.20, 0.12, 0.90),
+            Color::srgb(0.50, 0.96, 0.65),
+        ),
+        (
+            UiButtonAction::ToggleCatalogPanel,
+            "📚 Catalog & 1:1",
+            Color::srgba(0.06, 0.16, 0.24, 0.92),
+            Color::srgb(0.50, 0.92, 1.0),
+        ),
+        (
+            UiButtonAction::ToggleLiveSlidersPanel,
+            "🎛️ Sliders",
+            Color::srgba(0.08, 0.18, 0.22, 0.92),
+            Color::srgb(0.45, 0.96, 0.85),
+        ),
+        (
+            UiButtonAction::CycleSolarAlmanacDate,
+            "📅 Almanac",
+            Color::srgba(0.14, 0.14, 0.06, 0.92),
+            Color::srgb(1.0, 0.88, 0.45),
+        ),
+        (
+            UiButtonAction::ToggleConstellationsOverlay,
+            "✨ Constellations",
+            Color::srgba(0.08, 0.10, 0.22, 0.92),
+            Color::srgb(0.65, 0.82, 1.0),
+        ),
+    ];
+    for &(action, label, bg, fg) in BUTTONS {
+        create_compact_button(col, action, label, bg, fg);
+    }
 }
 
 fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {

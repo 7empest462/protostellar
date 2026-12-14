@@ -761,6 +761,28 @@ fn handle_catalog_button_action(
                 p.is_open = !p.is_open;
             }
         }
+        UiButtonAction::CycleSolarAlmanacDate => {
+            if let (Some(almanac), Some(w)) = (
+                campaign.solar_almanac.as_deref_mut(),
+                campaign.ephemeris_events.as_mut(),
+            ) {
+                let next = almanac.active_preset.cycle();
+                w.write(crate::simulation::scenarios::ApplyEphemerisPresetEvent(
+                    next,
+                ));
+            }
+        }
+        UiButtonAction::ToggleConstellationsOverlay => {
+            if let Some(ref mut c) = campaign.constellations {
+                c.enabled = !c.enabled;
+                core.toast.message = if c.enabled {
+                    "✨ Constellation Lines & Bright Stars: ON (Orion, Big Dipper, Cassiopeia, Cygnus, Scorpius)".to_string()
+                } else {
+                    "✨ Constellation Lines: OFF".to_string()
+                };
+                core.toast.timer = 2.8;
+            }
+        }
         _ => return false,
     }
     true

@@ -766,6 +766,8 @@ pub enum UiButtonAction {
     CatalogPinComparison,
     CatalogClearComparison,
     ToggleLiveSlidersPanel,
+    CycleSolarAlmanacDate,
+    ToggleConstellationsOverlay,
     CycleTemperatureUnit,
     CycleDistanceUnit,
     CycleSpacecraftFailureMode,

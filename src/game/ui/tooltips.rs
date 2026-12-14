@@ -762,6 +762,12 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
 
 fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> {
     Some(match action {
+        UiButtonAction::CycleSolarAlmanacDate => {
+            "Align Solar System planets to real-world JPL J2000 historical/future dates (J2000, Voyager 2 Grand Tour 1977, Neptune Flyby 1989, Great Conjunction 2020, Eclipse 2024, Apophis 2029)."
+        }
+        UiButtonAction::ToggleConstellationsOverlay => {
+            "Toggle real Hipparcos/Gaia bright stars & constellation stick lines (Orion, Ursa Major, Cassiopeia, Cygnus, Scorpius) on the celestial sphere."
+        }
         UiButtonAction::ToggleLiveSlidersPanel => {
             "Open the Live Property Sliders drawer for smooth continuous editing of Mass, Radius, Tilt, Day, Albedo, Orbit a, and Eccentricity."
         }

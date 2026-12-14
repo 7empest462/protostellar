@@ -1,5 +1,6 @@
 mod body_gizmos;
 pub mod civilizations;
+pub mod constellations;
 pub mod dark_matter;
 pub mod elevator_shadow;
 pub mod gravity_well;
@@ -28,6 +29,7 @@ pub mod tools;
 pub mod volcanism;
 
 pub use civilizations::*;
+pub use constellations::*;
 pub use dark_matter::draw_dark_matter_halos;
 pub use gravity_well::*;
 pub use habitable_zone::*;

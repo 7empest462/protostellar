@@ -101,6 +101,10 @@ pub struct UiCampaignParams<'w> {
     pub spawn_catalog_events:
         Option<MessageWriter<'w, crate::simulation::scenarios::SpawnCatalogObjectEvent>>,
     pub live_sliders_panel: Option<ResMut<'w, crate::game::ui::sliders::LiveSlidersPanelState>>,
+    pub solar_almanac: Option<ResMut<'w, crate::simulation::scenarios::SolarAlmanacState>>,
+    pub ephemeris_events:
+        Option<MessageWriter<'w, crate::simulation::scenarios::ApplyEphemerisPresetEvent>>,
+    pub constellations: Option<ResMut<'w, crate::rendering::effects::ConstellationOverlayConfig>>,
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
     pub validation_events:
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,
