@@ -79,9 +79,14 @@ pub struct SurfaceBrushSizeButton(pub usize);
 #[derive(Component, Clone, Copy)]
 pub struct SurfaceSculptPresetButton(pub SurfaceSculptPreset);
 
-/// Maps a single [`SurfaceCell`] into a vibrant physical biome color for the live `32 × 16` map.
+/// Maps a single [`SurfaceCell`] into a physical biome color for the live `32 × 16` map.
+/// When `has_atmosphere_or_ocean` is `false`, barren airless worlds render grey-brown regolith
+/// instead of emerald habitable lowlands.
 #[must_use]
-pub fn surface_cell_biome_color(cell: &SurfaceCell) -> Color {
+pub fn surface_cell_biome_color_for_world(
+    cell: &SurfaceCell,
+    has_atmosphere_or_ocean: bool,
+) -> Color {
     if cell.magma_heat > 0.12 || cell.temperature_k >= 1050.0 {
         let hot = ((cell.temperature_k - 900.0) / 1400.0).clamp(0.0, 1.0);
         return Color::srgb(1.0, 0.28 + hot * 0.62, 0.05 + hot * 0.45);
@@ -102,8 +107,12 @@ pub fn surface_cell_biome_color(cell: &SurfaceCell) -> Color {
             0.50 + (1.0 - depth) * 0.34,
         );
     }
-    // Exposed solid crust: temperate lowlands tint green, dry/hot ochre, high peaks grey-white
     let elev = ((cell.elevation_km + 2.0) / 10.0).clamp(0.0, 1.0);
+    if !has_atmosphere_or_ocean {
+        // Airless rocky regolith (Moon, Mercury, asteroids): dark mare basins to pale highlands
+        let g = 0.28 + elev * 0.34;
+        return Color::srgb(g + 0.02, g, g - 0.02);
+    }
     if elev > 0.72 {
         let peak = ((elev - 0.72) / 0.28).clamp(0.0, 1.0);
         return Color::srgb(0.55 + peak * 0.32, 0.54 + peak * 0.32, 0.56 + peak * 0.34);
@@ -112,6 +121,12 @@ pub fn surface_cell_biome_color(cell: &SurfaceCell) -> Color {
         return Color::srgb(0.20 + elev * 0.26, 0.46 + elev * 0.10, 0.22 + elev * 0.12);
     }
     Color::srgb(0.46 + elev * 0.24, 0.34 + elev * 0.16, 0.22 + elev * 0.12)
+}
+
+/// Maps a single [`SurfaceCell`] into a vibrant physical biome color (assuming habitable atmosphere).
+#[must_use]
+pub fn surface_cell_biome_color(cell: &SurfaceCell) -> Color {
+    surface_cell_biome_color_for_world(cell, true)
 }
 
 /// Converts a logical cursor position inside the `32 × 16` map canvas into `(lat_idx, lon_idx)`.
@@ -655,7 +670,11 @@ pub fn update_surface_painter_panel_ui(
             Without<SurfaceBrushModeButton>,
         ),
     >,
-    worlds: Query<(&CelestialBody, Option<&PlanetarySurfaceGrid>)>,
+    worlds: Query<(
+        &CelestialBody,
+        Option<&PlanetarySurfaceGrid>,
+        Option<&VolatileInventory>,
+    )>,
 ) {
     let target_disp = if panel.is_open {
         Display::Flex
@@ -698,9 +717,14 @@ pub fn update_surface_painter_panel_ui(
         });
     }
 
-    let selected = player_state
+    let selected_full = player_state
         .selected_entity
         .and_then(|e| worlds.get(e).ok());
+    let has_atmo_or_ocean = selected_full.is_some_and(|(_, opt_g, opt_v)| {
+        opt_v.is_some_and(|v| v.atmospheric_pressure_bar >= 0.05 || v.ocean_coverage_frac >= 0.01)
+            || opt_g.is_some_and(|g| g.ocean_coverage_frac() >= 0.01)
+    });
+    let selected = selected_full.map(|(b, g, _)| (b, g));
     let (title, stats, opt_grid) =
         format_painter_header_and_stats(selected, brush_state.active_brush);
 
@@ -717,7 +741,7 @@ pub fn update_surface_painter_panel_ui(
     if let Some(grid) = opt_grid {
         for (cell_idx, mut bg) in &mut cell_q {
             if let Some(cell) = grid.cells.get(cell_idx.0) {
-                bg.0 = surface_cell_biome_color(cell);
+                bg.0 = surface_cell_biome_color_for_world(cell, has_atmo_or_ocean);
             }
         }
     } else {

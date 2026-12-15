@@ -214,7 +214,11 @@ impl Plugin for SimulationPlugin {
                     update_dying_sun_scenario_ascent,
                     sync_missing_elemental_compositions,
                 )
-                    .chain(),
+                    .chain()
+                    .after(step_physics_simulation)
+                    .after(auto_spawn_planetesimals)
+                    .after(spawn_streaming_instability_minor_bodies)
+                    .after(auto_spawn_delayed_proto_earth),
             )
             .add_systems(
                 Update,

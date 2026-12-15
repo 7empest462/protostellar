@@ -441,6 +441,8 @@ pub struct CelestialBodySave {
     pub crisis_impactor: Option<crate::simulation::events::CrisisImpactor>,
     #[serde(default)]
     pub crisis_impactor_target_id: Option<u64>,
+    #[serde(default)]
+    pub surface_grid: Option<crate::simulation::geology::PlanetarySurfaceGrid>,
 }
 
 impl Default for CelestialBodySave {
@@ -509,6 +511,7 @@ impl Default for CelestialBodySave {
             civilization: None,
             crisis_impactor: None,
             crisis_impactor_target_id: None,
+            surface_grid: None,
         }
     }
 }

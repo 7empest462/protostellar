@@ -189,6 +189,39 @@ fn surface_painter_studio_hidpi_mapping_presets_and_systems_work_cleanly() {
         "Painted water cell must be blue-dominant"
     );
 
+    // Airless regolith coloring must not turn barren moons green
+    let barren_cell = protostellar::simulation::geology::SurfaceCell {
+        elevation_km: 1.0,
+        temperature_k: 290.0,
+        water_depth_km: 0.0,
+        ice_thickness_km: 0.0,
+        magma_heat: 0.0,
+        paint_mask: 0.0,
+    };
+    let barren_srgb =
+        protostellar::game::ui::surface_painter_panel::surface_cell_biome_color_for_world(
+            &barren_cell,
+            false,
+        )
+        .to_srgba();
+    assert!(
+        (barren_srgb.red - barren_srgb.green).abs() < 0.05,
+        "Airless world must render neutral grey regolith, not green"
+    );
+
+    // Save/load JSON round-trip preserves painted PlanetarySurfaceGrid
+    let save = protostellar::simulation::serialization::CelestialBodySave {
+        surface_grid: Some(grid.clone()),
+        ..Default::default()
+    };
+    let json = serde_json::to_string(&save).expect("serialize CelestialBodySave with surface_grid");
+    let loaded: protostellar::simulation::serialization::CelestialBodySave =
+        serde_json::from_str(&json).expect("deserialize CelestialBodySave with surface_grid");
+    assert_eq!(
+        loaded.surface_grid.as_ref().map(|g| g.paint_revision),
+        Some(grid.paint_revision)
+    );
+
     apply_surface_sculpt_preset(&mut grid, 77, SurfaceSculptPreset::OceanWorld);
     assert!(grid.ocean_coverage_frac() > 0.95);
     apply_surface_sculpt_preset(&mut grid, 77, SurfaceSculptPreset::Snowball);

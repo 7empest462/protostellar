@@ -621,6 +621,7 @@ pub fn handle_spawn_catalog_object_events_system(
     mut events: MessageReader<SpawnCatalogObjectEvent>,
     mut player_state: Option<ResMut<PlayerInteractionState>>,
     mut toast: Option<ResMut<NotificationToast>>,
+    mut spawn_counter: Local<u32>,
     stars: Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
 ) {
     let (star_pos, star_vel, star_mass) = stars
@@ -639,7 +640,9 @@ pub fn handle_spawn_catalog_object_events_system(
             .unwrap_or(spec.default_orbit_au)
             .clamp(0.05, 120.0);
         let v_circ = (G_ASTRO * (star_mass + spec.mass_solar()) / a).sqrt();
-        let angle = (spec.radius_km * 0.013) % std::f64::consts::TAU;
+        let angle = (spec.radius_km * 0.013 + f64::from(*spawn_counter) * 2.399_963_229_728_653)
+            .rem_euclid(std::f64::consts::TAU);
+        *spawn_counter = spawn_counter.wrapping_add(1);
         let rel_pos = DVec3::new(a * angle.cos(), 0.0, a * angle.sin());
         let rel_vel = DVec3::new(-v_circ * angle.sin(), 0.0, v_circ * angle.cos());
 

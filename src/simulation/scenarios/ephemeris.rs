@@ -8,7 +8,9 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 
 use crate::game::ui::NotificationToast;
-use crate::simulation::components::{CelestialBody, CentralStar, Mass, SimPosition, SimVelocity};
+use crate::simulation::components::{
+    CelestialBody, CentralStar, Mass, SatelliteOf, SimPosition, SimVelocity,
+};
 use crate::utils::constants::G_ASTRO;
 
 /// Julian Date of the J2000.0 astronomical epoch (`2000-01-01 12:00:00 TT`).
@@ -316,13 +318,27 @@ pub struct SolarAlmanacState {
 pub struct ApplyEphemerisPresetEvent(pub HistoricalEphemerisPreset);
 
 /// Snaps matching Solar System planets (`Mercury`..`Pluto`) to their real-world J2000 positions
-/// and velocities for the requested [`HistoricalEphemerisPreset`].
+/// and velocities for the requested [`HistoricalEphemerisPreset`], carrying all bound moons
+/// (`SatelliteOf`) along with their host planet's exact `(Δpos, Δvel)` delta.
+#[allow(
+    clippy::type_complexity,
+    reason = "Aligns host planets to JPL ephemeris and translates bound SatelliteOf moons in lockstep"
+)]
 pub fn handle_apply_ephemeris_preset_events_system(
     mut events: MessageReader<ApplyEphemerisPresetEvent>,
     mut almanac: ResMut<SolarAlmanacState>,
     mut toast: Option<ResMut<NotificationToast>>,
     stars: Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
-    mut planets: Query<(&CelestialBody, &mut SimPosition, &mut SimVelocity), Without<CentralStar>>,
+    mut planets: Query<
+        (
+            Entity,
+            &CelestialBody,
+            &mut SimPosition,
+            &mut SimVelocity,
+            Option<&SatelliteOf>,
+        ),
+        Without<CentralStar>,
+    >,
 ) {
     let (star_pos, star_vel, star_mass) = stars
         .iter()
@@ -335,24 +351,56 @@ pub fn handle_apply_ephemeris_preset_events_system(
         almanac.active_preset = ev.0;
         let jd = ev.0.julian_date();
         let mut aligned = 0_u32;
+        let mut moons_carried = 0_u32;
+        let mut aligned_shifts: Vec<(Entity, DVec3, DVec3)> = Vec::new();
 
-        for (body, mut pos, mut vel) in &mut planets {
+        for (ent, body, mut pos, mut vel, opt_sat) in &mut planets {
+            if opt_sat.is_some() {
+                continue;
+            }
             let lower = body.name.to_ascii_lowercase();
             if let Some(el) = JPL_SOLAR_SYSTEM_ELEMENTS
                 .iter()
                 .find(|el| lower.contains(&el.name.to_ascii_lowercase()))
             {
                 let (rel_p, rel_v) = compute_jpl_ephemeris_state(el, jd, star_mass);
-                pos.0 = star_pos + rel_p;
-                vel.0 = star_vel + rel_v;
+                let new_p = star_pos + rel_p;
+                let new_v = star_vel + rel_v;
+                let dp = new_p - pos.0;
+                let dv = new_v - vel.0;
+                pos.0 = new_p;
+                vel.0 = new_v;
+                aligned_shifts.push((ent, dp, dv));
                 aligned += 1;
             }
         }
+
+        if !aligned_shifts.is_empty() {
+            for (_, _, mut pos, mut vel, opt_sat) in &mut planets {
+                if let Some(sat) = opt_sat
+                    && let Some(&(_, dp, dv)) = aligned_shifts
+                        .iter()
+                        .find(|(parent, _, _)| *parent == sat.parent)
+                {
+                    pos.0 += dp;
+                    vel.0 += dv;
+                    moons_carried += 1;
+                }
+            }
+        }
+
         if let Some(ref mut t) = toast {
-            t.message = format!(
-                "📅 Solar Almanac → {} ({aligned} planets aligned to JPL ephemeris)",
-                ev.0.label()
-            );
+            t.message = if aligned == 0 {
+                format!(
+                    "📅 Solar Almanac ({}) requires Solar System planets — load Modern Solar System first",
+                    ev.0.label()
+                )
+            } else {
+                format!(
+                    "📅 Solar Almanac → {} ({aligned} planets, {moons_carried} moons aligned to JPL ephemeris)",
+                    ev.0.label()
+                )
+            };
             t.timer = 4.0;
         }
     }

@@ -527,7 +527,9 @@ pub fn update_planetary_surface_grids_system(
             grid.step_surface_grid(insol, gh_k, obliq, dt_yr);
         }
 
-        if let Some(ref mut vol) = opt_vol {
+        if grid.paint_revision > 0
+            && let Some(ref mut vol) = opt_vol
+        {
             vol.ocean_coverage_frac = grid.ocean_coverage_frac();
         }
     }

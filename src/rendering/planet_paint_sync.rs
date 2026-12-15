@@ -10,8 +10,9 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use crate::game::ui::surface_painter_panel::surface_cell_biome_color;
+use crate::game::ui::surface_painter_panel::surface_cell_biome_color_for_world;
 use crate::rendering::materials::PlanetMaterial;
+use crate::simulation::components::VolatileInventory;
 use crate::simulation::geology::{PlanetarySurfaceGrid, SURFACE_GRID_LAT, SURFACE_GRID_LON};
 
 /// Tracks the uploaded GPU texture handle and last synced [`PlanetarySurfaceGrid::paint_revision`].
@@ -25,6 +26,16 @@ pub struct PaintedSurfaceTextureHandle {
 /// biome color shown in the Surface Painter Studio and Alpha is `cell.paint_mask` (`0..=255`).
 #[must_use]
 pub fn pack_surface_grid_rgba8(grid: &PlanetarySurfaceGrid) -> Vec<u8> {
+    pack_surface_grid_rgba8_for_world(grid, true)
+}
+
+/// Packs a [`PlanetarySurfaceGrid`] into `32 × 16 × 4` RGBA8 sRGB bytes with airless regolith vs
+/// habitable biome palette matching the Surface Painter Studio.
+#[must_use]
+pub fn pack_surface_grid_rgba8_for_world(
+    grid: &PlanetarySurfaceGrid,
+    has_atmosphere_or_ocean: bool,
+) -> Vec<u8> {
     let mut data = vec![0_u8; SURFACE_GRID_LON * SURFACE_GRID_LAT * 4];
     for (idx, cell) in grid
         .cells
@@ -32,7 +43,7 @@ pub fn pack_surface_grid_rgba8(grid: &PlanetarySurfaceGrid) -> Vec<u8> {
         .take(SURFACE_GRID_LON * SURFACE_GRID_LAT)
         .enumerate()
     {
-        let srgba = surface_cell_biome_color(cell).to_srgba();
+        let srgba = surface_cell_biome_color_for_world(cell, has_atmosphere_or_ocean).to_srgba();
         let base = idx * 4;
         if let Some(px) = data.get_mut(base..base + 4) {
             px.copy_from_slice(&[
@@ -77,18 +88,22 @@ pub fn sync_painted_surface_textures_system(
         Entity,
         &PlanetarySurfaceGrid,
         &MeshMaterial3d<PlanetMaterial>,
+        Option<&VolatileInventory>,
         Option<&mut PaintedSurfaceTextureHandle>,
     )>,
 ) {
-    for (entity, grid, mat_handle, opt_tex) in &mut query {
+    for (entity, grid, mat_handle, opt_vol, opt_tex) in &mut query {
         if grid.paint_revision == 0 {
             continue;
         }
+        let has_atmo_or_ocean = opt_vol
+            .is_some_and(|v| v.atmospheric_pressure_bar >= 0.05 || v.ocean_coverage_frac >= 0.01)
+            || grid.ocean_coverage_frac() >= 0.01;
         if let Some(mut tex) = opt_tex {
             if tex.uploaded_revision == grid.paint_revision {
                 continue;
             }
-            let rgba = pack_surface_grid_rgba8(grid);
+            let rgba = pack_surface_grid_rgba8_for_world(grid, has_atmo_or_ocean);
             if let Some(mut img) = images.get_mut(&tex.handle) {
                 img.data = Some(rgba);
             }
@@ -99,7 +114,7 @@ pub fn sync_painted_surface_textures_system(
             }
             tex.uploaded_revision = grid.paint_revision;
         } else {
-            let rgba = pack_surface_grid_rgba8(grid);
+            let rgba = pack_surface_grid_rgba8_for_world(grid, has_atmo_or_ocean);
             let img_handle = images.add(create_paint_image(rgba));
             if let Some(mut mat) = materials.get_mut(&mat_handle.0) {
                 mat.extension.surface_paint_texture = Some(img_handle.clone());

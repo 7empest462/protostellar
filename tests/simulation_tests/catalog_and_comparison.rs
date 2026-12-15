@@ -59,17 +59,26 @@ fn spawn_catalog_object_creates_physics_active_body_in_circular_orbit() {
         object_id: "kepler_186f".to_string(),
         orbit_au: Some(1.25),
     });
+    app.world_mut().write_message(SpawnCatalogObjectEvent {
+        object_id: "kepler_186f".to_string(),
+        orbit_au: Some(1.25),
+    });
     app.update();
 
     let mut q = app
         .world_mut()
         .query::<(&CelestialBody, &SimPosition, &SimVelocity, &SimAcceleration)>();
-    let found = q
+    let spawned: Vec<_> = q
         .iter(app.world())
-        .find(|(b, ..)| b.name == "Kepler-186f")
-        .expect("Kepler-186f must spawn with SimAcceleration");
-    assert!((found.1.0.length() - 1.25).abs() < 1e-6);
-    assert!(found.2.0.length() > 1.0);
+        .filter(|(b, ..)| b.name == "Kepler-186f")
+        .collect();
+    assert_eq!(spawned.len(), 2, "Both Kepler-186f spawns must exist");
+    assert!((spawned[0].1.0.length() - 1.25).abs() < 1e-6);
+    assert!(spawned[0].2.0.length() > 1.0);
+    assert!(
+        (spawned[0].1.0 - spawned[1].1.0).length() > 0.5,
+        "Repeated spawns of the same catalog world must not overlap"
+    );
 }
 
 #[test]

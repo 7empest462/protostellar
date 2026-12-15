@@ -153,6 +153,11 @@ pub(super) fn spawn_saved_body(
     if let Some(bio_evolution) = biosphere_evolution {
         cmd.insert(bio_evolution.clone());
     }
+    if let Some(ref grid) = save.surface_grid {
+        let mut restored = grid.clone();
+        restored.paint_revision = restored.paint_revision.max(1);
+        cmd.insert(restored);
+    }
     if let Some(em) = save.electromagnetic {
         cmd.insert(em);
     }

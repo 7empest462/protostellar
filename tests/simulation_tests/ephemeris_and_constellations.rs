@@ -61,3 +61,69 @@ fn constellation_catalog_segments_and_unit_directions_are_valid() {
         );
     }
 }
+
+#[test]
+fn solar_almanac_preset_carries_bound_moons_with_host_planet() {
+    use bevy::math::DVec3;
+    use bevy::prelude::*;
+    use protostellar::simulation::components::{
+        BodyType, CelestialBody, CentralStar, Mass, SatelliteOf, SimPosition, SimVelocity,
+    };
+    use protostellar::simulation::scenarios::{
+        ApplyEphemerisPresetEvent, SolarAlmanacState, handle_apply_ephemeris_preset_events_system,
+    };
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<SolarAlmanacState>()
+        .add_message::<ApplyEphemerisPresetEvent>()
+        .add_systems(Update, handle_apply_ephemeris_preset_events_system);
+
+    app.world_mut().spawn((
+        CentralStar,
+        SimPosition(DVec3::ZERO),
+        SimVelocity(DVec3::ZERO),
+        Mass(1.0),
+    ));
+    let earth = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Earth".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            SimPosition(DVec3::new(1.0, 0.0, 0.0)),
+            SimVelocity(DVec3::new(0.0, 0.0, std::f64::consts::TAU)),
+        ))
+        .id();
+    let moon = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "The Moon".to_string(),
+                body_type: BodyType::Moon,
+            },
+            SatelliteOf {
+                parent: earth,
+                semi_major_axis_au: 0.00257,
+                orbital_period_years: 0.0748,
+                true_anomaly: 0.0,
+            },
+            SimPosition(DVec3::new(1.00257, 0.0, 0.0)),
+            SimVelocity(DVec3::new(0.0, 0.0, 6.50)),
+        ))
+        .id();
+
+    app.world_mut().write_message(ApplyEphemerisPresetEvent(
+        HistoricalEphemerisPreset::GreatConjunction2020,
+    ));
+    app.update();
+
+    let e_pos = app.world().get::<SimPosition>(earth).unwrap().0;
+    let m_pos = app.world().get::<SimPosition>(moon).unwrap().0;
+    let sep = (m_pos - e_pos).length();
+    assert!(
+        (sep - 0.00257).abs() < 1e-6,
+        "Moon must stay 0.00257 AU from Earth after Almanac jump (got {sep:.6} AU)"
+    );
+}

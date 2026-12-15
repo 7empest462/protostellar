@@ -144,6 +144,7 @@ type Phase5BodyComponentsQuery<'w, 's> = Query<
             Option<&'static crate::simulation::economy::SpaceElevator>,
             Option<&'static crate::simulation::economy::RingworldSegments>,
             Option<&'static crate::simulation::economy::DysonPowerBeam>,
+            Option<&'static crate::simulation::geology::PlanetarySurfaceGrid>,
         ),
     ),
 >;
@@ -203,9 +204,11 @@ fn attach_phase5_body_components(
     };
     let (opt_gmc, opt_disk, opt_jet, opt_dyson, opt_roche, opt_lhb, opt_bomb) = group_a;
     let (opt_alfven, opt_tail, opt_hab, opt_aurora_exc, opt_clock, opt_rogue, opt_hazard) = group_b;
-    let (opt_civ, opt_impactor, opt_elem, opt_shkadov, opt_elev, opt_rw, opt_beam) = group_c;
+    let (opt_civ, opt_impactor, opt_elem, opt_shkadov, opt_elev, opt_rw, opt_beam, opt_grid) =
+        group_c;
 
     save.elemental_composition = opt_elem.copied();
+    save.surface_grid = opt_grid.filter(|g| g.paint_revision > 0).cloned();
     save.shkadov_thruster = opt_shkadov.copied();
     save.space_elevator = opt_elev.copied();
     save.ringworld_segments = opt_rw.copied();
