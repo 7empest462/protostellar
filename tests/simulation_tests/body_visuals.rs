@@ -24,6 +24,7 @@ fn make_mat() -> PlanetMaterial {
         base: StandardMaterial::default(),
         extension: PlanetMaterialExtension {
             uniforms: PlanetUniforms::default(),
+            surface_paint_texture: None,
         },
     }
 }

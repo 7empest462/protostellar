@@ -882,6 +882,7 @@ fn test_sync_celestial_transforms_freezes_planet_and_star_shader_time_when_pause
             base: StandardMaterial::default(),
             extension: PlanetMaterialExtension {
                 uniforms: PlanetUniforms::default(),
+                surface_paint_texture: None,
             },
         })
     };

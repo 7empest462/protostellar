@@ -794,12 +794,14 @@ fn test_dormant_minor_body_skips_shader_time_dirtying() {
         base: StandardMaterial::default(),
         extension: PlanetMaterialExtension {
             uniforms: PlanetUniforms::default(),
+            surface_paint_texture: None,
         },
     });
     let ast_mat = materials.add(PlanetMaterial {
         base: StandardMaterial::default(),
         extension: PlanetMaterialExtension {
             uniforms: PlanetUniforms::default(),
+            surface_paint_texture: None,
         },
     });
     app.insert_resource(materials);

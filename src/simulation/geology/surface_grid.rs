@@ -35,6 +35,9 @@ pub struct SurfaceCell {
     pub ice_thickness_km: f32,
     /// Localized molten crust / impact scar glow (`0.0..=1.0`).
     pub magma_heat: f32,
+    /// User-painted overlay blend weight (`0.0` = untouched procedural terrain, `1.0` = painted).
+    #[serde(default)]
+    pub paint_mask: f32,
 }
 
 impl Default for SurfaceCell {
@@ -45,6 +48,7 @@ impl Default for SurfaceCell {
             water_depth_km: 0.0,
             ice_thickness_km: 0.0,
             magma_heat: 0.0,
+            paint_mask: 0.0,
         }
     }
 }
@@ -118,6 +122,10 @@ pub struct PlanetarySurfaceGrid {
     pub cells: Vec<SurfaceCell>,
     #[serde(default)]
     pub last_impact_count: u32,
+    /// Monotonically incremented whenever user painting or presets modify cells so the GPU
+    /// `32 × 16` surface paint texture re-uploads cleanly on demand.
+    #[serde(default)]
+    pub paint_revision: u64,
 }
 
 impl Default for PlanetarySurfaceGrid {
@@ -125,6 +133,7 @@ impl Default for PlanetarySurfaceGrid {
         Self {
             cells: vec![SurfaceCell::default(); SURFACE_GRID_CELLS],
             last_impact_count: 0,
+            paint_revision: 0,
         }
     }
 }
@@ -176,12 +185,14 @@ impl PlanetarySurfaceGrid {
                     water_depth_km: water,
                     ice_thickness_km: ice,
                     magma_heat: if lat_temp > 1100.0 { 0.85 } else { 0.0 },
+                    paint_mask: 0.0,
                 });
             }
         }
         Self {
             cells,
             last_impact_count: 0,
+            paint_revision: 0,
         }
     }
 
@@ -247,19 +258,21 @@ impl PlanetarySurfaceGrid {
         brush: SurfacePaintBrush,
         radius_cells: usize,
     ) {
-        let r = isize::try_from(radius_cells.clamp(1, 4)).unwrap_or(2);
+        let r = isize::try_from(radius_cells.min(4)).unwrap_or(1);
         let denom = r as f32 + 0.6;
         self.for_each_disk_cell(lat_idx, lon_idx, r, |cell, dist| {
-            let w = (1.0 - dist / denom).clamp(0.1, 1.0);
+            let w = (1.0 - dist / denom).clamp(0.25, 1.0);
+            cell.paint_mask = 1.0;
             match brush {
                 SurfacePaintBrush::AddWater => {
                     cell.water_depth_km = (cell.water_depth_km + 2.4 * w).min(20.0);
                     cell.elevation_km = (cell.elevation_km - 0.4 * w).max(-10.0);
+                    cell.ice_thickness_km = (cell.ice_thickness_km - 1.2 * w).max(0.0);
                     cell.magma_heat = (cell.magma_heat - 0.5 * w).max(0.0);
                 }
                 SurfacePaintBrush::RaiseLand => {
                     cell.elevation_km = (cell.elevation_km + 2.8 * w).min(15.0);
-                    cell.water_depth_km = (cell.water_depth_km - 1.5 * w).max(0.0);
+                    cell.water_depth_km = (cell.water_depth_km - 2.4 * w).max(0.0);
                 }
                 SurfacePaintBrush::LowerBasin => {
                     cell.elevation_km = (cell.elevation_km - 2.8 * w).max(-10.0);
@@ -268,6 +281,7 @@ impl PlanetarySurfaceGrid {
                     cell.temperature_k = (cell.temperature_k + 650.0 * w).min(4500.0);
                     cell.magma_heat = (cell.magma_heat + 0.85 * w).min(1.0);
                     cell.ice_thickness_km = (cell.ice_thickness_km - 2.0 * w).max(0.0);
+                    cell.water_depth_km = (cell.water_depth_km - 1.5 * w).max(0.0);
                 }
                 SurfacePaintBrush::FreezeIce => {
                     cell.temperature_k = (cell.temperature_k - 140.0 * w).max(40.0);
@@ -276,6 +290,7 @@ impl PlanetarySurfaceGrid {
                 }
             }
         });
+        self.paint_revision = self.paint_revision.wrapping_add(1).max(1);
     }
 
     /// Steps 2D spherical heat diffusion, radiative equilibrium, magma cooling, and water/ice phase changes.

@@ -185,6 +185,7 @@ fn spawn_star_visual(
                 dynamics_and_mag: Vec4::new(100.0, 1.0, mass.0 as f32, 0.0),
                 ..default()
             },
+            surface_paint_texture: None,
         },
     });
 
@@ -280,6 +281,7 @@ fn spawn_planet_visual(
                 dynamics_and_mag: Vec4::new(0.0, 0.0, (mass.0 / JUPITER_MASS_SOLAR) as f32, 0.08),
                 ..default()
             },
+            surface_paint_texture: None,
         },
     });
 

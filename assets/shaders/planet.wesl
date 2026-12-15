@@ -64,6 +64,10 @@ struct PlanetExtension {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(101)
 var<uniform> planet: PlanetExtension;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102)
+var surface_paint_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103)
+var surface_paint_sampler: sampler;
 
 fn sq_f32(x: f32) -> f32 {
     return x * x;
@@ -4841,6 +4845,34 @@ fn fragment(
             color = cu_detail.color;
             pbr_input.material.perceptual_roughness = cu_detail.roughness;
             pbr_input.N = cu_detail.normal_world;
+        }
+    }
+}
+
+@if(!BODY_CLASS_STAR_REMNANT && !BODY_CLASS_GIANT && SURFACE_PAINT_ENABLED) {
+    let paint_u = fract(atan2(p_surf.z, p_surf.x) / 6.28318530718 + 0.5);
+    let paint_v = clamp(acos(clamp(p_surf.y, -1.0, 1.0)) / 3.14159265359, 0.0, 1.0);
+    let paint_sample = textureSample(
+        surface_paint_texture,
+        surface_paint_sampler,
+        vec2<f32>(paint_u, paint_v),
+    );
+    if (paint_sample.a > 0.01) {
+        let micro_detail = 0.88 + 0.24 * fbm(p_surf * 18.0);
+        let is_painted_ocean = (paint_sample.b > paint_sample.r + 0.08 && paint_sample.b > 0.16);
+        let is_painted_magma = (paint_sample.r > 0.55 && paint_sample.b < 0.12);
+        let is_painted_ice = (paint_sample.r > 0.45 && paint_sample.g > 0.58 && paint_sample.b > 0.72);
+        let shaded_paint = select(paint_sample.rgb * micro_detail, paint_sample.rgb, is_painted_ocean || is_painted_magma);
+        color = mix(color, shaded_paint, paint_sample.a);
+        if (is_painted_ocean) {
+            pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.16, paint_sample.a);
+        } else if (is_painted_ice) {
+            pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.36, paint_sample.a);
+        } else if (is_painted_magma) {
+            pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.52, paint_sample.a);
+            pbr_input.material.emissive += vec4<f32>(paint_sample.rgb * 2.2 * paint_sample.a, 0.0);
+        } else {
+            pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.82, paint_sample.a);
         }
     }
 }

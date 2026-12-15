@@ -19,6 +19,7 @@ impl PlanetPipelineKey {
     pub const BODY_CLASS_TERRESTRIAL: u32 = 1 << 2;
     pub const BODY_CLASS_MINOR: u32 = 1 << 3;
     pub const CUTAWAY_ENABLED: u32 = 1 << 4;
+    pub const SURFACE_PAINT_ENABLED: u32 = 1 << 5;
 
     #[inline]
     pub fn contains(&self, flag: u32) -> bool {
@@ -36,6 +37,9 @@ impl From<&PlanetMaterialExtension> for PlanetPipelineKey {
         };
         if ext.uniforms.cutaway_params.x > 0.5 {
             bits |= PlanetPipelineKey::CUTAWAY_ENABLED;
+        }
+        if ext.surface_paint_texture.is_some() {
+            bits |= PlanetPipelineKey::SURFACE_PAINT_ENABLED;
         }
         PlanetPipelineKey(bits)
     }
@@ -127,6 +131,11 @@ impl Default for PlanetUniforms {
 pub struct PlanetMaterialExtension {
     #[uniform(101)]
     pub uniforms: PlanetUniforms,
+    /// Optional `32 × 16` equirectangular RGBA8 user-painted surface overlay texture.
+    /// RGB holds biome albedo; Alpha holds paint blend mask (`0.0` = untouched procedural terrain).
+    #[texture(102)]
+    #[sampler(103)]
+    pub surface_paint_texture: Option<Handle<Image>>,
 }
 
 impl MaterialExtension for PlanetMaterialExtension {
@@ -175,6 +184,14 @@ impl MaterialExtension for PlanetMaterialExtension {
             if let Some(ref mut frag) = descriptor.fragment {
                 frag.shader_defs.push("CUTAWAY_ENABLED".into());
             }
+        }
+
+        if key
+            .bind_group_data
+            .contains(PlanetPipelineKey::SURFACE_PAINT_ENABLED)
+            && let Some(ref mut frag) = descriptor.fragment
+        {
+            frag.shader_defs.push("SURFACE_PAINT_ENABLED".into());
         }
 
         Ok(())

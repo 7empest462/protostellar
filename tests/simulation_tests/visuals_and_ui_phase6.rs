@@ -96,6 +96,7 @@ fn add_planet_mat(mats: &mut Assets<PlanetMaterial>, spin_angle: f32) -> Handle<
                 spin_angle,
                 ..PlanetUniforms::default()
             },
+            surface_paint_texture: None,
         },
     })
 }

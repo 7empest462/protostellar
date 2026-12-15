@@ -11,6 +11,7 @@ pub mod gas_clouds;
 pub mod materials;
 pub mod origin;
 pub mod particle_swarm;
+pub mod planet_paint_sync;
 pub mod post_processing;
 pub mod shaders;
 pub mod skybox;
@@ -221,6 +222,8 @@ fn register_rendering_update_systems(app: &mut App) {
                 .after(sync_camera_adaptive_body_scales)
                 .after(crate::simulation::biology::evolve_civilizations_system),
             sync_impact_plume_visuals.after(crate::rendering::effects::update_impact_ejecta),
+            planet_paint_sync::sync_painted_surface_textures_system
+                .after(crate::simulation::geology::handle_surface_brush_events_system),
         ),
     );
 }

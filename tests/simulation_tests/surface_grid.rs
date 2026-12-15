@@ -169,8 +169,26 @@ fn surface_painter_studio_hidpi_mapping_presets_and_systems_work_cleanly() {
     );
     assert_eq!(outside, None);
 
-    // 2. Whole-planet sculpt presets
+    // 2. Whole-planet sculpt presets & GPU RGBA8 texture packing
     let mut grid = PlanetarySurfaceGrid::seed_from_world(77, 288.0, 0.3);
+    let untouched_rgba = protostellar::rendering::planet_paint_sync::pack_surface_grid_rgba8(&grid);
+    assert_eq!(untouched_rgba.len(), 32 * 16 * 4);
+    assert_eq!(untouched_rgba[3], 0, "Untouched cells must have alpha=0");
+
+    grid.paint_brush(8, 16, SurfacePaintBrush::AddWater, 0);
+    assert!(grid.paint_revision > 0);
+    let painted_rgba = protostellar::rendering::planet_paint_sync::pack_surface_grid_rgba8(&grid);
+    let center_px = (8 * 32 + 16) * 4;
+    assert_eq!(
+        painted_rgba[center_px + 3],
+        255,
+        "Painted cell must have full alpha=255"
+    );
+    assert!(
+        painted_rgba[center_px + 2] > painted_rgba[center_px],
+        "Painted water cell must be blue-dominant"
+    );
+
     apply_surface_sculpt_preset(&mut grid, 77, SurfaceSculptPreset::OceanWorld);
     assert!(grid.ocean_coverage_frac() > 0.95);
     apply_surface_sculpt_preset(&mut grid, 77, SurfaceSculptPreset::Snowball);

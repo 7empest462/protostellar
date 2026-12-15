@@ -403,6 +403,7 @@ pub fn apply_surface_sculpt_preset(
     seed: u64,
     preset: SurfaceSculptPreset,
 ) {
+    let next_rev = grid.paint_revision.wrapping_add(1).max(1);
     match preset {
         SurfaceSculptPreset::OceanWorld => {
             for cell in &mut grid.cells {
@@ -411,6 +412,7 @@ pub fn apply_surface_sculpt_preset(
                 cell.ice_thickness_km = 0.0;
                 cell.magma_heat = 0.0;
                 cell.temperature_k = cell.temperature_k.clamp(278.0, 315.0);
+                cell.paint_mask = 1.0;
             }
         }
         SurfaceSculptPreset::DryDesert => {
@@ -420,6 +422,7 @@ pub fn apply_surface_sculpt_preset(
                 cell.magma_heat = 0.0;
                 cell.elevation_km = (cell.elevation_km + 0.8).clamp(-1.0, 12.0);
                 cell.temperature_k = cell.temperature_k.clamp(310.0, 385.0);
+                cell.paint_mask = 1.0;
             }
         }
         SurfaceSculptPreset::Snowball => {
@@ -428,6 +431,7 @@ pub fn apply_surface_sculpt_preset(
                 cell.water_depth_km = 0.0;
                 cell.ice_thickness_km = (cell.ice_thickness_km + 2.2).min(5.0);
                 cell.temperature_k = 190.0;
+                cell.paint_mask = 1.0;
             }
         }
         SurfaceSculptPreset::MagmaWorld => {
@@ -436,12 +440,17 @@ pub fn apply_surface_sculpt_preset(
                 cell.ice_thickness_km = 0.0;
                 cell.magma_heat = 1.0;
                 cell.temperature_k = 1650.0;
+                cell.paint_mask = 1.0;
             }
         }
         SurfaceSculptPreset::ReseedTerrain => {
             *grid = PlanetarySurfaceGrid::seed_from_world(seed, 288.0, 0.55);
+            for cell in &mut grid.cells {
+                cell.paint_mask = 1.0;
+            }
         }
     }
+    grid.paint_revision = next_rev;
 }
 
 fn format_painter_header_and_stats<'a>(

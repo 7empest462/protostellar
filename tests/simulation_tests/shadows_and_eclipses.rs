@@ -336,6 +336,7 @@ fn test_multi_star_flux_share_and_atmosphere_eclipse_sync() {
         base: StandardMaterial::default(),
         extension: PlanetMaterialExtension {
             uniforms: PlanetUniforms::default(),
+            surface_paint_texture: None,
         },
     };
     p_mat.extension.uniforms.eclipse_moons_pos = ps_pos;
