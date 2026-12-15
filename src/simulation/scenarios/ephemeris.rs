@@ -397,6 +397,22 @@ pub struct ApplyCustomEphemerisDateEvent {
     pub day: u32,
 }
 
+/// Matches a Solar System body name to its exact JPL orbital element entry without false
+/// substring collisions (e.g., `"Planet Nine (Super-Earth / Ice Giant)"` must NOT match `"Earth"`).
+#[must_use]
+pub fn match_jpl_planet_elements(body_name: &str) -> Option<&'static JplOrbitalElements> {
+    let base = body_name
+        .split('(')
+        .next()
+        .unwrap_or(body_name)
+        .trim()
+        .to_ascii_lowercase();
+    let canonical = base.strip_prefix("proto-").unwrap_or(&base).trim();
+    JPL_SOLAR_SYSTEM_ELEMENTS
+        .iter()
+        .find(|el| el.name.eq_ignore_ascii_case(canonical))
+}
+
 fn align_solar_system_to_jd(
     jd: f64,
     label: &str,
@@ -423,11 +439,7 @@ fn align_solar_system_to_jd(
         if opt_sat.is_some() {
             continue;
         }
-        let lower = body.name.to_ascii_lowercase();
-        if let Some(el) = JPL_SOLAR_SYSTEM_ELEMENTS
-            .iter()
-            .find(|el| lower.contains(&el.name.to_ascii_lowercase()))
-        {
+        if let Some(el) = match_jpl_planet_elements(&body.name) {
             let (rel_p, rel_v) = compute_jpl_ephemeris_state(el, jd, star_mass);
             let new_p = star_pos + rel_p;
             let new_v = star_vel + rel_v;

@@ -131,4 +131,22 @@ fn solar_almanac_preset_carries_bound_moons_with_host_planet() {
         (sep - 0.00257).abs() < 1e-6,
         "Moon must stay 0.00257 AU from Earth after Almanac jump (got {sep:.6} AU)"
     );
+
+    // Planet Nine "(Super-Earth / Ice Giant)" must NEVER match "Earth"
+    assert!(
+        protostellar::simulation::scenarios::match_jpl_planet_elements(
+            "Planet Nine (Super-Earth / Ice Giant)"
+        )
+        .is_none()
+    );
+    assert_eq!(
+        protostellar::simulation::scenarios::match_jpl_planet_elements("Proto-Earth")
+            .map(|e| e.name),
+        Some("Earth")
+    );
+    assert_eq!(
+        protostellar::simulation::scenarios::match_jpl_planet_elements("Pluto (Dwarf Planet)")
+            .map(|e| e.name),
+        Some("Pluto")
+    );
 }
