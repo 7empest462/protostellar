@@ -307,25 +307,177 @@ pub fn compute_jpl_ephemeris_state(
     (pos, vel)
 }
 
-/// Global Solar Almanac state tracking the active real-date ephemeris preset.
-#[derive(Resource, Debug, Clone, Default)]
+/// Converts Unix timestamp seconds since 1970-01-01 into UTC `(year, month, day)` using
+/// Howard Hinnant's exact civil-from-days algorithm (zero external crate dependencies).
+#[must_use]
+pub fn unix_secs_to_gregorian(secs: u64) -> (i32, u32, u32) {
+    let z = (secs / 86_400).cast_signed() + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe.cast_signed() + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + i64::from(m <= 2)) as i32;
+    (year, m as u32, d as u32)
+}
+
+/// Global Solar Almanac state tracking drawer visibility, custom calendar date, and active preset.
+#[derive(Resource, Debug, Clone)]
 pub struct SolarAlmanacState {
+    pub is_open: bool,
     pub active_preset: HistoricalEphemerisPreset,
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+}
+
+impl Default for SolarAlmanacState {
+    fn default() -> Self {
+        Self {
+            is_open: false,
+            active_preset: HistoricalEphemerisPreset::J2000Epoch,
+            year: 2000,
+            month: 1,
+            day: 1,
+        }
+    }
+}
+
+impl SolarAlmanacState {
+    #[must_use]
+    pub fn julian_date(&self) -> f64 {
+        gregorian_to_julian_date(self.year, self.month, self.day, 12.0)
+    }
+
+    pub fn set_from_preset(&mut self, preset: HistoricalEphemerisPreset) {
+        self.active_preset = preset;
+        let (y, m, d) = match preset {
+            HistoricalEphemerisPreset::J2000Epoch => (2000, 1, 1),
+            HistoricalEphemerisPreset::Voyager2Launch => (1977, 8, 20),
+            HistoricalEphemerisPreset::Voyager2NeptuneFlyby => (1989, 8, 25),
+            HistoricalEphemerisPreset::GreatConjunction2020 => (2020, 12, 21),
+            HistoricalEphemerisPreset::TotalSolarEclipse2024 => (2024, 4, 8),
+            HistoricalEphemerisPreset::ApophisFlyby2029 => (2029, 4, 13),
+        };
+        self.year = y;
+        self.month = m;
+        self.day = d;
+    }
+
+    pub fn step_months(&mut self, delta_months: i32) {
+        let total = self.year * 12 + (self.month.cast_signed() - 1) + delta_months;
+        self.year = total.div_euclid(12).clamp(1800, 2200);
+        self.month = (total.rem_euclid(12) + 1) as u32;
+        self.day = self.day.clamp(1, 28);
+    }
+
+    pub fn set_today(&mut self) {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let (y, m, d) = unix_secs_to_gregorian(secs);
+        self.year = y.clamp(1800, 2200);
+        self.month = m;
+        self.day = d;
+    }
 }
 
 /// Request event to align matching Solar System planets to a real calendar date.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct ApplyEphemerisPresetEvent(pub HistoricalEphemerisPreset);
 
+/// Request event to align Solar System planets to an arbitrary Gregorian calendar date.
+#[derive(Message, Debug, Clone)]
+pub struct ApplyCustomEphemerisDateEvent {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+}
+
+fn align_solar_system_to_jd(
+    jd: f64,
+    label: &str,
+    star_pos: DVec3,
+    star_vel: DVec3,
+    star_mass: f64,
+    planets: &mut Query<
+        (
+            Entity,
+            &CelestialBody,
+            &mut SimPosition,
+            &mut SimVelocity,
+            Option<&SatelliteOf>,
+        ),
+        Without<CentralStar>,
+    >,
+    toast: &mut Option<ResMut<NotificationToast>>,
+) {
+    let mut aligned = 0_u32;
+    let mut moons_carried = 0_u32;
+    let mut aligned_shifts: Vec<(Entity, DVec3, DVec3)> = Vec::new();
+
+    for (ent, body, mut pos, mut vel, opt_sat) in planets.iter_mut() {
+        if opt_sat.is_some() {
+            continue;
+        }
+        let lower = body.name.to_ascii_lowercase();
+        if let Some(el) = JPL_SOLAR_SYSTEM_ELEMENTS
+            .iter()
+            .find(|el| lower.contains(&el.name.to_ascii_lowercase()))
+        {
+            let (rel_p, rel_v) = compute_jpl_ephemeris_state(el, jd, star_mass);
+            let new_p = star_pos + rel_p;
+            let new_v = star_vel + rel_v;
+            let dp = new_p - pos.0;
+            let dv = new_v - vel.0;
+            pos.0 = new_p;
+            vel.0 = new_v;
+            aligned_shifts.push((ent, dp, dv));
+            aligned += 1;
+        }
+    }
+
+    if !aligned_shifts.is_empty() {
+        for (_, _, mut pos, mut vel, opt_sat) in planets.iter_mut() {
+            if let Some(sat) = opt_sat
+                && let Some(&(_, dp, dv)) = aligned_shifts
+                    .iter()
+                    .find(|(parent, _, _)| *parent == sat.parent)
+            {
+                pos.0 += dp;
+                vel.0 += dv;
+                moons_carried += 1;
+            }
+        }
+    }
+
+    if let Some(t) = toast {
+        t.message = if aligned == 0 {
+            format!(
+                "📅 Solar Almanac ({label}) requires Solar System planets — load Modern Solar System first"
+            )
+        } else {
+            format!(
+                "📅 Solar Almanac → {label} ({aligned} planets, {moons_carried} moons aligned to JPL ephemeris)"
+            )
+        };
+        t.timer = 4.0;
+    }
+}
+
 /// Snaps matching Solar System planets (`Mercury`..`Pluto`) to their real-world J2000 positions
-/// and velocities for the requested [`HistoricalEphemerisPreset`], carrying all bound moons
-/// (`SatelliteOf`) along with their host planet's exact `(Δpos, Δvel)` delta.
+/// and velocities for preset or custom calendar dates, carrying bound `SatelliteOf` moons in lockstep.
 #[allow(
+    clippy::too_many_arguments,
     clippy::type_complexity,
     reason = "Aligns host planets to JPL ephemeris and translates bound SatelliteOf moons in lockstep"
 )]
 pub fn handle_apply_ephemeris_preset_events_system(
     mut events: MessageReader<ApplyEphemerisPresetEvent>,
+    mut custom_events: Option<MessageReader<ApplyCustomEphemerisDateEvent>>,
     mut almanac: ResMut<SolarAlmanacState>,
     mut toast: Option<ResMut<NotificationToast>>,
     stars: Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
@@ -348,60 +500,37 @@ pub fn handle_apply_ephemeris_preset_events_system(
         });
 
     for ev in events.read() {
-        almanac.active_preset = ev.0;
-        let jd = ev.0.julian_date();
-        let mut aligned = 0_u32;
-        let mut moons_carried = 0_u32;
-        let mut aligned_shifts: Vec<(Entity, DVec3, DVec3)> = Vec::new();
+        almanac.set_from_preset(ev.0);
+        align_solar_system_to_jd(
+            ev.0.julian_date(),
+            ev.0.label(),
+            star_pos,
+            star_vel,
+            star_mass,
+            &mut planets,
+            &mut toast,
+        );
+    }
 
-        for (ent, body, mut pos, mut vel, opt_sat) in &mut planets {
-            if opt_sat.is_some() {
-                continue;
-            }
-            let lower = body.name.to_ascii_lowercase();
-            if let Some(el) = JPL_SOLAR_SYSTEM_ELEMENTS
-                .iter()
-                .find(|el| lower.contains(&el.name.to_ascii_lowercase()))
-            {
-                let (rel_p, rel_v) = compute_jpl_ephemeris_state(el, jd, star_mass);
-                let new_p = star_pos + rel_p;
-                let new_v = star_vel + rel_v;
-                let dp = new_p - pos.0;
-                let dv = new_v - vel.0;
-                pos.0 = new_p;
-                vel.0 = new_v;
-                aligned_shifts.push((ent, dp, dv));
-                aligned += 1;
-            }
-        }
-
-        if !aligned_shifts.is_empty() {
-            for (_, _, mut pos, mut vel, opt_sat) in &mut planets {
-                if let Some(sat) = opt_sat
-                    && let Some(&(_, dp, dv)) = aligned_shifts
-                        .iter()
-                        .find(|(parent, _, _)| *parent == sat.parent)
-                {
-                    pos.0 += dp;
-                    vel.0 += dv;
-                    moons_carried += 1;
-                }
-            }
-        }
-
-        if let Some(ref mut t) = toast {
-            t.message = if aligned == 0 {
-                format!(
-                    "📅 Solar Almanac ({}) requires Solar System planets — load Modern Solar System first",
-                    ev.0.label()
-                )
-            } else {
-                format!(
-                    "📅 Solar Almanac → {} ({aligned} planets, {moons_carried} moons aligned to JPL ephemeris)",
-                    ev.0.label()
-                )
-            };
-            t.timer = 4.0;
+    if let Some(ref mut cevs) = custom_events {
+        for ev in cevs.read() {
+            almanac.year = ev.year.clamp(1800, 2200);
+            almanac.month = ev.month.clamp(1, 12);
+            almanac.day = ev.day.clamp(1, 31);
+            let jd = almanac.julian_date();
+            let label = format!(
+                "{:04}-{:02}-{:02}",
+                almanac.year, almanac.month, almanac.day
+            );
+            align_solar_system_to_jd(
+                jd,
+                &label,
+                star_pos,
+                star_vel,
+                star_mass,
+                &mut planets,
+                &mut toast,
+            );
         }
     }
 }

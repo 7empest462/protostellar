@@ -763,6 +763,7 @@ pub enum UiButtonAction {
     ToggleCatalogPanel,
     CatalogCycleCategory,
     CatalogNextObject,
+    CatalogCycleSpawnMode,
     CatalogSpawnSelected,
     CatalogPinComparison,
     CatalogClearComparison,

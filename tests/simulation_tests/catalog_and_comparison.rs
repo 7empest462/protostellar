@@ -3,11 +3,13 @@
 use bevy::prelude::*;
 use protostellar::game::ui::catalog_panel::CatalogPanelState;
 use protostellar::simulation::components::{
-    CelestialBody, CentralStar, Mass, SimAcceleration, SimPosition, SimVelocity,
+    BodyType, CelestialBody, CentralStar, Mass, Radius, SatelliteOf, SimAcceleration, SimPosition,
+    SimVelocity,
 };
+use protostellar::simulation::resources::PlayerInteractionState;
 use protostellar::simulation::scenarios::{
-    REAL_WORLD_CATALOG, SpawnCatalogObjectEvent, compute_scale_comparison, find_catalog_object,
-    handle_spawn_catalog_object_events_system,
+    CatalogSpawnMode, REAL_WORLD_CATALOG, SpawnCatalogObjectEvent, compute_scale_comparison,
+    find_catalog_object, handle_spawn_catalog_object_events_system,
 };
 
 #[test]
@@ -58,10 +60,12 @@ fn spawn_catalog_object_creates_physics_active_body_in_circular_orbit() {
     app.world_mut().write_message(SpawnCatalogObjectEvent {
         object_id: "kepler_186f".to_string(),
         orbit_au: Some(1.25),
+        spawn_mode: CatalogSpawnMode::OrbitStar,
     });
     app.world_mut().write_message(SpawnCatalogObjectEvent {
         object_id: "kepler_186f".to_string(),
         orbit_au: Some(1.25),
+        spawn_mode: CatalogSpawnMode::OrbitStar,
     });
     app.update();
 
@@ -78,6 +82,57 @@ fn spawn_catalog_object_creates_physics_active_body_in_circular_orbit() {
     assert!(
         (spawned[0].1.0 - spawned[1].1.0).length() > 0.5,
         "Repeated spawns of the same catalog world must not overlap"
+    );
+
+    // Moon placement mode attaches SatelliteOf around the selected planet
+    let host_earth = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Host Earth".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            SimPosition(bevy::math::DVec3::new(1.0, 0.0, 0.0)),
+            SimVelocity(bevy::math::DVec3::new(0.0, 0.0, std::f64::consts::TAU)),
+            Mass(3.0e-6),
+            Radius(4.26e-5),
+        ))
+        .id();
+    app.insert_resource(PlayerInteractionState {
+        selected_entity: Some(host_earth),
+        ..Default::default()
+    });
+    app.world_mut().write_message(SpawnCatalogObjectEvent {
+        object_id: "europa".to_string(),
+        orbit_au: None,
+        spawn_mode: CatalogSpawnMode::OrbitSelectedAsMoon,
+    });
+    app.world_mut().write_message(SpawnCatalogObjectEvent {
+        object_id: "ceres".to_string(),
+        orbit_au: None,
+        spawn_mode: CatalogSpawnMode::CollideWithSelected,
+    });
+    app.update();
+
+    let mut sat_q = app.world_mut().query::<(&CelestialBody, &SatelliteOf)>();
+    let europa_sat = sat_q
+        .iter(app.world())
+        .find(|(b, _)| b.name == "Europa")
+        .expect("Europa spawned in Moon mode must have SatelliteOf");
+    assert_eq!(europa_sat.1.parent, host_earth);
+
+    let mut imp_q = app
+        .world_mut()
+        .query::<(&CelestialBody, &SimPosition, &SimVelocity)>();
+    let ceres = imp_q
+        .iter(app.world())
+        .find(|(b, ..)| b.name == "Ceres")
+        .expect("Ceres spawned in Collide mode must exist");
+    let to_earth = bevy::math::DVec3::new(1.0, 0.0, 0.0) - ceres.1.0;
+    let rel_v = ceres.2.0 - bevy::math::DVec3::new(0.0, 0.0, std::f64::consts::TAU);
+    assert!(
+        rel_v.dot(to_earth) > 0.0,
+        "Collide mode must launch impactor directly toward the selected target"
     );
 }
 

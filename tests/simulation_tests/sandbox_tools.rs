@@ -160,4 +160,14 @@ fn orbit_shaper_recomputes_exact_keplerian_elements() {
         "Expected i=12 deg, got {}",
         elems.inclination.to_degrees()
     );
+
+    // Dragging Apoapsis Q from 1.0 AU to 3.0 AU with q=1.0 AU yields a=2.0 AU, e=0.5
+    let (drag_a, drag_e) = protostellar::simulation::physics::compute_orbit_reshape_from_apsis_drag(
+        1.0,
+        1.0,
+        protostellar::simulation::physics::OrbitHandleKind::Apoapsis,
+        3.0,
+    );
+    assert!((drag_a - 2.0).abs() < 1e-6);
+    assert!((drag_e - 0.5).abs() < 1e-6);
 }

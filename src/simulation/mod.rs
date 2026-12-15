@@ -150,6 +150,7 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .add_message::<crate::simulation::physics::OrbitShapeNudgeEvent>()
         .add_message::<crate::simulation::scenarios::SpawnCatalogObjectEvent>()
         .add_message::<crate::simulation::scenarios::ApplyEphemerisPresetEvent>()
+        .add_message::<crate::simulation::scenarios::ApplyCustomEphemerisDateEvent>()
         .add_message::<crate::simulation::probes::ExportProbeMissionReportEvent>()
         .add_message::<crate::simulation::validation::RunScientificValidationEvent>()
         .init_resource::<TrajectoryPredictorState>()

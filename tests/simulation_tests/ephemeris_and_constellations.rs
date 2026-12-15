@@ -46,13 +46,18 @@ fn jpl_ephemeris_matches_j2000_distances_and_2020_great_conjunction() {
 
 #[test]
 fn constellation_catalog_segments_and_unit_directions_are_valid() {
-    assert!(BRIGHT_STAR_CATALOG.len() >= 28);
-    assert!(CONSTELLATION_SEGMENTS.len() >= 20);
+    assert!(BRIGHT_STAR_CATALOG.len() >= 60);
+    assert!(CONSTELLATION_SEGMENTS.len() >= 50);
+    assert_eq!(
+        protostellar::simulation::scenarios::unix_secs_to_gregorian(0),
+        (1970, 1, 1)
+    );
     for &(a, b) in CONSTELLATION_SEGMENTS {
         assert!(a < BRIGHT_STAR_CATALOG.len() && b < BRIGHT_STAR_CATALOG.len());
         assert_ne!(a, b);
     }
     for star in BRIGHT_STAR_CATALOG {
+        assert!(star.mag_v.is_finite());
         let dir = equatorial_ra_dec_to_unit_dir(star.ra_deg, star.dec_deg);
         assert!(
             (dir.length() - 1.0).abs() < 1e-4,

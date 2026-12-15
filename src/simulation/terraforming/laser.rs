@@ -5,7 +5,12 @@
 //! freeze temperate worlds into Snowball states in real time.
 
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 
+use crate::game::ui::surface_painter_panel::{
+    ray_sphere_hit_normal, world_normal_to_surface_grid_cell,
+};
+use crate::rendering::materials::PlanetMaterial;
 use crate::rendering::origin::RenderOrigin;
 use crate::simulation::components::{
     CelestialBody, ClimateRegime, PlanetaryClimate, Radius, SimPosition, Temperature,
@@ -21,6 +26,8 @@ pub struct SurfaceLaserState {
     pub cooling_mode: bool,
     /// Beam power in terawatts (`TW`), controlling heating/cooling rate.
     pub power_tw: f64,
+    /// Last targeted `(lat_idx, lon_idx)` on the selected globe when aiming with the mouse cursor.
+    pub hit_cell: Option<(usize, usize)>,
 }
 
 impl Default for SurfaceLaserState {
@@ -29,6 +36,7 @@ impl Default for SurfaceLaserState {
             active: false,
             cooling_mode: false,
             power_tw: 2.5e6,
+            hit_cell: None,
         }
     }
 }
@@ -120,36 +128,75 @@ pub fn update_surface_laser_system(
     }
 }
 
-/// Renders the glowing Surface Heating / Cooling Laser beam and hotspot flare onto the selected world.
+/// Renders the glowing Surface Heating / Cooling Laser beam and hotspot flare onto the selected
+/// world, aiming at the exact 3D cursor spot on the planet surface when hovered and recording
+/// `(lat_idx, lon_idx)` so the beam carves live magma/ice tracks across the rotating globe.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Raycasts cursor onto selected planet sphere for aimed laser rendering and surface grid scarring"
+)]
 pub fn draw_surface_laser_gizmo_system(
     mut gizmos: Gizmos,
-    laser: Option<Res<SurfaceLaserState>>,
+    mut laser: Option<ResMut<SurfaceLaserState>>,
     player_state: Option<Res<PlayerInteractionState>>,
     origin: Option<Res<RenderOrigin>>,
     sim_cfg: Res<SimulationConfig>,
-    camera_q: Query<&Transform, With<Camera3d>>,
-    targets: Query<(&CelestialBody, &SimPosition, &Radius)>,
+    materials: Option<Res<Assets<PlanetMaterial>>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    camera_q: Query<(&Camera, &GlobalTransform, &Transform), With<Camera3d>>,
+    targets: Query<(
+        &CelestialBody,
+        &SimPosition,
+        &Radius,
+        Option<&MeshMaterial3d<PlanetMaterial>>,
+    )>,
 ) {
-    let Some(laser) = laser else {
+    let Some(ref mut laser) = laser else {
         return;
     };
     if !laser.active {
+        laser.hit_cell = None;
         return;
     }
     let Some(target_ent) = player_state.as_deref().and_then(|p| p.selected_entity) else {
+        laser.hit_cell = None;
         return;
     };
-    let (Ok(cam_tf), Ok((body, pos, rad))) = (camera_q.single(), targets.get(target_ent)) else {
+    let (Ok((camera, cam_gtf, cam_tf)), Ok((body, pos, rad, opt_mat))) =
+        (camera_q.single(), targets.get(target_ent))
+    else {
         return;
     };
     if body.body_type.is_star_or_remnant() {
+        laser.hit_cell = None;
         return;
     }
     let render_origin = origin.as_deref().copied().unwrap_or_default();
     let target_pt = render_origin.to_render(pos.0);
     let vis_r = sim_cfg.calc_visual_radius_for_type(rad.0, body.body_type);
-    let to_cam = (cam_tf.translation - target_pt).normalize_or_zero();
-    let surface_hit = target_pt + to_cam * vis_r;
+
+    let cursor_hit_norm = windows
+        .single()
+        .ok()
+        .and_then(Window::cursor_position)
+        .and_then(|cursor| camera.viewport_to_world(cam_gtf, cursor).ok())
+        .and_then(|ray| ray_sphere_hit_normal(ray.origin, *ray.direction, target_pt, vis_r));
+
+    let hit_norm =
+        cursor_hit_norm.unwrap_or_else(|| (cam_tf.translation - target_pt).normalize_or_zero());
+    let (spin_axis, spin_angle) = opt_mat
+        .and_then(|mh| materials.as_deref().and_then(|ms| ms.get(&mh.0)))
+        .map_or((Vec3::Y, 0.0_f32), |m| {
+            (
+                m.extension.uniforms.spin_axis.truncate(),
+                m.extension.uniforms.spin_angle,
+            )
+        });
+    laser.hit_cell = Some(world_normal_to_surface_grid_cell(
+        hit_norm, spin_axis, spin_angle,
+    ));
+
+    let surface_hit = target_pt + hit_norm * vis_r;
     let emitter = cam_tf.translation + cam_tf.right() * 0.25 - cam_tf.up() * 0.18;
 
     let (core_col, halo_col) = if laser.cooling_mode {

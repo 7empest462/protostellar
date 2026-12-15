@@ -780,8 +780,11 @@ fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> 
         UiButtonAction::CatalogNextObject => {
             "Browse to the next real-world object in the active category."
         }
+        UiButtonAction::CatalogCycleSpawnMode => {
+            "Cycle Catalog spawn placement: Orbit Star → Orbit Selected as Moon → Collide with Selected."
+        }
         UiButtonAction::CatalogSpawnSelected => {
-            "Drop the selected real-world catalog body into circular orbit in the active simulation."
+            "Spawn the selected real-world catalog body using the active placement mode."
         }
         UiButtonAction::CatalogPinComparison => {
             "Pin the selected object to the side-by-side 1:1 diameter & gravity comparison chart."

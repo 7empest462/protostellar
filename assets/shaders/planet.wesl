@@ -257,8 +257,14 @@ fn get_vertex_displacement(p_surf: vec3<f32>) -> f32 {
         }
     }
 @if(SURFACE_PAINT_ENABLED) {
-    let v_paint_u = fract(atan2(p_surf.z, p_surf.x) / 6.28318530718 + 0.5);
-    let v_paint_v = clamp(acos(clamp(p_surf.y, -1.0, 1.0)) / 3.14159265359, 0.0, 1.0);
+    let v_warp = (vec3<f32>(
+        fbm(p_surf * 12.0),
+        fbm(p_surf * 12.0 + vec3<f32>(5.2, 1.3, 8.7)),
+        fbm(p_surf * 12.0 + vec3<f32>(9.1, 4.4, 2.8)),
+    ) - vec3<f32>(0.5)) * 0.065;
+    let p_vpaint = normalize(p_surf + v_warp);
+    let v_paint_u = fract(atan2(p_vpaint.z, p_vpaint.x) / 6.28318530718 + 0.5);
+    let v_paint_v = clamp(acos(clamp(p_vpaint.y, -1.0, 1.0)) / 3.14159265359, 0.0, 1.0);
     let v_paint = textureSampleLevel(
         surface_paint_texture,
         surface_paint_sampler,
@@ -4878,8 +4884,14 @@ fn fragment(
 }
 
 @if(!BODY_CLASS_STAR_REMNANT && !BODY_CLASS_GIANT && SURFACE_PAINT_ENABLED) {
-    let paint_u = fract(atan2(p_surf.z, p_surf.x) / 6.28318530718 + 0.5);
-    let paint_v = clamp(acos(clamp(p_surf.y, -1.0, 1.0)) / 3.14159265359, 0.0, 1.0);
+    let paint_warp = (vec3<f32>(
+        fbm(p_surf * 12.0),
+        fbm(p_surf * 12.0 + vec3<f32>(5.2, 1.3, 8.7)),
+        fbm(p_surf * 12.0 + vec3<f32>(9.1, 4.4, 2.8)),
+    ) - vec3<f32>(0.5)) * 0.065;
+    let p_fpaint = normalize(p_surf + paint_warp);
+    let paint_u = fract(atan2(p_fpaint.z, p_fpaint.x) / 6.28318530718 + 0.5);
+    let paint_v = clamp(acos(clamp(p_fpaint.y, -1.0, 1.0)) / 3.14159265359, 0.0, 1.0);
     let paint_sample = textureSample(
         surface_paint_texture,
         surface_paint_sampler,

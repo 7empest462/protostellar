@@ -10,8 +10,8 @@ use bevy::prelude::*;
 use crate::game::ui::NotificationToast;
 use crate::simulation::components::{
     BodyType, CelestialBody, CentralStar, ClimateRegime, Composition, Luminosity, Mass,
-    PlanetaryClimate, Radius, SimAcceleration, SimPosition, SimVelocity, SpinState, Temperature,
-    VolatileInventory,
+    PlanetaryClimate, Radius, SatelliteOf, SimAcceleration, SimPosition, SimVelocity, SpinState,
+    Temperature, VolatileInventory,
 };
 use crate::simulation::resources::PlayerInteractionState;
 use crate::utils::constants::{AU_TO_KM, EARTH_MASS_KG, EARTH_MASS_SOLAR, G_ASTRO, G_SI};
@@ -608,14 +608,127 @@ pub fn compute_scale_comparison(ids: &[&str]) -> Vec<ScaleComparisonRow> {
         .collect()
 }
 
-/// Request event to drop a real-world catalog object into circular orbit in the active system.
+/// Placement mode when spawning a real-world catalog body into the live simulation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CatalogSpawnMode {
+    #[default]
+    OrbitStar,
+    OrbitSelectedAsMoon,
+    CollideWithSelected,
+}
+
+impl CatalogSpawnMode {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::OrbitStar => "Orbit Star",
+            Self::OrbitSelectedAsMoon => "Orbit Selected as Moon",
+            Self::CollideWithSelected => "Collide with Selected",
+        }
+    }
+
+    #[must_use]
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::OrbitStar => Self::OrbitSelectedAsMoon,
+            Self::OrbitSelectedAsMoon => Self::CollideWithSelected,
+            Self::CollideWithSelected => Self::OrbitStar,
+        }
+    }
+}
+
+/// Request event to drop a real-world catalog object into the active system.
 #[derive(Message, Debug, Clone)]
 pub struct SpawnCatalogObjectEvent {
     pub object_id: String,
     pub orbit_au: Option<f64>,
+    pub spawn_mode: CatalogSpawnMode,
 }
 
-/// Spawns requested real-world catalog bodies into circular orbit around the active host star.
+type SpawnTargetRef<'a> = (
+    Entity,
+    (
+        &'a CelestialBody,
+        &'a SimPosition,
+        &'a SimVelocity,
+        &'a Mass,
+        &'a Radius,
+    ),
+);
+
+fn resolve_catalog_spawn_kinematics(
+    spec: &CatalogObjectSpec,
+    ev: &SpawnCatalogObjectEvent,
+    angle: f64,
+    star_pos: DVec3,
+    star_vel: DVec3,
+    star_mass: f64,
+    selected_target: Option<SpawnTargetRef<'_>>,
+) -> (DVec3, DVec3, Option<SatelliteOf>, String) {
+    match (ev.spawn_mode, selected_target) {
+        (
+            CatalogSpawnMode::OrbitSelectedAsMoon,
+            Some((host_ent, (host_body, h_pos, h_vel, h_mass, h_rad))),
+        ) if !host_body.body_type.is_star_or_remnant() => {
+            let moon_a = (h_rad.0 * 14.0).clamp(0.0012, 0.08);
+            let mu = G_ASTRO * (h_mass.0.max(1e-9) + spec.mass_solar());
+            let v_circ = (mu / moon_a).sqrt();
+            let rel_p = DVec3::new(moon_a * angle.cos(), 0.0, moon_a * angle.sin());
+            let rel_v = DVec3::new(-v_circ * angle.sin(), 0.0, v_circ * angle.cos());
+            let period_yr = (std::f64::consts::TAU * (moon_a.powi(3) / mu).sqrt()).max(1e-4);
+            (
+                h_pos.0 + rel_p,
+                h_vel.0 + rel_v,
+                Some(SatelliteOf {
+                    parent: host_ent,
+                    semi_major_axis_au: moon_a,
+                    orbital_period_years: period_yr,
+                    true_anomaly: angle,
+                }),
+                format!("in moon orbit around {}", host_body.name),
+            )
+        }
+        (
+            CatalogSpawnMode::CollideWithSelected,
+            Some((_, (t_body, t_pos, t_vel, t_mass, t_rad))),
+        ) => {
+            let standoff = ((t_rad.0 + spec.radius_au()) * 16.0).clamp(0.005, 0.08);
+            let dir = DVec3::new(angle.cos(), 0.08, angle.sin()).normalize();
+            let v_esc =
+                (2.0 * G_ASTRO * (t_mass.0 + spec.mass_solar()).max(1e-9) / standoff).sqrt();
+            let v_imp = (v_esc * 2.2).clamp(1.2, 12.0);
+            (
+                t_pos.0 + dir * standoff,
+                t_vel.0 - dir * v_imp,
+                None,
+                format!("on collision course with {}", t_body.name),
+            )
+        }
+        _ => {
+            let a = ev
+                .orbit_au
+                .unwrap_or(spec.default_orbit_au)
+                .clamp(0.05, 120.0);
+            let v_circ = (G_ASTRO * (star_mass + spec.mass_solar()) / a).sqrt();
+            let rel_p = DVec3::new(a * angle.cos(), 0.0, a * angle.sin());
+            let rel_v = DVec3::new(-v_circ * angle.sin(), 0.0, v_circ * angle.cos());
+            (
+                star_pos + rel_p,
+                star_vel + rel_v,
+                None,
+                format!("at {a:.2} AU"),
+            )
+        }
+    }
+}
+
+/// Spawns requested real-world catalog bodies into heliocentric orbit, moon orbit around the
+/// selected world, or on a direct collision trajectory toward the selected world.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "Spawns catalog worlds in star-orbit, moon-orbit, or collision mode relative to host/target"
+)]
 pub fn handle_spawn_catalog_object_events_system(
     mut commands: Commands,
     mut events: MessageReader<SpawnCatalogObjectEvent>,
@@ -623,6 +736,7 @@ pub fn handle_spawn_catalog_object_events_system(
     mut toast: Option<ResMut<NotificationToast>>,
     mut spawn_counter: Local<u32>,
     stars: Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
+    targets: Query<(&CelestialBody, &SimPosition, &SimVelocity, &Mass, &Radius)>,
 ) {
     let (star_pos, star_vel, star_mass) = stars
         .iter()
@@ -635,24 +749,30 @@ pub fn handle_spawn_catalog_object_events_system(
         let Some(spec) = find_catalog_object(&ev.object_id) else {
             continue;
         };
-        let a = ev
-            .orbit_au
-            .unwrap_or(spec.default_orbit_au)
-            .clamp(0.05, 120.0);
-        let v_circ = (G_ASTRO * (star_mass + spec.mass_solar()) / a).sqrt();
         let angle = (spec.radius_km * 0.013 + f64::from(*spawn_counter) * 2.399_963_229_728_653)
             .rem_euclid(std::f64::consts::TAU);
         *spawn_counter = spawn_counter.wrapping_add(1);
-        let rel_pos = DVec3::new(a * angle.cos(), 0.0, a * angle.sin());
-        let rel_vel = DVec3::new(-v_circ * angle.sin(), 0.0, v_circ * angle.cos());
+
+        let selected_ent = player_state.as_deref().and_then(|ps| ps.selected_entity);
+        let selected_target = selected_ent.and_then(|e| targets.get(e).ok().map(|t| (e, t)));
+
+        let (spawn_pos, spawn_vel, opt_sat, summary) = resolve_catalog_spawn_kinematics(
+            spec,
+            ev,
+            angle,
+            star_pos,
+            star_vel,
+            star_mass,
+            selected_target,
+        );
 
         let mut cmd = commands.spawn((
             CelestialBody {
                 name: spec.name.to_string(),
                 body_type: spec.body_type,
             },
-            SimPosition(star_pos + rel_pos),
-            SimVelocity(star_vel + rel_vel),
+            SimPosition(spawn_pos),
+            SimVelocity(spawn_vel),
             SimAcceleration::default(),
             Mass(spec.mass_solar()),
             Radius(spec.radius_au()),
@@ -666,6 +786,9 @@ pub fn handle_spawn_catalog_object_events_system(
             },
             SpinState::default(),
         ));
+        if let Some(sat) = opt_sat {
+            cmd.insert(sat);
+        }
 
         if spec.body_type.is_star_or_remnant() {
             cmd.insert(Luminosity(spec.mass_solar().powf(3.5).clamp(0.001, 1.0e5)));
@@ -698,8 +821,8 @@ pub fn handle_spawn_catalog_object_events_system(
         }
         if let Some(ref mut t) = toast {
             t.message = format!(
-                "📚 Spawned {} ({:.0} km, {:.2} M⊕) at {:.2} AU!",
-                spec.name, spec.radius_km, spec.mass_earth, a
+                "📚 Spawned {} ({:.0} km, {:.2} M⊕) {summary}!",
+                spec.name, spec.radius_km, spec.mass_earth
             );
             t.timer = 3.5;
         }

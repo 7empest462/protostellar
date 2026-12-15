@@ -148,9 +148,15 @@ impl Plugin for GamePlugin {
                     crate::game::ui::sliders::update_live_sliders_panel_ui
                         .after(crate::game::ui::sliders::handle_live_slider_drag_system),
                     crate::game::ui::surface_painter_panel::handle_surface_painter_interaction_system,
-                    crate::game::ui::surface_painter_panel::update_surface_painter_panel_ui
+                    crate::game::ui::surface_painter_panel::handle_3d_globe_painting_system
                         .after(crate::game::ui::surface_painter_panel::handle_surface_painter_interaction_system),
+                    crate::game::ui::surface_painter_panel::update_surface_painter_panel_ui
+                        .after(crate::game::ui::surface_painter_panel::handle_3d_globe_painting_system),
                     crate::game::ui::window_frame::handle_draggable_windows_system,
+                    crate::simulation::physics::handle_orbit_shaper_3d_drag_system,
+                    crate::game::ui::almanac_panel::handle_almanac_panel_interactions_system,
+                    crate::game::ui::almanac_panel::update_almanac_panel_ui
+                        .after(crate::game::ui::almanac_panel::handle_almanac_panel_interactions_system),
                 )
                     .after(handle_ui_button_interactions),
             );

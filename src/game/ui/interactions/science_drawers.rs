@@ -624,13 +624,20 @@ fn handle_neighborhood_button_action(
         }
         UiButtonAction::TogglePhysicsVectorsOverlay => {
             if let Some(ref mut pv) = campaign.physics_vectors {
-                pv.enabled = !pv.enabled;
-                core.toast.message = if pv.enabled {
-                    "➡️ 3D Physics Vectors: ON (Velocity Cyan | Gravity Orange | Spin Gold)"
-                        .to_string()
+                if !pv.enabled {
+                    pv.enabled = true;
+                    pv.selected_only = false;
+                    core.toast.message =
+                        "➡️ 3D Physics Vectors: ALL BODIES (Vel Cyan | Grav Orange | Spin Gold)"
+                            .to_string();
+                } else if !pv.selected_only {
+                    pv.selected_only = true;
+                    core.toast.message = "➡️ 3D Physics Vectors: SELECTED BODY ONLY".to_string();
                 } else {
-                    "➡️ 3D Physics Vectors: OFF".to_string()
-                };
+                    pv.enabled = false;
+                    pv.selected_only = false;
+                    core.toast.message = "➡️ 3D Physics Vectors: OFF".to_string();
+                }
                 core.toast.timer = 2.8;
             }
         }
@@ -723,6 +730,13 @@ fn handle_catalog_button_action(
                 p.next_object();
             }
         }
+        UiButtonAction::CatalogCycleSpawnMode => {
+            if let Some(ref mut p) = campaign.catalog_panel {
+                p.spawn_mode = p.spawn_mode.cycle();
+                core.toast.message = format!("🎯 Catalog Spawn Mode: {}", p.spawn_mode.label());
+                core.toast.timer = 2.4;
+            }
+        }
         UiButtonAction::CatalogSpawnSelected => {
             if let (Some(p), Some(w)) = (
                 campaign.catalog_panel.as_deref(),
@@ -732,6 +746,7 @@ fn handle_catalog_button_action(
                 w.write(crate::simulation::scenarios::SpawnCatalogObjectEvent {
                     object_id: spec.id.to_string(),
                     orbit_au: None,
+                    spawn_mode: p.spawn_mode,
                 });
             }
         }
@@ -754,21 +769,15 @@ fn handle_catalog_button_action(
             }
         }
         UiButtonAction::CycleSolarAlmanacDate => {
-            if let (Some(almanac), Some(w)) = (
-                campaign.solar_almanac.as_deref_mut(),
-                campaign.ephemeris_events.as_mut(),
-            ) {
-                let next = almanac.active_preset.cycle();
-                w.write(crate::simulation::scenarios::ApplyEphemerisPresetEvent(
-                    next,
-                ));
+            if let Some(ref mut almanac) = campaign.solar_almanac {
+                almanac.is_open = !almanac.is_open;
             }
         }
         UiButtonAction::ToggleConstellationsOverlay => {
             if let Some(ref mut c) = campaign.constellations {
                 c.enabled = !c.enabled;
                 core.toast.message = if c.enabled {
-                    "✨ Constellation Lines & Bright Stars: ON (Orion, Big Dipper, Cassiopeia, Cygnus, Scorpius)".to_string()
+                    "✨ Constellation Lines & 63 Bright Stars: ON (12 Constellations)".to_string()
                 } else {
                     "✨ Constellation Lines: OFF".to_string()
                 };

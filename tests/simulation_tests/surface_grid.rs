@@ -189,6 +189,26 @@ fn surface_painter_studio_hidpi_mapping_presets_and_systems_work_cleanly() {
         "Painted water cell must be blue-dominant"
     );
 
+    // Eraser brush restores paint_mask to 0.0
+    grid.paint_brush(8, 16, SurfacePaintBrush::Erase, 0);
+    assert_eq!(grid.cells[8 * 32 + 16].paint_mask, 0.0);
+
+    // 3D ray-sphere hit normal & crust-space cell projection
+    let hit = protostellar::game::ui::surface_painter_panel::ray_sphere_hit_normal(
+        Vec3::new(0.0, 0.0, 5.0),
+        Vec3::NEG_Z,
+        Vec3::ZERO,
+        1.0,
+    );
+    assert_eq!(hit, Some(Vec3::Z));
+    let (north_lat, _) =
+        protostellar::game::ui::surface_painter_panel::world_normal_to_surface_grid_cell(
+            Vec3::Y,
+            Vec3::Y,
+            0.0,
+        );
+    assert_eq!(north_lat, 0);
+
     // Airless regolith coloring must not turn barren moons green
     let barren_cell = protostellar::simulation::geology::SurfaceCell {
         elevation_km: 1.0,

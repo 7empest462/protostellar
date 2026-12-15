@@ -11,7 +11,7 @@ use crate::game::ui::window_frame::{
     spawn_window_dock_reset_button,
 };
 use crate::simulation::scenarios::{
-    CatalogCategory, catalog_objects_in_category, compute_scale_comparison,
+    CatalogCategory, CatalogSpawnMode, catalog_objects_in_category, compute_scale_comparison,
 };
 
 /// State for the floating Real-World Object Catalog & 1:1 Size Comparison drawer.
@@ -20,6 +20,7 @@ pub struct CatalogPanelState {
     pub is_open: bool,
     pub category: CatalogCategory,
     pub selected_index: usize,
+    pub spawn_mode: CatalogSpawnMode,
     pub comparison_ids: Vec<&'static str>,
 }
 
@@ -29,6 +30,7 @@ impl Default for CatalogPanelState {
             is_open: false,
             category: CatalogCategory::Terrestrial,
             selected_index: 2, // Earth
+            spawn_mode: CatalogSpawnMode::OrbitStar,
             comparison_ids: vec!["earth", "jupiter", "sun"],
         }
     }
@@ -74,10 +76,11 @@ impl CatalogPanelState {
         let list = catalog_objects_in_category(self.category);
         let _ = writeln!(
             out,
-            "Category: {} ({}/{})",
+            "Category: {} ({}/{}) | Spawn Mode: {}",
             self.category.label(),
             (self.selected_index + 1).min(list.len()),
             list.len(),
+            self.spawn_mode.label(),
         );
         if let Some(spec) = self.selected_object() {
             let _ = writeln!(
@@ -281,6 +284,13 @@ fn spawn_catalog_actions(panel: &mut ChildSpawnerCommands) {
                 "🚀 Spawn in Orbit",
                 Color::srgba(0.06, 0.22, 0.14, 0.92),
                 Color::srgb(0.42, 0.96, 0.65),
+            );
+            create_compact_button(
+                row,
+                UiButtonAction::CatalogCycleSpawnMode,
+                "🎯 Spawn Mode",
+                Color::srgba(0.18, 0.14, 0.06, 0.92),
+                Color::srgb(1.0, 0.80, 0.42),
             );
             create_compact_button(
                 row,

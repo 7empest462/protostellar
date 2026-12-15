@@ -62,6 +62,7 @@ pub enum SurfacePaintBrush {
     LowerBasin,
     HeatMagma,
     FreezeIce,
+    Erase,
 }
 
 impl SurfacePaintBrush {
@@ -73,6 +74,7 @@ impl SurfacePaintBrush {
             Self::LowerBasin => "Carve Basin",
             Self::HeatMagma => "Scorch Magma",
             Self::FreezeIce => "Freeze Ice",
+            Self::Erase => "Erase (Procedural)",
         }
     }
 
@@ -83,7 +85,8 @@ impl SurfacePaintBrush {
             Self::RaiseLand => Self::LowerBasin,
             Self::LowerBasin => Self::HeatMagma,
             Self::HeatMagma => Self::FreezeIce,
-            Self::FreezeIce => Self::AddWater,
+            Self::FreezeIce => Self::Erase,
+            Self::Erase => Self::AddWater,
         }
     }
 }
@@ -262,6 +265,10 @@ impl PlanetarySurfaceGrid {
         let denom = r as f32 + 0.6;
         self.for_each_disk_cell(lat_idx, lon_idx, r, |cell, dist| {
             let w = (1.0 - dist / denom).clamp(0.25, 1.0);
+            if brush == SurfacePaintBrush::Erase {
+                cell.paint_mask = 0.0;
+                return;
+            }
             cell.paint_mask = 1.0;
             match brush {
                 SurfacePaintBrush::AddWater => {
@@ -288,6 +295,7 @@ impl PlanetarySurfaceGrid {
                     cell.ice_thickness_km = (cell.ice_thickness_km + 1.8 * w).min(15.0);
                     cell.magma_heat = 0.0;
                 }
+                SurfacePaintBrush::Erase => {}
             }
         });
         self.paint_revision = self.paint_revision.wrapping_add(1).max(1);
@@ -504,7 +512,7 @@ pub fn update_planetary_surface_grids_system(
             }
         }
 
-        // Apply active laser beam directly onto equatorial sub-observer cell
+        // Apply active laser beam directly onto aimed cursor cell (or sub-observer equator)
         if Some(ent) == selected
             && let Some(ref l) = laser
             && l.active
@@ -514,7 +522,10 @@ pub fn update_planetary_surface_grids_system(
             } else {
                 SurfacePaintBrush::HeatMagma
             };
-            grid.paint_brush(SURFACE_GRID_LAT / 2, SURFACE_GRID_LON / 2, brush, 2);
+            let (lat, lon) = l
+                .hit_cell
+                .unwrap_or((SURFACE_GRID_LAT / 2, SURFACE_GRID_LON / 2));
+            grid.paint_brush(lat, lon, brush, 1);
         }
 
         if dt_yr > 0.0 {

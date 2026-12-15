@@ -15,20 +15,24 @@ use crate::game::ui::window_frame::{
     DraggableWindowRoot, draggable_title_bar_bundle, logical_rect_contains, spawn_drag_grip_dots,
     spawn_window_dock_reset_button,
 };
+use crate::rendering::materials::PlanetMaterial;
+use crate::rendering::origin::RenderOrigin;
 use crate::simulation::components::{
-    BodyType, CelestialBody, PlanetaryClimate, Temperature, VolatileInventory,
+    BodyType, CelestialBody, PlanetaryClimate, Radius, SimPosition, Temperature, VolatileInventory,
 };
 use crate::simulation::geology::{
     ApplySurfaceBrushEvent, PlanetarySurfaceGrid, SURFACE_GRID_LAT, SURFACE_GRID_LON,
     SurfaceBrushState, SurfaceCell, SurfacePaintBrush,
 };
-use crate::simulation::resources::PlayerInteractionState;
+use crate::simulation::resources::{PlayerInteractionState, SimulationConfig};
 
-/// Open/closed state and active map-painting flag for the Surface Painter Studio drawer.
+/// Open/closed state and active map/3D-globe painting flags for the Surface Painter Studio drawer.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct SurfacePainterPanelState {
     pub is_open: bool,
     pub is_painting_map: bool,
+    /// When `true`, dragging directly over the 3D planet in the viewport paints onto its surface.
+    pub globe_paint_mode: bool,
 }
 
 /// One-click whole-planet sculpting presets inside the Surface Painter Studio.
@@ -78,6 +82,75 @@ pub struct SurfaceBrushSizeButton(pub usize);
 
 #[derive(Component, Clone, Copy)]
 pub struct SurfaceSculptPresetButton(pub SurfaceSculptPreset);
+
+#[derive(Component, Clone, Copy)]
+pub struct SurfaceGlobePaintToggleButton;
+
+/// Intersects a 3D ray with a sphere `(center, radius)` and returns the outward unit surface normal
+/// at the nearest hit point in front of the ray origin.
+#[must_use]
+pub fn ray_sphere_hit_normal(
+    ray_origin: Vec3,
+    ray_dir: Vec3,
+    sphere_center: Vec3,
+    sphere_radius: f32,
+) -> Option<Vec3> {
+    if sphere_radius <= 1e-7 {
+        return None;
+    }
+    let oc = ray_origin - sphere_center;
+    let b = oc.dot(ray_dir);
+    let c = oc.length_squared() - sphere_radius * sphere_radius;
+    let disc = b * b - c;
+    if disc < 0.0 {
+        return None;
+    }
+    let t = -b - disc.sqrt();
+    if t <= 0.0 {
+        return None;
+    }
+    let hit = ray_origin + ray_dir * t;
+    Some((hit - sphere_center).normalize_or_zero())
+}
+
+/// Transforms a world-space outward unit sphere normal into rotating crust-space `p_surf`
+/// (matching `get_spun_p_surf` in `planet.wesl`) and returns `(lat_idx, lon_idx)`.
+#[must_use]
+pub fn world_normal_to_surface_grid_cell(
+    surface_dir: Vec3,
+    spin_axis_xyz: Vec3,
+    spin_angle: f32,
+) -> (usize, usize) {
+    let s_axis = if spin_axis_xyz.length_squared() > 0.01 {
+        spin_axis_xyz.normalize()
+    } else {
+        Vec3::Y
+    };
+    let s_ref = if s_axis.z.abs() > 0.95 {
+        Vec3::Y
+    } else {
+        Vec3::Z
+    };
+    let s_tangent_x = s_axis.cross(s_ref).normalize_or_zero();
+    let s_tangent_z = s_tangent_x.cross(s_axis);
+    let p_tilted = Vec3::new(
+        surface_dir.dot(s_tangent_x),
+        surface_dir.dot(s_axis),
+        surface_dir.dot(s_tangent_z),
+    );
+    let (s, c) = spin_angle.sin_cos();
+    let p_surf = Vec3::new(
+        p_tilted.x * c - p_tilted.z * s,
+        p_tilted.y,
+        p_tilted.x * s + p_tilted.z * c,
+    )
+    .normalize_or_zero();
+    let u = (p_surf.z.atan2(p_surf.x) / std::f32::consts::TAU + 0.5).rem_euclid(1.0);
+    let v = (p_surf.y.clamp(-1.0, 1.0).acos() / std::f32::consts::PI).clamp(0.0, 1.0);
+    let lon = ((u * SURFACE_GRID_LON as f32).floor() as usize).min(SURFACE_GRID_LON - 1);
+    let lat = ((v * SURFACE_GRID_LAT as f32).floor() as usize).min(SURFACE_GRID_LAT - 1);
+    (lat, lon)
+}
 
 /// Maps a single [`SurfaceCell`] into a physical biome color for the live `32 × 16` map.
 /// When `has_atmosphere_or_ocean` is `false`, barren airless worlds render grey-brown regolith
@@ -303,9 +376,14 @@ fn spawn_painter_brush_controls(panel: &mut ChildSpawnerCommands) {
             "❄️ Ice",
             Color::srgb(0.78, 0.94, 1.0),
         ),
+        (
+            SurfacePaintBrush::Erase,
+            "🧽 Erase",
+            Color::srgb(0.88, 0.72, 1.0),
+        ),
     ];
     panel
-        .spawn(css_grid_node(5, 4.0, 3.0))
+        .spawn(css_grid_node(6, 3.0, 3.0))
         .with_children(|row| {
             for (brush, label, color) in brushes {
                 row.spawn((
@@ -344,7 +422,7 @@ fn spawn_painter_brush_controls(panel: &mut ChildSpawnerCommands) {
         (4_usize, "Mega 9×9"),
     ];
     panel
-        .spawn(css_grid_node(4, 4.0, 3.0))
+        .spawn(css_grid_node(5, 4.0, 3.0))
         .with_children(|row| {
             for (rad, label) in sizes {
                 row.spawn((
@@ -374,6 +452,32 @@ fn spawn_painter_brush_controls(panel: &mut ChildSpawnerCommands) {
                     ));
                 });
             }
+            row.spawn((
+                HudButton,
+                SurfaceGlobePaintToggleButton,
+                bevy::ui::FocusPolicy::Block,
+                Node {
+                    padding: UiRect::axes(Val::Px(4.0), Val::Px(3.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(3.5)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.06, 0.14, 0.20, 0.92)),
+                BorderColor::all(Color::srgba(0.35, 0.90, 0.75, 0.65)),
+            ))
+            .with_children(|btn| {
+                btn.spawn((
+                    Text::new("🌍 3D Paint"),
+                    TextFont {
+                        font_size: FontSize::Px(9.2),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.55, 0.98, 0.82)),
+                    Pickable::IGNORE,
+                ));
+            });
         });
 }
 
@@ -522,6 +626,7 @@ pub fn handle_surface_painter_interaction_system(
     canvas_q: Query<(&ComputedNode, &UiGlobalTransform), With<SurfacePainterMapCanvas>>,
     mode_btns: Query<(&SurfaceBrushModeButton, &ComputedNode, &UiGlobalTransform)>,
     size_btns: Query<(&SurfaceBrushSizeButton, &ComputedNode, &UiGlobalTransform)>,
+    globe_btn: Query<(&ComputedNode, &UiGlobalTransform), With<SurfaceGlobePaintToggleButton>>,
     preset_btns: Query<(
         &SurfaceSculptPresetButton,
         &ComputedNode,
@@ -557,6 +662,12 @@ pub fn handle_surface_painter_interaction_system(
         for (btn, comp, gtf) in &size_btns {
             if logical_rect_contains(cursor, comp, gtf) {
                 brush_state.brush_radius_cells = btn.0;
+                return;
+            }
+        }
+        for (comp, gtf) in &globe_btn {
+            if logical_rect_contains(cursor, comp, gtf) {
+                panel.globe_paint_mode = !panel.globe_paint_mode;
                 return;
             }
         }
@@ -615,6 +726,150 @@ pub fn handle_surface_painter_interaction_system(
     }
 }
 
+/// Allows direct 3D globe painting by raycasting the cursor onto the selected rotating planet
+/// whenever the Surface Painter Studio is open and either `🌍 3D Paint` is active or `Shift` is held.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "Raycasts 3D camera onto selected solid planet sphere and converts hit normal to crust-space grid cell"
+)]
+pub fn handle_3d_globe_painting_system(
+    panel: Res<SurfacePainterPanelState>,
+    brush_state: Res<SurfaceBrushState>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    keyboard: Option<Res<ButtonInput<KeyCode>>>,
+    player_state: Res<PlayerInteractionState>,
+    sim_cfg: Res<SimulationConfig>,
+    origin: Option<Res<RenderOrigin>>,
+    materials: Option<Res<Assets<PlanetMaterial>>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    panel_rect_q: Query<(&ComputedNode, &UiGlobalTransform), With<SurfacePainterPanelRoot>>,
+    camera_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    targets: Query<(
+        &CelestialBody,
+        &SimPosition,
+        &Radius,
+        Option<&MeshMaterial3d<PlanetMaterial>>,
+    )>,
+    mut brush_events: MessageWriter<ApplySurfaceBrushEvent>,
+) {
+    if !panel.is_open || panel.is_painting_map || !mouse.pressed(MouseButton::Left) {
+        return;
+    }
+    let shift_held = keyboard
+        .as_deref()
+        .is_some_and(|kb| kb.pressed(KeyCode::ShiftLeft) || kb.pressed(KeyCode::ShiftRight));
+    if !panel.globe_paint_mode && !shift_held {
+        return;
+    }
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    // Don't paint through the Surface Painter drawer itself.
+    if panel_rect_q
+        .iter()
+        .any(|(comp, gtf)| logical_rect_contains(cursor, comp, gtf))
+    {
+        return;
+    }
+    let Some(target) = player_state.selected_entity else {
+        return;
+    };
+    let (Ok((camera, cam_gtf)), Ok((body, pos, rad, opt_mat))) =
+        (camera_q.single(), targets.get(target))
+    else {
+        return;
+    };
+    if matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant)
+        || body.body_type.is_star_or_remnant()
+    {
+        return;
+    }
+    let Ok(ray) = camera.viewport_to_world(cam_gtf, cursor) else {
+        return;
+    };
+    let render_origin = origin.as_deref().copied().unwrap_or_default();
+    let center = render_origin.to_render(pos.0);
+    let vis_r = sim_cfg.calc_visual_radius_for_type(rad.0, body.body_type);
+    let Some(hit_norm) = ray_sphere_hit_normal(ray.origin, *ray.direction, center, vis_r) else {
+        return;
+    };
+    let (spin_axis, spin_angle) = opt_mat
+        .and_then(|mh| materials.as_deref().and_then(|ms| ms.get(&mh.0)))
+        .map_or((Vec3::Y, 0.0_f32), |m| {
+            (
+                m.extension.uniforms.spin_axis.truncate(),
+                m.extension.uniforms.spin_angle,
+            )
+        });
+    let (lat_idx, lon_idx) = world_normal_to_surface_grid_cell(hit_norm, spin_axis, spin_angle);
+    brush_events.write(ApplySurfaceBrushEvent {
+        target,
+        lat_idx,
+        lon_idx,
+        brush: brush_state.active_brush,
+        radius_cells: brush_state.brush_radius_cells,
+    });
+}
+
+fn style_toggle_button(
+    bg: &mut BackgroundColor,
+    border: &mut BorderColor,
+    active: bool,
+    active_bg: Color,
+    idle_bg: Color,
+    active_border: Color,
+    idle_border: Color,
+) {
+    bg.0 = if active { active_bg } else { idle_bg };
+    *border = BorderColor::all(if active { active_border } else { idle_border });
+}
+
+type PainterModeBtnQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static SurfaceBrushModeButton,
+        &'static mut BackgroundColor,
+        &'static mut BorderColor,
+    ),
+    (
+        Without<SurfacePainterMapCell>,
+        Without<SurfaceBrushSizeButton>,
+        Without<SurfaceGlobePaintToggleButton>,
+    ),
+>;
+
+type PainterSizeBtnQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static SurfaceBrushSizeButton,
+        &'static mut BackgroundColor,
+        &'static mut BorderColor,
+    ),
+    (
+        Without<SurfacePainterMapCell>,
+        Without<SurfaceBrushModeButton>,
+        Without<SurfaceGlobePaintToggleButton>,
+    ),
+>;
+
+type PainterGlobeBtnQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut BackgroundColor, &'static mut BorderColor),
+    (
+        With<SurfaceGlobePaintToggleButton>,
+        Without<SurfacePainterMapCell>,
+        Without<SurfaceBrushModeButton>,
+        Without<SurfaceBrushSizeButton>,
+    ),
+>;
+
 /// Syncs Surface Painter Studio visibility, live `32 × 16` cell colors, active brush highlights,
 /// and planetary biome telemetry readout.
 #[allow(
@@ -646,30 +901,12 @@ pub fn update_surface_painter_panel_ui(
         (
             Without<SurfaceBrushModeButton>,
             Without<SurfaceBrushSizeButton>,
+            Without<SurfaceGlobePaintToggleButton>,
         ),
     >,
-    mut mode_btn_q: Query<
-        (
-            &SurfaceBrushModeButton,
-            &mut BackgroundColor,
-            &mut BorderColor,
-        ),
-        (
-            Without<SurfacePainterMapCell>,
-            Without<SurfaceBrushSizeButton>,
-        ),
-    >,
-    mut size_btn_q: Query<
-        (
-            &SurfaceBrushSizeButton,
-            &mut BackgroundColor,
-            &mut BorderColor,
-        ),
-        (
-            Without<SurfacePainterMapCell>,
-            Without<SurfaceBrushModeButton>,
-        ),
-    >,
+    mut mode_btn_q: PainterModeBtnQuery<'_, '_>,
+    mut size_btn_q: PainterSizeBtnQuery<'_, '_>,
+    mut globe_btn_q: PainterGlobeBtnQuery<'_, '_>,
     worlds: Query<(
         &CelestialBody,
         Option<&PlanetarySurfaceGrid>,
@@ -691,30 +928,37 @@ pub fn update_surface_painter_panel_ui(
     }
 
     for (btn, mut bg, mut border) in &mut mode_btn_q {
-        let active = btn.0 == brush_state.active_brush;
-        bg.0 = if active {
-            Color::srgba(0.14, 0.30, 0.46, 0.98)
-        } else {
-            Color::srgba(0.05, 0.10, 0.18, 0.92)
-        };
-        *border = BorderColor::all(if active {
-            Color::srgb(1.0, 0.85, 0.35)
-        } else {
-            Color::srgba(0.35, 0.72, 0.92, 0.50)
-        });
+        style_toggle_button(
+            &mut bg,
+            &mut border,
+            btn.0 == brush_state.active_brush,
+            Color::srgba(0.14, 0.30, 0.46, 0.98),
+            Color::srgba(0.05, 0.10, 0.18, 0.92),
+            Color::srgb(1.0, 0.85, 0.35),
+            Color::srgba(0.35, 0.72, 0.92, 0.50),
+        );
     }
     for (btn, mut bg, mut border) in &mut size_btn_q {
-        let active = btn.0 == brush_state.brush_radius_cells;
-        bg.0 = if active {
-            Color::srgba(0.14, 0.28, 0.44, 0.98)
-        } else {
-            Color::srgba(0.06, 0.10, 0.18, 0.90)
-        };
-        *border = BorderColor::all(if active {
-            Color::srgb(1.0, 0.85, 0.35)
-        } else {
-            Color::srgba(0.42, 0.72, 0.95, 0.45)
-        });
+        style_toggle_button(
+            &mut bg,
+            &mut border,
+            btn.0 == brush_state.brush_radius_cells,
+            Color::srgba(0.14, 0.28, 0.44, 0.98),
+            Color::srgba(0.06, 0.10, 0.18, 0.90),
+            Color::srgb(1.0, 0.85, 0.35),
+            Color::srgba(0.42, 0.72, 0.95, 0.45),
+        );
+    }
+    for (mut bg, mut border) in &mut globe_btn_q {
+        style_toggle_button(
+            &mut bg,
+            &mut border,
+            panel.globe_paint_mode,
+            Color::srgba(0.10, 0.34, 0.24, 0.98),
+            Color::srgba(0.06, 0.12, 0.18, 0.90),
+            Color::srgb(0.45, 1.0, 0.72),
+            Color::srgba(0.35, 0.78, 0.70, 0.50),
+        );
     }
 
     let selected_full = player_state
