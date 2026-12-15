@@ -256,6 +256,34 @@ fn get_vertex_displacement(p_surf: vec3<f32>) -> f32 {
             elev = active_sea_level;
         }
     }
+@if(SURFACE_PAINT_ENABLED) {
+    let v_paint_u = fract(atan2(p_surf.z, p_surf.x) / 6.28318530718 + 0.5);
+    let v_paint_v = clamp(acos(clamp(p_surf.y, -1.0, 1.0)) / 3.14159265359, 0.0, 1.0);
+    let v_paint = textureSampleLevel(
+        surface_paint_texture,
+        surface_paint_sampler,
+        vec2<f32>(v_paint_u, v_paint_v),
+        0.0,
+    );
+    if (v_paint.a > 0.01) {
+        let v_ocean = (v_paint.b > v_paint.r + 0.08 && v_paint.b > 0.16);
+        let v_ice = (v_paint.r > 0.45 && v_paint.g > 0.58 && v_paint.b > 0.72);
+        let v_magma = (v_paint.r > 0.55 && v_paint.b < 0.12);
+        let target_sea = select(0.0, active_sea_level, clamp_to_sea_level);
+        if (v_ocean) {
+            // Submerge painted water regions flat down to sea-level equipotential
+            elev = mix(elev, target_sea, v_paint.a);
+        } else if (v_ice) {
+            elev = mix(elev, target_sea + 0.008, v_paint.a);
+        } else if (v_magma) {
+            elev = mix(elev, target_sea + 0.004, v_paint.a);
+        } else {
+            // Raise painted land/continents visibly above sea level
+            let raised = max(elev, target_sea + 0.14 + fbm(p_surf * 8.0) * 0.12);
+            elev = mix(elev, raised, v_paint.a);
+        }
+    }
+}
     return elev;
 }
 
@@ -4865,10 +4893,13 @@ fn fragment(
         let shaded_paint = select(paint_sample.rgb * micro_detail, paint_sample.rgb, is_painted_ocean || is_painted_magma);
         color = mix(color, shaded_paint, paint_sample.a);
         if (is_painted_ocean) {
+            pbr_input.N = normalize(mix(pbr_input.N, surface_dir, paint_sample.a));
             pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.16, paint_sample.a);
         } else if (is_painted_ice) {
+            pbr_input.N = normalize(mix(pbr_input.N, surface_dir, paint_sample.a * 0.85));
             pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.36, paint_sample.a);
         } else if (is_painted_magma) {
+            pbr_input.N = normalize(mix(pbr_input.N, surface_dir, paint_sample.a * 0.80));
             pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.52, paint_sample.a);
             pbr_input.material.emissive += vec4<f32>(paint_sample.rgb * 2.2 * paint_sample.a, 0.0);
         } else {

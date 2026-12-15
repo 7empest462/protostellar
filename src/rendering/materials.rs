@@ -189,9 +189,14 @@ impl MaterialExtension for PlanetMaterialExtension {
         if key
             .bind_group_data
             .contains(PlanetPipelineKey::SURFACE_PAINT_ENABLED)
-            && let Some(ref mut frag) = descriptor.fragment
         {
-            frag.shader_defs.push("SURFACE_PAINT_ENABLED".into());
+            descriptor
+                .vertex
+                .shader_defs
+                .push("SURFACE_PAINT_ENABLED".into());
+            if let Some(ref mut frag) = descriptor.fragment {
+                frag.shader_defs.push("SURFACE_PAINT_ENABLED".into());
+            }
         }
 
         Ok(())
