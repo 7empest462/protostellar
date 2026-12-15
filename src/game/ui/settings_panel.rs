@@ -6,7 +6,11 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::game::diagnostics::LivePerformanceBenchmark;
+use crate::game::ui::sci_fi_widgets::{css_grid_node, spawn_sci_fi_toggle_row};
 use crate::game::ui::types::{UiButtonAction, create_compact_button};
+use crate::game::ui::window_frame::{
+    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+};
 use crate::rendering::camera_bookmarks::CameraBookmarksState;
 use crate::rendering::capture::PublicationCaptureSettings;
 use crate::simulation::probes::ProbeMissionPlannerState;
@@ -115,22 +119,26 @@ pub struct SettingsPanelSummaryText;
 
 /// Spawns the compact floating Settings & Display Units drawer.
 pub fn spawn_settings_panel(parent: &mut ChildSpawnerCommands) {
+    let root_node = Node {
+        position_type: PositionType::Absolute,
+        top: Val::Px(74.0),
+        left: Val::Percent(50.0),
+        margin: UiRect::left(Val::Px(-220.0)),
+        width: Val::Px(440.0),
+        flex_direction: FlexDirection::Column,
+        padding: UiRect::all(Val::Px(10.0)),
+        border: UiRect::all(Val::Px(1.5)),
+        border_radius: BorderRadius::all(Val::Px(6.0)),
+        display: Display::None,
+        row_gap: Val::Px(7.0),
+        ..default()
+    };
     parent
         .spawn((
             SettingsPanelRoot,
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(74.0),
-                left: Val::Percent(50.0),
-                margin: UiRect::left(Val::Px(-210.0)),
-                width: Val::Px(420.0),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(10.0)),
-                border: UiRect::all(Val::Px(1.5)),
-                display: Display::None,
-                row_gap: Val::Px(7.0),
-                ..default()
-            },
+            DraggableWindowRoot::from_node(&root_node),
+            bevy::ui::FocusPolicy::Block,
+            root_node,
             BackgroundColor(Color::srgba(0.02, 0.05, 0.10, 0.94)),
             BorderColor::all(Color::srgba(0.35, 0.72, 1.0, 0.78)),
             ZIndex(66),
@@ -138,29 +146,45 @@ pub fn spawn_settings_panel(parent: &mut ChildSpawnerCommands) {
         ))
         .with_children(|panel| {
             panel
-                .spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    width: Val::Percent(100.0),
-                    ..default()
-                })
+                .spawn((
+                    DraggableWindowTitleBar,
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        width: Val::Percent(100.0),
+                        padding: UiRect::bottom(Val::Px(4.0)),
+                        border: UiRect::bottom(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BorderColor::all(Color::srgba(0.30, 0.65, 0.92, 0.35)),
+                ))
                 .with_children(|hdr| {
                     hdr.spawn((
-                        Text::new("⚙️ SETTINGS & DISPLAY UNITS"),
+                        Text::new("⋮⋮ ⚙️ SETTINGS & DISPLAY UNITS"),
                         TextFont {
                             font_size: FontSize::Px(11.5),
                             ..default()
                         },
                         TextColor(Color::srgb(0.55, 0.90, 1.0)),
+                        Pickable::IGNORE,
                     ));
-                    create_compact_button(
-                        hdr,
-                        UiButtonAction::ToggleSettingsPanel,
-                        "✕",
-                        Color::srgba(0.22, 0.08, 0.12, 0.90),
-                        Color::srgb(1.0, 0.50, 0.58),
-                    );
+                    hdr.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(4.0),
+                        ..default()
+                    })
+                    .with_children(|btns| {
+                        spawn_window_dock_reset_button(btns);
+                        create_compact_button(
+                            btns,
+                            UiButtonAction::ToggleSettingsPanel,
+                            "✕",
+                            Color::srgba(0.22, 0.08, 0.12, 0.90),
+                            Color::srgb(1.0, 0.50, 0.58),
+                        );
+                    });
                 });
 
             panel.spawn((
@@ -174,13 +198,7 @@ pub fn spawn_settings_panel(parent: &mut ChildSpawnerCommands) {
             ));
 
             panel
-                .spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    flex_wrap: FlexWrap::Wrap,
-                    column_gap: Val::Px(5.0),
-                    row_gap: Val::Px(4.0),
-                    ..default()
-                })
+                .spawn(css_grid_node(2, 5.0, 4.0))
                 .with_children(|grid| {
                     create_compact_button(
                         grid,
@@ -196,18 +214,16 @@ pub fn spawn_settings_panel(parent: &mut ChildSpawnerCommands) {
                         Color::srgba(0.06, 0.16, 0.24, 0.90),
                         Color::srgb(0.50, 0.92, 1.0),
                     );
-                    create_compact_button(
+                    spawn_sci_fi_toggle_row(
                         grid,
+                        "👁️ Scale Bar",
                         UiButtonAction::TogglePublicationScaleBar,
-                        "👁️ Scale Bar Show/Hide",
-                        Color::srgba(0.08, 0.14, 0.22, 0.90),
                         Color::srgb(0.72, 0.88, 1.0),
                     );
-                    create_compact_button(
+                    spawn_sci_fi_toggle_row(
                         grid,
-                        UiButtonAction::ToggleAutoQualityGovernor,
                         "⚡ Auto-Quality",
-                        Color::srgba(0.06, 0.18, 0.12, 0.90),
+                        UiButtonAction::ToggleAutoQualityGovernor,
                         Color::srgb(0.48, 0.95, 0.62),
                     );
                     create_compact_button(

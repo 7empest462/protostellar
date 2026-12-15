@@ -51,6 +51,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::game::ui::neighborhood_panel::NeighborhoodPanelState>()
             .init_resource::<crate::game::ui::catalog_panel::CatalogPanelState>()
             .init_resource::<crate::game::ui::sliders::LiveSlidersPanelState>()
+            .init_resource::<crate::game::ui::window_frame::WindowDragState>()
             .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
             .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>()
             .add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
@@ -145,6 +146,7 @@ impl Plugin for GamePlugin {
                     crate::game::ui::sliders::handle_live_slider_drag_system,
                     crate::game::ui::sliders::update_live_sliders_panel_ui
                         .after(crate::game::ui::sliders::handle_live_slider_drag_system),
+                    crate::game::ui::window_frame::handle_draggable_windows_system,
                 )
                     .after(handle_ui_button_interactions),
             );

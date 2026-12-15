@@ -5,7 +5,11 @@ use bevy::ui::{BackgroundGradient, ColorStop, Gradient, LinearGradient};
 
 use crate::simulation::telemetry::{SimulationTelemetryHistory, TelemetryMetric};
 
+use super::sci_fi_widgets::css_grid_node;
 use super::types::*;
+use super::window_frame::{
+    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+};
 
 /// Spawns the floating glassmorphic Telemetry & Climate Graphing Panel drawer.
 pub fn spawn_telemetry_panel(root: &mut ChildSpawnerCommands) {
@@ -39,22 +43,27 @@ pub fn spawn_telemetry_panel(root: &mut ChildSpawnerCommands) {
         ));
     });
 
+    let root_node = Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(368.0),
+        top: Val::Px(52.0),
+        width: Val::Px(385.0),
+        max_height: Val::Vh(82.0),
+        flex_direction: FlexDirection::Column,
+        padding: UiRect::all(Val::Px(10.0)),
+        border: UiRect::all(Val::Px(1.5)),
+        border_radius: BorderRadius::all(Val::Px(6.0)),
+        display: Display::None,
+        overflow: Overflow::clip_y(),
+        ..default()
+    };
     root.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(368.0),
-            top: Val::Px(52.0),
-            width: Val::Px(385.0),
-            max_height: Val::Vh(82.0),
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::all(Val::Px(10.0)),
-            border: UiRect::all(Val::Px(1.5)),
-            display: Display::None,
-            overflow: Overflow::clip_y(),
-            ..default()
-        },
+        DraggableWindowRoot::from_node(&root_node),
+        bevy::ui::FocusPolicy::Block,
+        root_node,
         BackgroundColor(Color::srgba(0.012, 0.028, 0.065, 0.96)),
         BorderColor::all(Color::srgba(0.35, 0.75, 1.0, 0.85)),
+        ZIndex(63),
         TelemetryGraphPanel,
     ))
     .with_children(|panel| {
@@ -68,16 +77,22 @@ pub fn spawn_telemetry_panel(root: &mut ChildSpawnerCommands) {
 fn spawn_telemetry_header_and_title(panel: &mut ChildSpawnerCommands) {
     // 1. Header Bar with Close Button
     panel
-        .spawn(Node {
-            flex_direction: FlexDirection::Row,
-            justify_content: JustifyContent::SpaceBetween,
-            align_items: AlignItems::Center,
-            margin: UiRect::bottom(Val::Px(6.0)),
-            ..default()
-        })
+        .spawn((
+            DraggableWindowTitleBar,
+            Node {
+                flex_direction: FlexDirection::Row,
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                margin: UiRect::bottom(Val::Px(6.0)),
+                padding: UiRect::bottom(Val::Px(4.0)),
+                border: UiRect::bottom(Val::Px(1.0)),
+                ..default()
+            },
+            BorderColor::all(Color::srgba(0.30, 0.65, 0.90, 0.35)),
+        ))
         .with_children(|hdr| {
             hdr.spawn((
-                Text::new("📈 CLIMATE & HABITABILITY TELEMETRY"),
+                Text::new("⋮⋮ 📈 CLIMATE & HABITABILITY TELEMETRY"),
                 TextFont {
                     font_size: FontSize::Px(12.0),
                     ..default()
@@ -92,6 +107,7 @@ fn spawn_telemetry_header_and_title(panel: &mut ChildSpawnerCommands) {
                 ..default()
             })
             .with_children(|btns| {
+                spawn_window_dock_reset_button(btns);
                 create_compact_button(
                     btns,
                     UiButtonAction::ToggleMinimizeTelemetryPanel,
@@ -123,51 +139,46 @@ fn spawn_telemetry_header_and_title(panel: &mut ChildSpawnerCommands) {
 }
 
 fn spawn_telemetry_metric_selector_pills(panel: &mut ChildSpawnerCommands) {
-    panel
-        .spawn(Node {
-            flex_direction: FlexDirection::Row,
-            flex_wrap: FlexWrap::Wrap,
-            margin: UiRect::axes(Val::Px(0.0), Val::Px(5.0)),
-            ..default()
-        })
-        .with_children(|row| {
-            let metrics = [
-                (TelemetryMetric::Habitability, "🌱 Habitability"),
-                (TelemetryMetric::Temperature, "🌡️ Temp (K)"),
-                (TelemetryMetric::OceanCoverage, "🌊 Oceans (%)"),
-                (TelemetryMetric::AtmosphericPressure, "💨 Atm (bar)"),
-                (TelemetryMetric::Orbit, "궤 Orbit (AU)"),
-            ];
+    let mut grid_node = css_grid_node(3, 4.0, 3.0);
+    grid_node.margin = UiRect::axes(Val::Px(0.0), Val::Px(5.0));
+    panel.spawn(grid_node).with_children(|row| {
+        let metrics = [
+            (TelemetryMetric::Habitability, "🌱 Habitability"),
+            (TelemetryMetric::Temperature, "🌡️ Temp (K)"),
+            (TelemetryMetric::OceanCoverage, "🌊 Oceans (%)"),
+            (TelemetryMetric::AtmosphericPressure, "💨 Atm (bar)"),
+            (TelemetryMetric::Orbit, "궤 Orbit (AU)"),
+        ];
 
-            for (metric, label) in metrics {
-                row.spawn((
-                    HudButton,
-                    UiButtonAction::SelectTelemetryMetric(metric),
-                    TelemetryMetricButton(metric),
-                    Node {
-                        padding: UiRect::axes(Val::Px(5.0), Val::Px(2.5)),
-                        margin: UiRect::all(Val::Px(1.5)),
-                        border: UiRect::all(Val::Px(1.0)),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
+        for (metric, label) in metrics {
+            row.spawn((
+                HudButton,
+                UiButtonAction::SelectTelemetryMetric(metric),
+                TelemetryMetricButton(metric),
+                Node {
+                    padding: UiRect::axes(Val::Px(5.0), Val::Px(2.5)),
+                    margin: UiRect::all(Val::Px(1.5)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BorderColor::all(Color::srgba(0.2, 0.4, 0.6, 0.5)),
+                BackgroundColor(Color::srgba(0.04, 0.08, 0.14, 0.85)),
+            ))
+            .with_children(|btn| {
+                btn.spawn((
+                    Text::new(label),
+                    TextFont {
+                        font_size: FontSize::Px(9.5),
                         ..default()
                     },
-                    BorderColor::all(Color::srgba(0.2, 0.4, 0.6, 0.5)),
-                    BackgroundColor(Color::srgba(0.04, 0.08, 0.14, 0.85)),
-                ))
-                .with_children(|btn| {
-                    btn.spawn((
-                        Text::new(label),
-                        TextFont {
-                            font_size: FontSize::Px(9.5),
-                            ..default()
-                        },
-                        TextColor(Color::srgb(0.85, 0.92, 1.0)),
-                        Pickable::IGNORE,
-                    ));
-                });
-            }
-        });
+                    TextColor(Color::srgb(0.85, 0.92, 1.0)),
+                    Pickable::IGNORE,
+                ));
+            });
+        }
+    });
 }
 
 fn spawn_telemetry_readout_and_graph(panel: &mut ChildSpawnerCommands) {

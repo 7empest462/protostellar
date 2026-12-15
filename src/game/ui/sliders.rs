@@ -7,7 +7,11 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use crate::game::ui::sci_fi_widgets::spawn_sci_fi_slider_row;
 use crate::game::ui::types::{UiButtonAction, create_compact_button};
+use crate::game::ui::window_frame::{
+    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+};
 use crate::simulation::components::{
     CelestialBody, CentralStar, Luminosity, Mass, PlanetaryClimate, Radius, SimPosition,
     SimVelocity, SpinState, Temperature,
@@ -146,24 +150,27 @@ pub struct LiveSliderValueText(pub EditableBodyProperty);
 
 /// Spawns the hidden Live Property Sliders drawer with interactive drag-tracks.
 pub fn spawn_live_sliders_panel(parent: &mut ChildSpawnerCommands) {
+    let root_node = Node {
+        position_type: PositionType::Absolute,
+        top: Val::Px(74.0),
+        left: Val::Percent(50.0),
+        margin: UiRect::left(Val::Px(-215.0)),
+        width: Val::Px(430.0),
+        flex_direction: FlexDirection::Column,
+        padding: UiRect::all(Val::Px(10.0)),
+        border: UiRect::all(Val::Px(1.5)),
+        border_radius: BorderRadius::all(Val::Px(6.0)),
+        display: Display::None,
+        row_gap: Val::Px(6.0),
+        ..default()
+    };
     parent
         .spawn((
             LiveSlidersPanelRoot,
+            DraggableWindowRoot::from_node(&root_node),
             bevy::ui::FocusPolicy::Block,
             bevy::picking::hover::Hovered::default(),
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(74.0),
-                left: Val::Percent(50.0),
-                margin: UiRect::left(Val::Px(-215.0)),
-                width: Val::Px(430.0),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(10.0)),
-                border: UiRect::all(Val::Px(1.5)),
-                display: Display::None,
-                row_gap: Val::Px(6.0),
-                ..default()
-            },
+            root_node,
             BackgroundColor(Color::srgba(0.02, 0.05, 0.10, 0.95)),
             BorderColor::all(Color::srgba(0.40, 0.85, 1.0, 0.82)),
             ZIndex(67),
@@ -171,117 +178,58 @@ pub fn spawn_live_sliders_panel(parent: &mut ChildSpawnerCommands) {
         ))
         .with_children(|panel| {
             panel
-                .spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    width: Val::Percent(100.0),
-                    ..default()
-                })
+                .spawn((
+                    DraggableWindowTitleBar,
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        width: Val::Percent(100.0),
+                        padding: UiRect::bottom(Val::Px(4.0)),
+                        border: UiRect::bottom(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BorderColor::all(Color::srgba(0.30, 0.65, 0.90, 0.35)),
+                ))
                 .with_children(|hdr| {
                     hdr.spawn((
-                        Text::new("🎛️ LIVE PROPERTY SLIDERS"),
+                        Text::new("⋮⋮ 🎛️ LIVE PROPERTY SLIDERS"),
                         TextFont {
                             font_size: FontSize::Px(11.5),
                             ..default()
                         },
                         TextColor(Color::srgb(0.55, 0.92, 1.0)),
                         LiveSlidersHeaderText,
+                        Pickable::IGNORE,
                     ));
-                    create_compact_button(
-                        hdr,
-                        UiButtonAction::ToggleLiveSlidersPanel,
-                        "✕",
-                        Color::srgba(0.22, 0.08, 0.12, 0.90),
-                        Color::srgb(1.0, 0.50, 0.58),
-                    );
+                    hdr.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(4.0),
+                        ..default()
+                    })
+                    .with_children(|btns| {
+                        spawn_window_dock_reset_button(btns);
+                        create_compact_button(
+                            btns,
+                            UiButtonAction::ToggleLiveSlidersPanel,
+                            "✕",
+                            Color::srgba(0.22, 0.08, 0.12, 0.90),
+                            Color::srgb(1.0, 0.50, 0.58),
+                        );
+                    });
                 });
 
             for prop in EditableBodyProperty::ALL {
-                spawn_slider_row(panel, prop);
-            }
-        });
-}
-
-fn spawn_slider_row(panel: &mut ChildSpawnerCommands, prop: EditableBodyProperty) {
-    panel
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            width: Val::Percent(100.0),
-            row_gap: Val::Px(2.0),
-            ..default()
-        })
-        .with_children(|row| {
-            row.spawn(Node {
-                flex_direction: FlexDirection::Row,
-                justify_content: JustifyContent::SpaceBetween,
-                width: Val::Percent(100.0),
-                ..default()
-            })
-            .with_children(|top| {
-                top.spawn((
-                    Text::new(prop.label()),
-                    TextFont {
-                        font_size: FontSize::Px(10.0),
-                        ..default()
-                    },
-                    TextColor(Color::srgb(0.76, 0.88, 0.98)),
-                ));
-                top.spawn((
-                    Text::new("—"),
-                    TextFont {
-                        font_size: FontSize::Px(10.0),
-                        ..default()
-                    },
-                    TextColor(Color::srgb(0.55, 0.96, 0.82)),
-                    LiveSliderValueText(prop),
-                ));
-            });
-
-            row.spawn((
-                LiveSliderTrack(prop),
-                bevy::ui::FocusPolicy::Block,
-                bevy::picking::hover::Hovered::default(),
-                Node {
-                    width: Val::Percent(100.0),
-                    height: Val::Px(14.0),
-                    border: UiRect::all(Val::Px(1.0)),
-                    border_radius: BorderRadius::all(Val::Px(7.0)),
-                    align_items: AlignItems::Center,
-                    margin: UiRect::vertical(Val::Px(3.0)),
-                    ..default()
-                },
-                BackgroundColor(Color::srgba(0.06, 0.10, 0.18, 0.95)),
-                BorderColor::all(Color::srgba(0.32, 0.62, 0.88, 0.65)),
-            ))
-            .with_children(|track| {
-                track.spawn((
+                spawn_sci_fi_slider_row(
+                    panel,
+                    prop.label(),
+                    LiveSliderTrack(prop),
                     LiveSliderFill(prop),
-                    Node {
-                        width: Val::Percent(50.0),
-                        height: Val::Percent(100.0),
-                        border_radius: BorderRadius::all(Val::Px(6.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.24, 0.78, 1.0, 0.85)),
-                ));
-                track.spawn((
                     LiveSliderThumb(prop),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Percent(50.0),
-                        top: Val::Px(-3.0),
-                        margin: UiRect::left(Val::Px(-8.0)),
-                        width: Val::Px(16.0),
-                        height: Val::Px(18.0),
-                        border: UiRect::all(Val::Px(1.5)),
-                        border_radius: BorderRadius::all(Val::Px(5.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb(0.88, 0.97, 1.0)),
-                    BorderColor::all(Color::srgb(0.20, 0.78, 1.0)),
-                ));
-            });
+                    LiveSliderValueText(prop),
+                );
+            }
         });
 }
 

@@ -122,7 +122,29 @@ fn live_sliders_and_catalog_ui_systems_have_no_query_conflicts() {
         LiveSlidersPanelState, compute_slider_track_t, handle_live_slider_drag_system,
         update_live_sliders_panel_ui,
     };
+    use protostellar::game::ui::window_frame::{
+        WindowDragState, clamp_window_drag_position, handle_draggable_windows_system,
+    };
     use protostellar::simulation::resources::PlayerInteractionState;
+
+    // Verify draggable window viewport clamping and z-index front promotion
+    let clamped = clamp_window_drag_position(
+        Vec2::new(50.0, 10.0),
+        Vec2::new(100.0, 20.0),
+        Vec2::new(420.0, 300.0),
+        Vec2::new(1440.0, 900.0),
+    );
+    assert!(clamped.x >= 8.0 && clamped.y >= 40.0);
+    let clamped_far = clamp_window_drag_position(
+        Vec2::new(2000.0, 1500.0),
+        Vec2::new(20.0, 10.0),
+        Vec2::new(420.0, 300.0),
+        Vec2::new(1440.0, 900.0),
+    );
+    assert!(clamped_far.x <= 1440.0 - 420.0);
+    assert!(clamped_far.y <= 900.0 - 44.0);
+    let mut z_state = WindowDragState::default();
+    assert!(z_state.next_front_z().0 < z_state.next_front_z().0);
 
     // Verify HiDPI Retina (scale_factor = 2.0 => inverse_scale_factor = 0.5) mapping:
     // Logical track at x in [300, 700] (center 500, width 400) has physical center 1000, width 800.
@@ -140,6 +162,7 @@ fn live_sliders_and_catalog_ui_systems_have_no_query_conflicts() {
     app.init_resource::<LiveSlidersPanelState>()
         .init_resource::<CatalogPanelState>()
         .init_resource::<PlayerInteractionState>()
+        .init_resource::<WindowDragState>()
         .init_resource::<ButtonInput<MouseButton>>()
         .add_systems(
             Update,
@@ -147,6 +170,7 @@ fn live_sliders_and_catalog_ui_systems_have_no_query_conflicts() {
                 update_catalog_panel_ui,
                 handle_live_slider_drag_system,
                 update_live_sliders_panel_ui,
+                handle_draggable_windows_system,
             ),
         );
     app.update();

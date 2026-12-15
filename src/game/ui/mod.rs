@@ -28,6 +28,7 @@ pub mod observatory_panel;
 pub mod presets_panel;
 pub mod saves_panel;
 pub mod sci_fi_theme;
+pub mod sci_fi_widgets;
 pub mod scroll;
 pub mod selector;
 pub mod settings_panel;
@@ -45,6 +46,7 @@ pub mod update;
 pub mod visibility;
 pub mod widget_sync;
 pub mod widgets;
+pub mod window_frame;
 pub mod world_list;
 
 pub use widget_sync::{HoverReticleBracket, SurfaceCompassNeedle};

@@ -14,6 +14,9 @@ use crate::simulation::timeline::{CausalEventGraph, TimelineBranchTree};
 use super::buttons::create_compact_button;
 use super::types::{HudVisibilityState, UiButtonAction};
 use super::update::{set_display_if_changed, set_text_if_changed};
+use super::window_frame::{
+    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+};
 
 /// Marker component for the floating Timeline & Causal History drawer root node.
 #[derive(Component, Debug, Clone, Copy)]
@@ -353,20 +356,24 @@ pub fn format_timeline_causal_text(
 
 /// Spawns the floating Timeline Branching, Rewind & Causal History drawer (`[Shift-Y]`).
 pub fn spawn_timeline_panel(root: &mut ChildSpawnerCommands) {
+    let root_node = Node {
+        position_type: PositionType::Absolute,
+        right: Val::Px(14.0),
+        top: Val::Px(64.0),
+        width: Val::Px(510.0),
+        max_width: Val::Percent(46.0),
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(7.0),
+        padding: UiRect::all(Val::Px(11.0)),
+        border: UiRect::all(Val::Px(1.5)),
+        border_radius: BorderRadius::all(Val::Px(6.0)),
+        display: Display::None,
+        ..default()
+    };
     root.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            right: Val::Px(14.0),
-            top: Val::Px(64.0),
-            width: Val::Px(510.0),
-            max_width: Val::Percent(46.0),
-            flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(7.0),
-            padding: UiRect::all(Val::Px(11.0)),
-            border: UiRect::all(Val::Px(1.5)),
-            display: Display::None,
-            ..default()
-        },
+        DraggableWindowRoot::from_node(&root_node),
+        bevy::ui::FocusPolicy::Block,
+        root_node,
         BackgroundColor(Color::srgba(0.03, 0.05, 0.10, 0.94)),
         BorderColor::all(Color::srgba(0.35, 0.85, 0.72, 0.88)),
         ZIndex(62),
@@ -375,16 +382,22 @@ pub fn spawn_timeline_panel(root: &mut ChildSpawnerCommands) {
     .with_children(|panel| {
         // Header row
         panel
-            .spawn(Node {
-                flex_direction: FlexDirection::Row,
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                width: Val::Percent(100.0),
-                ..default()
-            })
+            .spawn((
+                DraggableWindowTitleBar,
+                Node {
+                    flex_direction: FlexDirection::Row,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    width: Val::Percent(100.0),
+                    padding: UiRect::bottom(Val::Px(4.0)),
+                    border: UiRect::bottom(Val::Px(1.0)),
+                    ..default()
+                },
+                BorderColor::all(Color::srgba(0.30, 0.75, 0.65, 0.35)),
+            ))
             .with_children(|hdr| {
                 hdr.spawn((
-                    Text::new("🌳 TIMELINE BRANCHES, REWIND & CAUSAL HISTORY [Shift-Y]"),
+                    Text::new("⋮⋮ 🌳 TIMELINE BRANCHES, REWIND & CAUSAL HISTORY [Shift-Y]"),
                     TextFont {
                         font_size: FontSize::Px(12.0),
                         ..default()
@@ -392,13 +405,22 @@ pub fn spawn_timeline_panel(root: &mut ChildSpawnerCommands) {
                     TextColor(Color::srgb(0.45, 0.95, 0.82)),
                     Pickable::IGNORE,
                 ));
-                create_compact_button(
-                    hdr,
-                    UiButtonAction::ToggleTimelinePanel,
-                    "✕",
-                    Color::srgba(0.28, 0.08, 0.12, 0.9),
-                    Color::srgb(0.95, 0.40, 0.45),
-                );
+                hdr.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(4.0),
+                    ..default()
+                })
+                .with_children(|btns| {
+                    spawn_window_dock_reset_button(btns);
+                    create_compact_button(
+                        btns,
+                        UiButtonAction::ToggleTimelinePanel,
+                        "✕",
+                        Color::srgba(0.28, 0.08, 0.12, 0.9),
+                        Color::srgb(0.95, 0.40, 0.45),
+                    );
+                });
             });
 
         // Action toolbars (Capture/Save, Branch & Snapshot Navigation, Compare A/B Pickers)

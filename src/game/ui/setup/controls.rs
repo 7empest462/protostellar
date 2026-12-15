@@ -81,13 +81,12 @@ pub(crate) fn spawn_top_controls_card(right_row: &mut ChildSpawnerCommands) {
                 });
 
                 card.spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    flex_wrap: FlexWrap::Wrap,
+                    display: Display::Grid,
+                    grid_template_columns: RepeatedGridTrack::flex(2, 1.0),
                     column_gap: Val::Px(4.0),
-                    row_gap: Val::Px(2.0),
-                    max_width: Val::Px(320.0),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(3.0),
+                    width: Val::Px(326.0),
+                    align_items: AlignItems::Stretch,
                     ..default()
                 })
                 .with_children(|grid| {

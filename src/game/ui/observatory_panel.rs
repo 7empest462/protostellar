@@ -10,8 +10,12 @@ use bevy::prelude::*;
 
 use crate::simulation::observatory::{ObservatoryState, ObservatoryViewMode, TransmissionSpectrum};
 
+use super::sci_fi_widgets::css_grid_node;
 use super::types::*;
 use super::widgets::is_text_input_focused;
+use super::window_frame::{
+    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+};
 
 /// Marker component for the floating Observatory drawer window.
 #[derive(Component, Debug, Clone, Copy)]
@@ -239,36 +243,47 @@ pub fn format_discovered_candidates_readout(obs: &ObservatoryState) -> String {
 
 /// Spawns the floating Exoplanet Transit & Spectroscopy Observatory drawer (`[Shift-B]`).
 pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
+    let root_node = Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(762.0),
+        top: Val::Px(52.0),
+        width: Val::Px(430.0),
+        max_height: Val::Vh(82.0),
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(6.0),
+        padding: UiRect::all(Val::Px(10.0)),
+        border: UiRect::all(Val::Px(1.5)),
+        border_radius: BorderRadius::all(Val::Px(6.0)),
+        display: Display::None,
+        overflow: Overflow::clip_y(),
+        ..default()
+    };
     root.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(762.0),
-            top: Val::Px(52.0),
-            width: Val::Px(430.0),
-            max_height: Val::Vh(82.0),
-            flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(6.0),
-            padding: UiRect::all(Val::Px(10.0)),
-            border: UiRect::all(Val::Px(1.5)),
-            display: Display::None,
-            overflow: Overflow::clip_y(),
-            ..default()
-        },
+        DraggableWindowRoot::from_node(&root_node),
+        bevy::ui::FocusPolicy::Block,
+        root_node,
         BackgroundColor(Color::srgba(0.012, 0.024, 0.055, 0.96)),
         BorderColor::all(Color::srgba(0.35, 0.85, 1.0, 0.85)),
+        ZIndex(64),
         ObservatoryPanel,
     ))
     .with_children(|panel| {
         panel
-            .spawn(Node {
-                flex_direction: FlexDirection::Row,
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                ..default()
-            })
+            .spawn((
+                DraggableWindowTitleBar,
+                Node {
+                    flex_direction: FlexDirection::Row,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::bottom(Val::Px(4.0)),
+                    border: UiRect::bottom(Val::Px(1.0)),
+                    ..default()
+                },
+                BorderColor::all(Color::srgba(0.30, 0.72, 0.95, 0.35)),
+            ))
             .with_children(|hdr| {
                 hdr.spawn((
-                    Text::new("🔭 TRANSIT & SPECTROSCOPY OBSERVATORY"),
+                    Text::new("⋮⋮ 🔭 TRANSIT & SPECTROSCOPY OBSERVATORY"),
                     TextFont {
                         font_size: FontSize::Px(12.0),
                         ..default()
@@ -276,13 +291,22 @@ pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
                     TextColor(Color::srgb(0.45, 0.92, 1.0)),
                     Pickable::IGNORE,
                 ));
-                create_compact_button(
-                    hdr,
-                    UiButtonAction::ToggleObservatoryPanel,
-                    "✕",
-                    Color::srgba(0.22, 0.08, 0.12, 0.90),
-                    Color::srgb(1.0, 0.45, 0.55),
-                );
+                hdr.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(4.0),
+                    ..default()
+                })
+                .with_children(|btns| {
+                    spawn_window_dock_reset_button(btns);
+                    create_compact_button(
+                        btns,
+                        UiButtonAction::ToggleObservatoryPanel,
+                        "✕",
+                        Color::srgba(0.22, 0.08, 0.12, 0.90),
+                        Color::srgb(1.0, 0.45, 0.55),
+                    );
+                });
             });
 
         // Instrument mode, platform, noise, blind discovery & publication export toolbar
@@ -364,13 +388,7 @@ pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
 
 fn spawn_observatory_toolbar(panel: &mut ChildSpawnerCommands) {
     panel
-        .spawn(Node {
-            flex_direction: FlexDirection::Row,
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: Val::Px(4.0),
-            row_gap: Val::Px(4.0),
-            ..default()
-        })
+        .spawn(css_grid_node(4, 4.0, 4.0))
         .with_children(|bar| {
             create_compact_button(
                 bar,

@@ -1,0 +1,267 @@
+//! Shared draggable & dockable floating window frame helper for Protostellar HUD drawers.
+//!
+//! Any floating panel root with [`DraggableWindowRoot`] and a header row tagged with
+//! [`DraggableWindowTitleBar`] can be grabbed and repositioned anywhere in the viewport
+//! (HiDPI-safe via `ComputedNode::inverse_scale_factor()`), automatically rises to the
+//! top `ZIndex` on grab, and can be reset to its docked anchor via [`WindowDockResetButton`].
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+
+use crate::game::ui::types::HudButton;
+
+/// Marks a floating drawer root node as draggable and stores its default docked anchor.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct DraggableWindowRoot {
+    pub default_left: Val,
+    pub default_top: Val,
+    pub default_right: Val,
+    pub default_margin: UiRect,
+}
+
+impl DraggableWindowRoot {
+    /// Captures the current `left`, `top`, `right`, and `margin` of a root `Node` as its dock anchor.
+    #[must_use]
+    pub const fn from_node(node: &Node) -> Self {
+        Self {
+            default_left: node.left,
+            default_top: node.top,
+            default_right: node.right,
+            default_margin: node.margin,
+        }
+    }
+}
+
+/// Marks a drawer's title bar row as a pointer drag handle for its ancestor [`DraggableWindowRoot`].
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct DraggableWindowTitleBar;
+
+/// Optional title-bar button that resets its ancestor [`DraggableWindowRoot`] to its docked anchor.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct WindowDockResetButton;
+
+/// Global drag state & dynamic z-order counter for all draggable HUD drawers.
+#[derive(Resource, Debug, Clone)]
+pub struct WindowDragState {
+    pub active_window: Option<Entity>,
+    pub grab_offset_logical: Vec2,
+    pub top_z: i32,
+}
+
+impl Default for WindowDragState {
+    fn default() -> Self {
+        Self {
+            active_window: None,
+            grab_offset_logical: Vec2::ZERO,
+            top_z: 72,
+        }
+    }
+}
+
+impl WindowDragState {
+    /// Allocates the next front-most `ZIndex` so focused/dragged windows rise above siblings.
+    pub fn next_front_z(&mut self) -> ZIndex {
+        self.top_z = self.top_z.saturating_add(1).min(400);
+        ZIndex(self.top_z)
+    }
+}
+
+/// Computes the clamped logical `(left, top)` coordinates for a dragged window so its title bar
+/// never leaves the visible viewport.
+#[must_use]
+pub fn clamp_window_drag_position(
+    cursor_logical: Vec2,
+    grab_offset_logical: Vec2,
+    window_size_logical: Vec2,
+    viewport_size_logical: Vec2,
+) -> Vec2 {
+    let raw = cursor_logical - grab_offset_logical;
+    let max_x =
+        (viewport_size_logical.x - window_size_logical.x.min(viewport_size_logical.x - 16.0) - 8.0)
+            .max(8.0);
+    let max_y = (viewport_size_logical.y - 44.0).max(44.0);
+    Vec2::new(raw.x.clamp(8.0, max_x), raw.y.clamp(40.0, max_y))
+}
+
+/// Spawns a compact `⌖` dock-reset button inside a draggable window's title bar.
+pub fn spawn_window_dock_reset_button(parent: &mut ChildSpawnerCommands) {
+    parent
+        .spawn((
+            WindowDockResetButton,
+            bevy::ui::FocusPolicy::Block,
+            bevy::picking::hover::Hovered::default(),
+            Node {
+                padding: UiRect::axes(Val::Px(5.0), Val::Px(1.5)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(3.0)),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.06, 0.14, 0.24, 0.90)),
+            BorderColor::all(Color::srgba(0.35, 0.78, 1.0, 0.65)),
+        ))
+        .with_children(|btn| {
+            btn.spawn((
+                Text::new("⌖"),
+                TextFont {
+                    font_size: FontSize::Px(10.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.65, 0.92, 1.0)),
+                Pickable::IGNORE,
+            ));
+        });
+}
+
+fn logical_rect_contains(cursor: Vec2, computed: &ComputedNode, gtf: &UiGlobalTransform) -> bool {
+    let inv = computed.inverse_scale_factor();
+    let half = computed.size() * inv * 0.5;
+    if half.x <= 0.5 || half.y <= 0.5 {
+        return false;
+    }
+    let center = gtf.translation * inv;
+    cursor.x >= center.x - half.x
+        && cursor.x <= center.x + half.x
+        && cursor.y >= center.y - half.y
+        && cursor.y <= center.y + half.y
+}
+
+fn find_draggable_ancestor(
+    start: Entity,
+    parents: &Query<&ChildOf>,
+    windows_q: &Query<
+        (
+            &DraggableWindowRoot,
+            &mut Node,
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&mut ZIndex>,
+        ),
+        Without<DraggableWindowTitleBar>,
+    >,
+) -> Option<Entity> {
+    let mut cur = start;
+    for _ in 0..8 {
+        if windows_q.contains(cur) {
+            return Some(cur);
+        }
+        if let Ok(parent) = parents.get(cur) {
+            cur = parent.parent();
+        } else {
+            break;
+        }
+    }
+    None
+}
+
+/// Handles grabbing, dragging, z-order raising, and dock-resetting for all [`DraggableWindowRoot`]
+/// drawers across the HUD.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "Coordinates title-bar drag hits, dock resets, z-order promotion, and viewport clamping"
+)]
+pub fn handle_draggable_windows_system(
+    mut drag_state: ResMut<WindowDragState>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    parents: Query<&ChildOf>,
+    hud_buttons: Query<(&ComputedNode, &UiGlobalTransform), With<HudButton>>,
+    dock_buttons: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<WindowDockResetButton>>,
+    title_bars: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<DraggableWindowTitleBar>>,
+    mut win_roots: Query<
+        (
+            &DraggableWindowRoot,
+            &mut Node,
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&mut ZIndex>,
+        ),
+        Without<DraggableWindowTitleBar>,
+    >,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let viewport = Vec2::new(window.width(), window.height());
+
+    if !mouse.pressed(MouseButton::Left) {
+        drag_state.active_window = None;
+        return;
+    }
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+
+    if mouse.just_pressed(MouseButton::Left) {
+        // 1. Check dock-reset buttons first so clicking ⌖ snaps the drawer back immediately.
+        for (btn_ent, computed, gtf) in &dock_buttons {
+            if logical_rect_contains(cursor, computed, gtf)
+                && let Some(win_ent) = find_draggable_ancestor(btn_ent, &parents, &win_roots)
+                && let Ok((cfg, mut node, _, _, _)) = win_roots.get_mut(win_ent)
+            {
+                node.left = cfg.default_left;
+                node.top = cfg.default_top;
+                node.right = cfg.default_right;
+                node.margin = cfg.default_margin;
+                drag_state.active_window = None;
+                return;
+            }
+        }
+
+        // 2. Ignore clicks on close/minimize HudButtons nested inside a title bar.
+        let over_hud_button = hud_buttons
+            .iter()
+            .any(|(computed, gtf)| logical_rect_contains(cursor, computed, gtf));
+        if over_hud_button {
+            return;
+        }
+
+        // 3. Pick the front-most visible title bar under the cursor.
+        let mut best: Option<(i32, Entity)> = None;
+        for (bar_ent, computed, gtf) in &title_bars {
+            if !logical_rect_contains(cursor, computed, gtf) {
+                continue;
+            }
+            if let Some(win_ent) = find_draggable_ancestor(bar_ent, &parents, &win_roots)
+                && let Ok((_, node, _, _, opt_z)) = win_roots.get(win_ent)
+                && node.display != Display::None
+            {
+                let z = opt_z.map_or(0, |z| z.0);
+                if best.is_none_or(|(bz, _)| z >= bz) {
+                    best = Some((z, win_ent));
+                }
+            }
+        }
+
+        if let Some((_, win_ent)) = best
+            && let Ok((_, _, win_computed, win_gtf, opt_z)) = win_roots.get_mut(win_ent)
+        {
+            let inv = win_computed.inverse_scale_factor();
+            let top_left = (win_gtf.translation - win_computed.size() * 0.5) * inv;
+            drag_state.active_window = Some(win_ent);
+            drag_state.grab_offset_logical = cursor - top_left;
+            if let Some(mut z) = opt_z {
+                *z = drag_state.next_front_z();
+            }
+        }
+    }
+
+    if let Some(win_ent) = drag_state.active_window
+        && let Ok((_, mut node, win_computed, _, _)) = win_roots.get_mut(win_ent)
+    {
+        if node.display == Display::None {
+            drag_state.active_window = None;
+            return;
+        }
+        let inv = win_computed.inverse_scale_factor();
+        let win_size = win_computed.size() * inv;
+        let clamped =
+            clamp_window_drag_position(cursor, drag_state.grab_offset_logical, win_size, viewport);
+        node.left = Val::Px(clamped.x);
+        node.top = Val::Px(clamped.y);
+        node.right = Val::Auto;
+        node.margin = UiRect::ZERO;
+    }
+}
