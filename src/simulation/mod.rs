@@ -329,12 +329,23 @@ impl Plugin for SimulationPlugin {
                 ),
             )
             .init_resource::<TimelineScrubber>()
+            .init_resource::<crate::simulation::geology::SurfaceBrushState>()
+            .add_message::<crate::simulation::geology::ApplySurfaceBrushEvent>()
             .init_resource::<crate::simulation::scenarios::ScenarioReloadGeneration>();
         register_phase2_simulation_systems(app);
     }
 }
 
 fn register_phase2_simulation_systems(app: &mut App) {
+    app.add_systems(
+        Update,
+        (
+            crate::simulation::geology::update_planetary_surface_grids_system
+                .after(update_thermodynamics),
+            crate::simulation::geology::handle_surface_brush_events_system
+                .after(crate::simulation::geology::update_planetary_surface_grids_system),
+        ),
+    );
     app.add_systems(
         Update,
         (

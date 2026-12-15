@@ -67,3 +67,67 @@ fn surface_grid_brush_painting_and_latitudinal_freezing_work() {
     );
     assert!(cold.ice_coverage_frac() > 0.10);
 }
+
+#[test]
+fn simulation_plugin_registers_surface_brush_and_lazy_paints_solid_world() {
+    use bevy::prelude::*;
+    use protostellar::simulation::SimulationPlugin;
+    use protostellar::simulation::components::{
+        BodyType, CelestialBody, PlanetaryClimate, Temperature, VolatileInventory,
+    };
+    use protostellar::simulation::geology::{
+        ApplySurfaceBrushEvent, PlanetarySurfaceGrid, SurfaceBrushState,
+        handle_surface_brush_events_system,
+    };
+
+    let mut sim_app = App::new();
+    sim_app.add_plugins((MinimalPlugins, SimulationPlugin));
+    assert!(
+        sim_app.world().contains_resource::<SurfaceBrushState>(),
+        "SimulationPlugin must register SurfaceBrushState"
+    );
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<ApplySurfaceBrushEvent>()
+        .add_systems(Update, handle_surface_brush_events_system);
+
+    let mars = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Mars".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            PlanetaryClimate {
+                surface_temperature_k: 215.0,
+                ..default()
+            },
+            VolatileInventory {
+                ocean_coverage_frac: 0.0,
+                delivered_water_m_earth: 0.0,
+                ..default()
+            },
+            Temperature(215.0),
+        ))
+        .id();
+
+    app.world_mut().write_message(ApplySurfaceBrushEvent {
+        target: mars,
+        lat_idx: 8,
+        lon_idx: 12,
+        brush: SurfacePaintBrush::AddWater,
+        radius_cells: 2,
+    });
+    app.update();
+
+    assert!(
+        app.world().get::<PlanetarySurfaceGrid>(mars).is_some(),
+        "Painting a solid planet must lazily attach PlanetarySurfaceGrid"
+    );
+    let vol = app.world().get::<VolatileInventory>(mars).unwrap();
+    assert!(
+        vol.ocean_coverage_frac > 0.0 && vol.delivered_water_m_earth > 0.0,
+        "AddWater brush must update VolatileInventory immediately"
+    );
+}

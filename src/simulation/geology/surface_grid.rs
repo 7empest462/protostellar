@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::game::ui::NotificationToast;
 use crate::simulation::components::{
     BodyType, CelestialBody, CentralStar, Luminosity, PlanetaryClimate, SimPosition, SpinState,
-    VolatileInventory,
+    Temperature, VolatileInventory,
 };
 use crate::simulation::resources::{PlayerInteractionState, SimTime, TimeWarp};
 use crate::simulation::terraforming::SurfaceLaserState;
@@ -518,25 +518,94 @@ pub fn update_planetary_surface_grids_system(
     }
 }
 
-/// Applies player surface paint brush strokes to the target world's 2D surface grid.
+/// Applies player surface paint brush strokes to the target world's 2D surface grid,
+/// lazily initializing the grid if needed and pushing ocean/ice/temperature feedback to
+/// `VolatileInventory`, `PlanetaryClimate`, and `Temperature` for immediate 3D visual response.
+#[allow(
+    clippy::type_complexity,
+    reason = "Applies brush strokes to optional surface grids and syncs climate/volatile/temperature feedback"
+)]
 pub fn handle_surface_brush_events_system(
+    mut commands: Commands,
     mut events: MessageReader<ApplySurfaceBrushEvent>,
     mut toast: Option<ResMut<NotificationToast>>,
-    mut worlds: Query<(&CelestialBody, &mut PlanetarySurfaceGrid)>,
+    mut worlds: Query<(
+        &CelestialBody,
+        Option<&mut PlanetarySurfaceGrid>,
+        Option<&mut PlanetaryClimate>,
+        Option<&mut VolatileInventory>,
+        Option<&mut Temperature>,
+    )>,
 ) {
     for ev in events.read() {
-        if let Ok((body, mut grid)) = worlds.get_mut(ev.target) {
-            grid.paint_brush(ev.lat_idx, ev.lon_idx, ev.brush, ev.radius_cells);
+        let Ok((body, opt_grid, mut opt_clim, mut opt_vol, mut opt_temp)) =
+            worlds.get_mut(ev.target)
+        else {
+            continue;
+        };
+        if matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant)
+            || body.body_type.is_star_or_remnant()
+        {
             if let Some(ref mut t) = toast {
                 t.message = format!(
-                    "🎨 Painted {} on {} (Ocean {:.0}% | Ice {:.0}%)",
-                    ev.brush.label(),
-                    body.name,
-                    grid.ocean_coverage_frac() * 100.0,
-                    grid.ice_coverage_frac() * 100.0
+                    "🎨 {} is gaseous/stellar — select a rocky planet or moon to paint",
+                    body.name
                 );
-                t.timer = 2.5;
+                t.timer = 2.6;
             }
+            continue;
+        }
+
+        let (ocean_frac, ice_frac, mean_t) = if let Some(mut grid) = opt_grid {
+            grid.paint_brush(ev.lat_idx, ev.lon_idx, ev.brush, ev.radius_cells);
+            (
+                grid.ocean_coverage_frac(),
+                grid.ice_coverage_frac(),
+                grid.mean_temperature_k(),
+            )
+        } else {
+            let base_t = opt_clim.as_deref().map_or_else(
+                || opt_temp.as_deref().map_or(288.0, |t| t.0 as f32),
+                |c| c.surface_temperature_k,
+            );
+            let ocean = opt_vol.as_deref().map_or(0.0, |v| v.ocean_coverage_frac);
+            let mut seeded =
+                PlanetarySurfaceGrid::seed_from_world(ev.target.to_bits(), base_t, ocean);
+            seeded.paint_brush(ev.lat_idx, ev.lon_idx, ev.brush, ev.radius_cells);
+            let stats = (
+                seeded.ocean_coverage_frac(),
+                seeded.ice_coverage_frac(),
+                seeded.mean_temperature_k(),
+            );
+            if let Ok(mut ec) = commands.get_entity(ev.target) {
+                ec.try_insert(seeded);
+            }
+            stats
+        };
+
+        if let Some(ref mut vol) = opt_vol {
+            vol.ocean_coverage_frac = ocean_frac;
+            if ev.brush == SurfacePaintBrush::AddWater {
+                vol.delivered_water_m_earth = (vol.delivered_water_m_earth + 0.0005).min(0.15);
+            }
+        }
+        if let Some(ref mut clim) = opt_clim {
+            clim.surface_temperature_k = mean_t;
+            clim.polar_ice_cap_latitude_deg = (90.0 * (1.0 - ice_frac)).clamp(0.0, 90.0);
+        }
+        if let Some(ref mut temp) = opt_temp {
+            temp.0 = f64::from(mean_t);
+        }
+        if let Some(ref mut t) = toast {
+            t.message = format!(
+                "🎨 Painted {} on {} (Ocean {:.0}% | Ice {:.0}% | {:.0} K)",
+                ev.brush.label(),
+                body.name,
+                ocean_frac * 100.0,
+                ice_frac * 100.0,
+                mean_t,
+            );
+            t.timer = 2.8;
         }
     }
 }
