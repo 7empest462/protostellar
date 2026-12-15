@@ -685,24 +685,16 @@ fn handle_neighborhood_button_action(
                 core.toast.timer = 2.4;
             }
         }
-        UiButtonAction::ApplySurfacePaintBrush => {
-            if let (Some(target), Some(brush), Some(w)) = (
-                core.player_state.selected_entity,
-                campaign.surface_brush.as_deref_mut(),
-                campaign.surface_brush_events.as_mut(),
-            ) {
-                let tick = brush.stroke_counter;
-                brush.stroke_counter = brush.stroke_counter.wrapping_add(1);
-                w.write(crate::simulation::geology::ApplySurfaceBrushEvent {
-                    target,
-                    lat_idx: 5 + (tick % 6),
-                    lon_idx: (tick * 5) % 32,
-                    brush: brush.active_brush,
-                    radius_cells: brush.brush_radius_cells,
-                });
-            } else {
-                core.toast.message = "🎨 Select a solid planet or moon to paint".to_string();
-                core.toast.timer = 2.4;
+        UiButtonAction::ApplySurfacePaintBrush | UiButtonAction::ToggleSurfacePainterPanel => {
+            if let Some(ref mut painter) = campaign.surface_painter_panel {
+                painter.is_open = !painter.is_open;
+                core.toast.message = if painter.is_open {
+                    "🎨 Surface Painter Studio OPEN — click & drag on the 32×16 planet map to sculpt!"
+                        .to_string()
+                } else {
+                    "🎨 Surface Painter Studio closed".to_string()
+                };
+                core.toast.timer = 2.8;
             }
         }
         _ => return false,

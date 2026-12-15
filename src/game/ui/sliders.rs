@@ -10,7 +10,8 @@ use bevy::window::PrimaryWindow;
 use crate::game::ui::sci_fi_widgets::spawn_sci_fi_slider_row;
 use crate::game::ui::types::{UiButtonAction, create_compact_button};
 use crate::game::ui::window_frame::{
-    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+    DraggableWindowRoot, draggable_title_bar_bundle, spawn_drag_grip_dots,
+    spawn_window_dock_reset_button,
 };
 use crate::simulation::components::{
     CelestialBody, CentralStar, Luminosity, Mass, PlanetaryClimate, Radius, SimPosition,
@@ -178,30 +179,30 @@ pub fn spawn_live_sliders_panel(parent: &mut ChildSpawnerCommands) {
         ))
         .with_children(|panel| {
             panel
-                .spawn((
-                    DraggableWindowTitleBar,
-                    Node {
-                        flex_direction: FlexDirection::Row,
-                        justify_content: JustifyContent::SpaceBetween,
-                        align_items: AlignItems::Center,
-                        width: Val::Percent(100.0),
-                        padding: UiRect::bottom(Val::Px(4.0)),
-                        border: UiRect::bottom(Val::Px(1.0)),
-                        ..default()
-                    },
-                    BorderColor::all(Color::srgba(0.30, 0.65, 0.90, 0.35)),
-                ))
+                .spawn(draggable_title_bar_bundle())
                 .with_children(|hdr| {
                     hdr.spawn((
-                        Text::new("⋮⋮ 🎛️ LIVE PROPERTY SLIDERS"),
-                        TextFont {
-                            font_size: FontSize::Px(11.5),
+                        Node {
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(6.0),
                             ..default()
                         },
-                        TextColor(Color::srgb(0.55, 0.92, 1.0)),
-                        LiveSlidersHeaderText,
                         Pickable::IGNORE,
-                    ));
+                    ))
+                    .with_children(|left| {
+                        spawn_drag_grip_dots(left, Color::srgb(0.55, 0.90, 1.0));
+                        left.spawn((
+                            Text::new("🎛️ LIVE PROPERTY SLIDERS"),
+                            TextFont {
+                                font_size: FontSize::Px(11.5),
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.55, 0.92, 1.0)),
+                            LiveSlidersHeaderText,
+                            Pickable::IGNORE,
+                        ));
+                    });
                     hdr.spawn(Node {
                         flex_direction: FlexDirection::Row,
                         align_items: AlignItems::Center,

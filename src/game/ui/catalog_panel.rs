@@ -7,7 +7,8 @@ use bevy::prelude::*;
 use crate::game::ui::sci_fi_widgets::{css_grid_node, spawn_horizontal_bar_chart_row};
 use crate::game::ui::types::{UiButtonAction, create_compact_button};
 use crate::game::ui::window_frame::{
-    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+    DraggableWindowRoot, draggable_title_bar_bundle, spawn_drag_grip_dots,
+    spawn_window_dock_reset_button,
 };
 use crate::simulation::scenarios::{
     CatalogCategory, catalog_objects_in_category, compute_scale_comparison,
@@ -163,29 +164,29 @@ pub fn spawn_catalog_panel(parent: &mut ChildSpawnerCommands) {
         ))
         .with_children(|panel| {
             panel
-                .spawn((
-                    DraggableWindowTitleBar,
-                    Node {
-                        flex_direction: FlexDirection::Row,
-                        justify_content: JustifyContent::SpaceBetween,
-                        align_items: AlignItems::Center,
-                        width: Val::Percent(100.0),
-                        padding: UiRect::bottom(Val::Px(4.0)),
-                        border: UiRect::bottom(Val::Px(1.0)),
-                        ..default()
-                    },
-                    BorderColor::all(Color::srgba(0.35, 0.72, 0.95, 0.35)),
-                ))
+                .spawn(draggable_title_bar_bundle())
                 .with_children(|hdr| {
                     hdr.spawn((
-                        Text::new("⋮⋮ 📚 REAL-WORLD CATALOG & 1:1 SCALE CHART"),
-                        TextFont {
-                            font_size: FontSize::Px(11.5),
+                        Node {
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(6.0),
                             ..default()
                         },
-                        TextColor(Color::srgb(0.55, 0.92, 1.0)),
                         Pickable::IGNORE,
-                    ));
+                    ))
+                    .with_children(|left| {
+                        spawn_drag_grip_dots(left, Color::srgb(0.55, 0.90, 1.0));
+                        left.spawn((
+                            Text::new("📚 REAL-WORLD CATALOG & 1:1 SCALE CHART"),
+                            TextFont {
+                                font_size: FontSize::Px(11.5),
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.55, 0.92, 1.0)),
+                            Pickable::IGNORE,
+                        ));
+                    });
                     hdr.spawn(Node {
                         flex_direction: FlexDirection::Row,
                         align_items: AlignItems::Center,

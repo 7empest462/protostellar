@@ -14,7 +14,8 @@ use super::sci_fi_widgets::css_grid_node;
 use super::types::*;
 use super::widgets::is_text_input_focused;
 use super::window_frame::{
-    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+    DraggableWindowRoot, draggable_title_bar_bundle, spawn_drag_grip_dots,
+    spawn_window_dock_reset_button,
 };
 
 /// Marker component for the floating Observatory drawer window.
@@ -269,28 +270,29 @@ pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
     ))
     .with_children(|panel| {
         panel
-            .spawn((
-                DraggableWindowTitleBar,
-                Node {
-                    flex_direction: FlexDirection::Row,
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    padding: UiRect::bottom(Val::Px(4.0)),
-                    border: UiRect::bottom(Val::Px(1.0)),
-                    ..default()
-                },
-                BorderColor::all(Color::srgba(0.30, 0.72, 0.95, 0.35)),
-            ))
+            .spawn(draggable_title_bar_bundle())
             .with_children(|hdr| {
                 hdr.spawn((
-                    Text::new("⋮⋮ 🔭 TRANSIT & SPECTROSCOPY OBSERVATORY"),
-                    TextFont {
-                        font_size: FontSize::Px(12.0),
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(6.0),
                         ..default()
                     },
-                    TextColor(Color::srgb(0.45, 0.92, 1.0)),
                     Pickable::IGNORE,
-                ));
+                ))
+                .with_children(|left| {
+                    spawn_drag_grip_dots(left, Color::srgb(0.45, 0.92, 1.0));
+                    left.spawn((
+                        Text::new("🔭 TRANSIT & SPECTROSCOPY OBSERVATORY"),
+                        TextFont {
+                            font_size: FontSize::Px(12.0),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.45, 0.92, 1.0)),
+                        Pickable::IGNORE,
+                    ));
+                });
                 hdr.spawn(Node {
                     flex_direction: FlexDirection::Row,
                     align_items: AlignItems::Center,

@@ -83,6 +83,61 @@ pub fn clamp_window_drag_position(
     Vec2::new(raw.x.clamp(8.0, max_x), raw.y.clamp(40.0, max_y))
 }
 
+/// Spawns a native `2 × 3` dot grip handle so draggable title bars have a clear visual affordance
+/// without relying on Unicode font glyphs.
+pub fn spawn_drag_grip_dots(parent: &mut ChildSpawnerCommands, dot_color: Color) {
+    parent
+        .spawn((
+            Node {
+                display: Display::Grid,
+                grid_template_columns: RepeatedGridTrack::px(2, 3.0),
+                column_gap: Val::Px(2.5),
+                row_gap: Val::Px(2.5),
+                padding: UiRect::axes(Val::Px(3.0), Val::Px(2.0)),
+                align_items: AlignItems::Center,
+                justify_items: JustifyItems::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .with_children(|grid| {
+            for _ in 0..6 {
+                grid.spawn((
+                    Node {
+                        width: Val::Px(2.5),
+                        height: Val::Px(2.5),
+                        border_radius: BorderRadius::all(Val::Px(1.25)),
+                        ..default()
+                    },
+                    BackgroundColor(dot_color),
+                    Pickable::IGNORE,
+                ));
+            }
+        });
+}
+
+/// Returns standard shaded title-bar bundle components for any [`DraggableWindowTitleBar`].
+#[must_use]
+pub fn draggable_title_bar_bundle() -> (DraggableWindowTitleBar, Node, BackgroundColor, BorderColor)
+{
+    (
+        DraggableWindowTitleBar,
+        Node {
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            width: Val::Percent(100.0),
+            padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)),
+            margin: UiRect::bottom(Val::Px(2.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            border_radius: BorderRadius::all(Val::Px(4.0)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.06, 0.14, 0.26, 0.88)),
+        BorderColor::all(Color::srgba(0.32, 0.70, 0.96, 0.45)),
+    )
+}
+
 /// Spawns a compact `⌖` dock-reset button inside a draggable window's title bar.
 pub fn spawn_window_dock_reset_button(parent: &mut ChildSpawnerCommands) {
     parent
@@ -114,7 +169,13 @@ pub fn spawn_window_dock_reset_button(parent: &mut ChildSpawnerCommands) {
         });
 }
 
-fn logical_rect_contains(cursor: Vec2, computed: &ComputedNode, gtf: &UiGlobalTransform) -> bool {
+/// Returns `true` when logical `cursor` falls inside the UI node's HiDPI-adjusted bounds.
+#[must_use]
+pub fn logical_rect_contains(
+    cursor: Vec2,
+    computed: &ComputedNode,
+    gtf: &UiGlobalTransform,
+) -> bool {
     let inv = computed.inverse_scale_factor();
     let half = computed.size() * inv * 0.5;
     if half.x <= 0.5 || half.y <= 0.5 {
@@ -125,6 +186,21 @@ fn logical_rect_contains(cursor: Vec2, computed: &ComputedNode, gtf: &UiGlobalTr
         && cursor.x <= center.x + half.x
         && cursor.y >= center.y - half.y
         && cursor.y <= center.y + half.y
+}
+
+fn has_ancestor(start: Entity, target: Entity, parents: &Query<&ChildOf>) -> bool {
+    let mut cur = start;
+    for _ in 0..8 {
+        if cur == target {
+            return true;
+        }
+        if let Ok(parent) = parents.get(cur) {
+            cur = parent.parent();
+        } else {
+            break;
+        }
+    }
+    false
 }
 
 fn find_draggable_ancestor(
@@ -155,21 +231,30 @@ fn find_draggable_ancestor(
     None
 }
 
-/// Handles grabbing, dragging, z-order raising, and dock-resetting for all [`DraggableWindowRoot`]
-/// drawers across the HUD.
+/// Handles grabbing, dragging, z-order raising, title-bar hover feedback, and dock-resetting
+/// for all [`DraggableWindowRoot`] drawers across the HUD.
 #[allow(
     clippy::too_many_arguments,
     clippy::type_complexity,
-    reason = "Coordinates title-bar drag hits, dock resets, z-order promotion, and viewport clamping"
+    reason = "Coordinates title-bar drag hits, hover highlights, dock resets, z-order promotion, and viewport clamping"
 )]
 pub fn handle_draggable_windows_system(
     mut drag_state: ResMut<WindowDragState>,
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     parents: Query<&ChildOf>,
-    hud_buttons: Query<(&ComputedNode, &UiGlobalTransform), With<HudButton>>,
+    hud_buttons: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<HudButton>>,
     dock_buttons: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<WindowDockResetButton>>,
-    title_bars: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<DraggableWindowTitleBar>>,
+    mut title_bars: Query<
+        (
+            Entity,
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&mut BackgroundColor>,
+            Option<&mut BorderColor>,
+        ),
+        With<DraggableWindowTitleBar>,
+    >,
     mut win_roots: Query<
         (
             &DraggableWindowRoot,
@@ -185,12 +270,39 @@ pub fn handle_draggable_windows_system(
         return;
     };
     let viewport = Vec2::new(window.width(), window.height());
+    let cursor = window.cursor_position();
+
+    // Update subtle hover / active-drag highlight on visible title bars.
+    for (bar_ent, computed, gtf, opt_bg, opt_border) in &mut title_bars {
+        let hovered = cursor.is_some_and(|c| logical_rect_contains(c, computed, gtf));
+        let active_bar = drag_state
+            .active_window
+            .is_some_and(|w| has_ancestor(bar_ent, w, &parents));
+        if let Some(mut bg) = opt_bg {
+            bg.0 = if active_bar {
+                Color::srgba(0.14, 0.28, 0.46, 0.96)
+            } else if hovered {
+                Color::srgba(0.10, 0.22, 0.38, 0.94)
+            } else {
+                Color::srgba(0.06, 0.14, 0.26, 0.88)
+            };
+        }
+        if let Some(mut border) = opt_border {
+            *border = BorderColor::all(if active_bar {
+                Color::srgba(1.0, 0.82, 0.35, 0.85)
+            } else if hovered {
+                Color::srgba(0.48, 0.88, 1.0, 0.80)
+            } else {
+                Color::srgba(0.32, 0.70, 0.96, 0.45)
+            });
+        }
+    }
 
     if !mouse.pressed(MouseButton::Left) {
         drag_state.active_window = None;
         return;
     }
-    let Some(cursor) = window.cursor_position() else {
+    let Some(cursor) = cursor else {
         return;
     };
 
@@ -210,18 +322,17 @@ pub fn handle_draggable_windows_system(
             }
         }
 
-        // 2. Ignore clicks on close/minimize HudButtons nested inside a title bar.
-        let over_hud_button = hud_buttons
-            .iter()
-            .any(|(computed, gtf)| logical_rect_contains(cursor, computed, gtf));
-        if over_hud_button {
-            return;
-        }
-
-        // 3. Pick the front-most visible title bar under the cursor.
-        let mut best: Option<(i32, Entity)> = None;
-        for (bar_ent, computed, gtf) in &title_bars {
+        // 2. Pick the front-most visible title bar under the cursor (ignoring clicks on buttons inside it).
+        let mut best: Option<(i32, Entity, Entity)> = None;
+        for (bar_ent, computed, gtf, _, _) in &title_bars {
             if !logical_rect_contains(cursor, computed, gtf) {
+                continue;
+            }
+            let over_bar_button = hud_buttons.iter().any(|(btn_ent, b_comp, b_gtf)| {
+                has_ancestor(btn_ent, bar_ent, &parents)
+                    && logical_rect_contains(cursor, b_comp, b_gtf)
+            });
+            if over_bar_button {
                 continue;
             }
             if let Some(win_ent) = find_draggable_ancestor(bar_ent, &parents, &win_roots)
@@ -229,13 +340,13 @@ pub fn handle_draggable_windows_system(
                 && node.display != Display::None
             {
                 let z = opt_z.map_or(0, |z| z.0);
-                if best.is_none_or(|(bz, _)| z >= bz) {
-                    best = Some((z, win_ent));
+                if best.is_none_or(|(bz, _, _)| z >= bz) {
+                    best = Some((z, win_ent, bar_ent));
                 }
             }
         }
 
-        if let Some((_, win_ent)) = best
+        if let Some((_, win_ent, _)) = best
             && let Ok((_, _, win_computed, win_gtf, opt_z)) = win_roots.get_mut(win_ent)
         {
             let inv = win_computed.inverse_scale_factor();

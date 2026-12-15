@@ -101,6 +101,8 @@ pub struct UiCampaignParams<'w> {
     pub spawn_catalog_events:
         Option<MessageWriter<'w, crate::simulation::scenarios::SpawnCatalogObjectEvent>>,
     pub live_sliders_panel: Option<ResMut<'w, crate::game::ui::sliders::LiveSlidersPanelState>>,
+    pub surface_painter_panel:
+        Option<ResMut<'w, crate::game::ui::surface_painter_panel::SurfacePainterPanelState>>,
     pub solar_almanac: Option<ResMut<'w, crate::simulation::scenarios::SolarAlmanacState>>,
     pub ephemeris_events:
         Option<MessageWriter<'w, crate::simulation::scenarios::ApplyEphemerisPresetEvent>>,

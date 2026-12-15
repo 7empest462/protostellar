@@ -15,7 +15,8 @@ use super::buttons::create_compact_button;
 use super::types::{HudVisibilityState, UiButtonAction};
 use super::update::{set_display_if_changed, set_text_if_changed};
 use super::window_frame::{
-    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+    DraggableWindowRoot, draggable_title_bar_bundle, spawn_drag_grip_dots,
+    spawn_window_dock_reset_button,
 };
 
 /// Marker component for the floating Timeline & Causal History drawer root node.
@@ -382,29 +383,29 @@ pub fn spawn_timeline_panel(root: &mut ChildSpawnerCommands) {
     .with_children(|panel| {
         // Header row
         panel
-            .spawn((
-                DraggableWindowTitleBar,
-                Node {
-                    flex_direction: FlexDirection::Row,
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    width: Val::Percent(100.0),
-                    padding: UiRect::bottom(Val::Px(4.0)),
-                    border: UiRect::bottom(Val::Px(1.0)),
-                    ..default()
-                },
-                BorderColor::all(Color::srgba(0.30, 0.75, 0.65, 0.35)),
-            ))
+            .spawn(draggable_title_bar_bundle())
             .with_children(|hdr| {
                 hdr.spawn((
-                    Text::new("⋮⋮ 🌳 TIMELINE BRANCHES, REWIND & CAUSAL HISTORY [Shift-Y]"),
-                    TextFont {
-                        font_size: FontSize::Px(12.0),
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(6.0),
                         ..default()
                     },
-                    TextColor(Color::srgb(0.45, 0.95, 0.82)),
                     Pickable::IGNORE,
-                ));
+                ))
+                .with_children(|left| {
+                    spawn_drag_grip_dots(left, Color::srgb(0.45, 0.95, 0.82));
+                    left.spawn((
+                        Text::new("🌳 TIMELINE BRANCHES, REWIND & CAUSAL HISTORY [Shift-Y]"),
+                        TextFont {
+                            font_size: FontSize::Px(12.0),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.45, 0.95, 0.82)),
+                        Pickable::IGNORE,
+                    ));
+                });
                 hdr.spawn(Node {
                     flex_direction: FlexDirection::Row,
                     align_items: AlignItems::Center,

@@ -131,3 +131,68 @@ fn simulation_plugin_registers_surface_brush_and_lazy_paints_solid_world() {
         "AddWater brush must update VolatileInventory immediately"
     );
 }
+
+#[test]
+fn surface_painter_studio_hidpi_mapping_presets_and_systems_work_cleanly() {
+    use bevy::prelude::*;
+    use protostellar::game::ui::surface_painter_panel::{
+        SurfacePainterPanelState, SurfaceSculptPreset, apply_surface_sculpt_preset,
+        cursor_to_surface_grid_cell, handle_surface_painter_interaction_system,
+        update_surface_painter_panel_ui,
+    };
+    use protostellar::game::ui::window_frame::{WindowDragState, handle_draggable_windows_system};
+    use protostellar::simulation::geology::{ApplySurfaceBrushEvent, SurfaceBrushState};
+    use protostellar::simulation::resources::PlayerInteractionState;
+
+    // 1. HiDPI 2.0x Retina map cell mapping:
+    // Logical canvas [100..556] x [100..328] => center (328, 214), size (456, 228)
+    // Physical at 2x => center (656, 428), size (912, 456), inv = 0.5
+    let top_left = cursor_to_surface_grid_cell(
+        Vec2::new(101.0, 101.0),
+        Vec2::new(656.0, 428.0),
+        Vec2::new(912.0, 456.0),
+        0.5,
+    );
+    assert_eq!(top_left, Some((0, 0)));
+    let center = cursor_to_surface_grid_cell(
+        Vec2::new(328.0, 214.0),
+        Vec2::new(656.0, 428.0),
+        Vec2::new(912.0, 456.0),
+        0.5,
+    );
+    assert_eq!(center, Some((8, 16)));
+    let outside = cursor_to_surface_grid_cell(
+        Vec2::new(50.0, 50.0),
+        Vec2::new(656.0, 428.0),
+        Vec2::new(912.0, 456.0),
+        0.5,
+    );
+    assert_eq!(outside, None);
+
+    // 2. Whole-planet sculpt presets
+    let mut grid = PlanetarySurfaceGrid::seed_from_world(77, 288.0, 0.3);
+    apply_surface_sculpt_preset(&mut grid, 77, SurfaceSculptPreset::OceanWorld);
+    assert!(grid.ocean_coverage_frac() > 0.95);
+    apply_surface_sculpt_preset(&mut grid, 77, SurfaceSculptPreset::Snowball);
+    assert!(grid.ice_coverage_frac() > 0.95);
+    apply_surface_sculpt_preset(&mut grid, 77, SurfaceSculptPreset::MagmaWorld);
+    assert!(grid.mean_temperature_k() > 1400.0);
+
+    // 3. Zero B0001 query conflicts across painter + draggable window systems
+    let mut app = App::new();
+    app.init_resource::<SurfacePainterPanelState>()
+        .init_resource::<SurfaceBrushState>()
+        .init_resource::<PlayerInteractionState>()
+        .init_resource::<WindowDragState>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .add_message::<ApplySurfaceBrushEvent>()
+        .add_systems(
+            Update,
+            (
+                handle_surface_painter_interaction_system,
+                update_surface_painter_panel_ui,
+                handle_draggable_windows_system,
+            ),
+        );
+    app.update();
+}

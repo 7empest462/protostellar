@@ -8,7 +8,8 @@ use crate::simulation::telemetry::{SimulationTelemetryHistory, TelemetryMetric};
 use super::sci_fi_widgets::css_grid_node;
 use super::types::*;
 use super::window_frame::{
-    DraggableWindowRoot, DraggableWindowTitleBar, spawn_window_dock_reset_button,
+    DraggableWindowRoot, draggable_title_bar_bundle, spawn_drag_grip_dots,
+    spawn_window_dock_reset_button,
 };
 
 /// Spawns the floating glassmorphic Telemetry & Climate Graphing Panel drawer.
@@ -77,29 +78,29 @@ pub fn spawn_telemetry_panel(root: &mut ChildSpawnerCommands) {
 fn spawn_telemetry_header_and_title(panel: &mut ChildSpawnerCommands) {
     // 1. Header Bar with Close Button
     panel
-        .spawn((
-            DraggableWindowTitleBar,
-            Node {
-                flex_direction: FlexDirection::Row,
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                margin: UiRect::bottom(Val::Px(6.0)),
-                padding: UiRect::bottom(Val::Px(4.0)),
-                border: UiRect::bottom(Val::Px(1.0)),
-                ..default()
-            },
-            BorderColor::all(Color::srgba(0.30, 0.65, 0.90, 0.35)),
-        ))
+        .spawn(draggable_title_bar_bundle())
         .with_children(|hdr| {
             hdr.spawn((
-                Text::new("⋮⋮ 📈 CLIMATE & HABITABILITY TELEMETRY"),
-                TextFont {
-                    font_size: FontSize::Px(12.0),
+                Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(6.0),
                     ..default()
                 },
-                TextColor(Color::srgb(0.9, 0.96, 1.0)),
                 Pickable::IGNORE,
-            ));
+            ))
+            .with_children(|left| {
+                spawn_drag_grip_dots(left, Color::srgb(0.55, 0.90, 1.0));
+                left.spawn((
+                    Text::new("📈 CLIMATE & HABITABILITY TELEMETRY"),
+                    TextFont {
+                        font_size: FontSize::Px(12.0),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.9, 0.96, 1.0)),
+                    Pickable::IGNORE,
+                ));
+            });
             hdr.spawn(Node {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,

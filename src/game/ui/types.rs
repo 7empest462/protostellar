@@ -759,6 +759,7 @@ pub enum UiButtonAction {
     ToggleOrbitShaperHandles,
     CycleSurfacePaintBrush,
     ApplySurfacePaintBrush,
+    ToggleSurfacePainterPanel,
     ToggleCatalogPanel,
     CatalogCycleCategory,
     CatalogNextObject,
