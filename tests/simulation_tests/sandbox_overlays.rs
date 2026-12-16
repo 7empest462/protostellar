@@ -26,6 +26,20 @@ fn gravity_well_potential_is_monotonic_and_softened_at_singularity() {
 
     let cfg = GravityWellOverlayConfig::default();
     assert!(!cfg.enabled);
+
+    // Physical mass-tier scaling: Moon < Earth < Jupiter < Sun < Stellar BH < Sgr A*
+    let d_moon = protostellar::rendering::effects::dominant_mass_depth_scale(3.7e-8, false);
+    let d_earth = protostellar::rendering::effects::dominant_mass_depth_scale(3.0e-6, false);
+    let d_jupiter = protostellar::rendering::effects::dominant_mass_depth_scale(9.5e-4, false);
+    let d_sun = protostellar::rendering::effects::dominant_mass_depth_scale(1.0, false);
+    let d_stellar_bh = protostellar::rendering::effects::dominant_mass_depth_scale(10.0, true);
+    let d_sgr_a = protostellar::rendering::effects::dominant_mass_depth_scale(4.297e6, true);
+    assert!(d_moon < d_earth && d_earth < d_jupiter && d_jupiter < d_sun);
+    assert!(d_sun < d_stellar_bh && d_stellar_bh < d_sgr_a);
+    assert!(
+        d_sgr_a > d_sun * 2.5,
+        "Sgr A* well ({d_sgr_a:.2}) must be > 2.5x deeper than Sun ({d_sun:.2})"
+    );
 }
 
 #[test]
