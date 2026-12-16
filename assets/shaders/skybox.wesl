@@ -504,15 +504,19 @@ fn render_milky_way(dir: vec3<f32>, time: f32) -> vec3<f32> {
         let m31_disk = vec3<f32>(0.32, 0.54, 0.95) * (disk_envelope * 0.34 * arm_density);
 
         // 3. H-II Emission Star-Forming Regions (Subtle magenta knots along spiral arms)
-        let hii_ring = exp(-pow((r_disk - 0.024) / 0.0055, 2.0));
+        let hii_x = (r_disk - 0.024) / 0.0055;
+        let hii_ring = exp(-(hii_x * hii_x));
         let m31_hii = vec3<f32>(0.95, 0.24, 0.48) * (hii_ring * pow(arm_wave, 3.5) * 0.10);
 
         // 4. Smooth Curved Dust Absorption Lanes & Reddening (Near-side silhouette, no rectangles)
         let near_side = smoothstep(-0.002, 0.006, y_proj);
         let dust_r = sqrt(x_maj * x_maj + (y_proj / 0.21) * (y_proj / 0.21));
-        let dust_lane_inner = exp(-pow((dust_r - 0.011) / 0.0022, 2.0));
-        let dust_lane_main  = exp(-pow((dust_r - 0.019) / 0.0032, 2.0));
-        let dust_lane_outer = exp(-pow((dust_r - 0.028) / 0.0042, 2.0));
+        let dl_in_x = (dust_r - 0.011) / 0.0022;
+        let dl_main_x = (dust_r - 0.019) / 0.0032;
+        let dl_out_x = (dust_r - 0.028) / 0.0042;
+        let dust_lane_inner = exp(-(dl_in_x * dl_in_x));
+        let dust_lane_main  = exp(-(dl_main_x * dl_main_x));
+        let dust_lane_outer = exp(-(dl_out_x * dl_out_x));
         let dust_spiral = 0.5 + 0.5 * cos(arm_phase + 0.7);
         let dust_total = (dust_lane_inner * 0.50 + dust_lane_main * 0.45 + dust_lane_outer * 0.30)
                        * (0.65 + 0.35 * dust_spiral)

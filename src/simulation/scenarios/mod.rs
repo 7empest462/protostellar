@@ -605,6 +605,8 @@ fn reset_scenario_simulation_state(
     sim_time.visual_time_secs = 0.0;
     time_warp.multiplier = 1.0;
     time_warp.is_paused = false;
+    time_warp.is_reversed = false;
+    time_warp.step_once = false;
     energy_monitor.initial_total_energy = 0.0;
     energy_monitor.kinetic_energy = 0.0;
     energy_monitor.potential_energy = 0.0;

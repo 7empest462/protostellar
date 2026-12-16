@@ -241,9 +241,9 @@ pub fn update_stellar_neighborhood_system(
     }
 
     // Apply ozone-depletion & ionizing UV stress to living biospheres during active pulses.
-    if neighborhood.ozone_depletion_frac > 0.15 {
+    if neighborhood.ozone_depletion_frac > 0.15 && dt_myr > 0.0 {
         let uv_stress =
-            (neighborhood.ozone_depletion_frac * (dt_myr as f32).max(0.002) * 1.8).clamp(0.0, 0.45);
+            (neighborhood.ozone_depletion_frac * (dt_myr as f32) * 1.8).clamp(0.0, 0.45);
         for (body, mut bio, opt_evo) in &mut biospheres {
             if bio.biomass_coverage_frac > 0.01 {
                 bio.biomass_coverage_frac =

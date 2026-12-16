@@ -153,6 +153,7 @@ pub fn handle_rewind_timeline_snapshot_system(
 
     tree.active_node_id = Some(node.id);
     tree.selected_node_id = Some(node.id);
+    tree.last_auto_snapshot_yr = node.epoch_yr;
     if req.fork_new_branch {
         let forked_branch = tree.allocate_fork_branch_name();
         tree.active_branch.clone_from(&forked_branch);
@@ -398,13 +399,17 @@ fn record_civilization_and_crisis_causes(
     }
 }
 
-/// Clears timeline branches and causal history when the user explicitly switches scenarios.
+/// Clears timeline branches and causal history when the user explicitly switches scenarios or loads a save file.
 pub fn reset_timeline_on_scenario_load_system(
     mut load_events: MessageReader<LoadScenarioEvent>,
+    mut load_save_events: Option<MessageReader<crate::simulation::serialization::LoadSystemEvent>>,
     mut tree: ResMut<TimelineBranchTree>,
     mut causal: ResMut<CausalEventGraph>,
 ) {
-    if load_events.read().next().is_some() {
+    let loaded_save = load_save_events
+        .as_mut()
+        .is_some_and(|reader| reader.read().next().is_some());
+    if load_events.read().next().is_some() || loaded_save {
         tree.reset_for_new_scenario();
         causal.clear();
     }

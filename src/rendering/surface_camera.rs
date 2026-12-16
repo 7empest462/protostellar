@@ -30,49 +30,9 @@ use crate::simulation::probes::{FlightComputer, ProbeStatus, ProbeType, SpacePro
 use crate::simulation::resources::{PlayerInteractionState, SimTime, SimulationConfig};
 use crate::utils::constants::AU_TO_KM;
 
-/// Computes an orthonormal right-handed surface tangent frame `(east, up, north)`
-/// where `up` is the unit planetary zenith normal and `north` is the forward
-/// tangent direction along the horizon.
-pub fn compute_surface_tangent_basis(up: Vec3, heading_hint: Vec3) -> (Vec3, Vec3, Vec3) {
-    let n_up = up.normalize_or_zero();
-    let n_up = if n_up.length_squared() > 0.5 {
-        n_up
-    } else {
-        Vec3::Y
-    };
-
-    let projected = heading_hint.reject_from(n_up).normalize_or_zero();
-    let north = if projected.length_squared() > 0.5 {
-        projected
-    } else {
-        let fallback = if n_up.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
-        fallback.reject_from(n_up).normalize_or_zero()
-    };
-    let east = north.cross(n_up).normalize_or_zero();
-    let north = n_up.cross(east).normalize_or_zero();
-    (east, n_up, north)
-}
-
-/// Computes the world-space camera translation and orientation for Surface Horizon Mode.
-pub fn compute_surface_horizon_camera_pose(
-    planet_pos: Vec3,
-    vis_rad: f32,
-    up: Vec3,
-    heading_hint: Vec3,
-    altitude_scale: f32,
-    azimuth_rad: f32,
-    elevation_rad: f32,
-) -> (Vec3, Quat) {
-    let (east, n_up, north) = compute_surface_tangent_basis(up, heading_hint);
-    let alt_factor = 1.0 + altitude_scale.clamp(0.004, 0.25);
-    let eye_pos = planet_pos + n_up * (vis_rad * alt_factor);
-
-    // Base camera orientation looks forward along +north (-Z = north, +Y = n_up, +X = east)
-    let base_rot = Quat::from_mat3(&Mat3::from_cols(east, n_up, -north));
-    let yaw_rot = Quat::from_axis_angle(Vec3::Y, -azimuth_rad);
-    let pitch_rot = Quat::from_axis_angle(Vec3::X, elevation_rad.clamp(-0.55, 1.48));
-    (eye_pos, base_rot * yaw_rot * pitch_rot)
-}
+pub use crate::rendering::surface_terrain::{
+    compute_surface_horizon_camera_pose, compute_surface_tangent_basis,
+};
 
 /// Toggles First-Person Surface / Rover Horizon Camera mode on the selected entity
 /// (or automatically locks onto a landed Rover / planet if a star is selected).
@@ -384,10 +344,13 @@ fn read_surface_mouse_and_scroll_deltas(
     mouse_motion_events: &mut MessageReader<MouseMotion>,
     mouse_wheel_events: &mut MessageReader<MouseWheel>,
     orbit_sensitivity: f32,
+    cursor_over_ui: bool,
 ) -> (f32, f32, f32) {
     let mut delta_yaw = 0.0f32;
     let mut delta_pitch = 0.0f32;
-    if mouse_buttons.pressed(MouseButton::Right) || mouse_buttons.pressed(MouseButton::Left) {
+    if !cursor_over_ui
+        && (mouse_buttons.pressed(MouseButton::Right) || mouse_buttons.pressed(MouseButton::Left))
+    {
         for ev in mouse_motion_events.read() {
             delta_yaw += ev.delta.x * orbit_sensitivity;
             delta_pitch += ev.delta.y * orbit_sensitivity;
@@ -398,6 +361,9 @@ fn read_surface_mouse_and_scroll_deltas(
 
     let mut scroll = 0.0f32;
     for ev in mouse_wheel_events.read() {
+        if cursor_over_ui {
+            continue;
+        }
         scroll += match ev.unit {
             MouseScrollUnit::Line => ev.y,
             MouseScrollUnit::Pixel => ev.y / 24.0,
@@ -416,6 +382,10 @@ fn sync_orbital_near_plane(projection: &mut Projection, orbital_radius: f32) {
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Reads surface look, scroll, keyboard drive, and UI hover isolation"
+)]
 fn process_surface_camera_inputs(
     camera: &mut PanOrbitCamera,
     mouse_buttons: &ButtonInput<MouseButton>,
@@ -423,6 +393,7 @@ fn process_surface_camera_inputs(
     mouse_motion_events: &mut MessageReader<MouseMotion>,
     mouse_wheel_events: &mut MessageReader<MouseWheel>,
     text_focused: bool,
+    cursor_over_ui: bool,
     player_target: Option<Entity>,
     toast: &mut NotificationToast,
 ) -> (f32, f32) {
@@ -441,6 +412,7 @@ fn process_surface_camera_inputs(
         mouse_motion_events,
         mouse_wheel_events,
         camera.orbit_sensitivity,
+        cursor_over_ui,
     );
 
     if text_focused {
@@ -587,6 +559,15 @@ type SurfaceCameraQuery<'w, 's> = Query<
     Without<SpaceProbe>,
 >;
 
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct SurfaceUiBlockParams<'w, 's> {
+    focus: Option<Res<'w, bevy::input_focus::InputFocus>>,
+    editable_query: Query<'w, 's, (), With<bevy::text::EditableText>>,
+    windows_q: Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
+    ui_interaction_q: crate::rendering::camera_picking::UiInteractionStateQuery<'w, 's>,
+    ui_nodes_q: crate::rendering::camera_picking::UiPickingNodesQuery<'w, 's>,
+}
+
 /// Synchronizes the 3D camera transform, near clipping plane, and manual rover driving
 /// when First-Person Surface / Rover Horizon Mode (`Shift + V`) is active.
 #[allow(
@@ -615,10 +596,7 @@ pub fn update_surface_horizon_camera(
         (Entity, &mut SpaceProbe, &FlightComputer, &mut SimPosition),
         Without<PanOrbitCamera>,
     >,
-    (focus, editable_query): (
-        Option<Res<bevy::input_focus::InputFocus>>,
-        Query<(), With<bevy::text::EditableText>>,
-    ),
+    ui_block: SurfaceUiBlockParams<'_, '_>,
 ) {
     let Ok((
         cam_entity,
@@ -633,8 +611,24 @@ pub fn update_surface_horizon_camera(
         return;
     };
 
-    let text_focused =
-        crate::game::ui::widgets::is_text_input_focused(focus.as_deref(), &editable_query);
+    let text_focused = crate::game::ui::widgets::is_text_input_focused(
+        ui_block.focus.as_deref(),
+        &ui_block.editable_query,
+    );
+    let cursor_over_ui = ui_block
+        .windows_q
+        .single()
+        .ok()
+        .and_then(|win| win.cursor_position().map(|cp| (win, cp)))
+        .is_some_and(|(win, cp)| {
+            crate::rendering::camera_picking::is_cursor_over_active_ui(
+                win,
+                cp,
+                &ui_block.ui_interaction_q,
+                &ui_block.ui_nodes_q,
+                None,
+            )
+        });
     let (forward_drive, turn_drive) = process_surface_camera_inputs(
         &mut camera,
         &mouse_buttons,
@@ -642,6 +636,7 @@ pub fn update_surface_horizon_camera(
         &mut mouse_motion_events,
         &mut mouse_wheel_events,
         text_focused,
+        cursor_over_ui,
         player_state.selected_entity,
         &mut toast,
     );
@@ -660,6 +655,23 @@ pub fn update_surface_horizon_camera(
     }
 
     let candidate_target = player_state.selected_entity.or(camera.target_entity);
+    if let Some(target_ent) = candidate_target
+        && worlds_query.get(target_ent).is_err()
+        && probes_query.get(target_ent).is_err()
+    {
+        camera.surface_horizon_mode = false;
+        camera.target_entity = None;
+        cleanup_surface_horizon_effects(
+            &mut commands,
+            cam_entity,
+            has_atm,
+            has_shadows,
+            has_depth_prepass,
+            &all_atmospheres,
+        );
+        sync_orbital_near_plane(&mut projection, camera.radius);
+        return;
+    }
     let Some(world) = resolve_surface_host_and_world(
         candidate_target,
         camera.surface_lat_lon,

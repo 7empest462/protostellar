@@ -9,9 +9,10 @@ use bevy::prelude::*;
 
 use crate::game::ui::NotificationToast;
 use crate::simulation::components::{
-    BodyType, CelestialBody, CentralStar, ClimateRegime, Composition, Luminosity, Mass,
-    PlanetaryClimate, Radius, SatelliteOf, SimAcceleration, SimPosition, SimVelocity, SpinState,
-    Temperature, VolatileInventory,
+    BodyType, CelestialBody, CentralStar, ClimateRegime, Composition, ElectromagneticFieldState,
+    IgnitionState, InternalDifferentiation, Luminosity, Mass, PlanetaryClimate, Radius,
+    RelativisticJetState, SatelliteOf, SimAcceleration, SimPosition, SimVelocity, SpinState,
+    StellarEvolutionState, Temperature, VolatileInventory,
 };
 use crate::simulation::resources::PlayerInteractionState;
 use crate::utils::constants::{AU_TO_KM, EARTH_MASS_KG, EARTH_MASS_SOLAR, G_ASTRO, G_SI};
@@ -766,6 +767,13 @@ pub fn handle_spawn_catalog_object_events_system(
             selected_target,
         );
 
+        let comp = Composition {
+            metal_frac: f64::from(spec.metal_frac),
+            silicate_frac: f64::from(spec.silicate_frac),
+            ice_frac: f64::from(spec.ice_frac),
+            organics_frac: 0.0,
+            gas_frac: f64::from(spec.gas_frac),
+        };
         let mut cmd = commands.spawn((
             CelestialBody {
                 name: spec.name.to_string(),
@@ -777,13 +785,7 @@ pub fn handle_spawn_catalog_object_events_system(
             Mass(spec.mass_solar()),
             Radius(spec.radius_au()),
             Temperature(spec.temp_k),
-            Composition {
-                metal_frac: f64::from(spec.metal_frac),
-                silicate_frac: f64::from(spec.silicate_frac),
-                ice_frac: f64::from(spec.ice_frac),
-                organics_frac: 0.0,
-                gas_frac: f64::from(spec.gas_frac),
-            },
+            comp,
             SpinState::default(),
         ));
         if let Some(sat) = opt_sat {
@@ -791,7 +793,42 @@ pub fn handle_spawn_catalog_object_events_system(
         }
 
         if spec.body_type.is_star_or_remnant() {
-            cmd.insert(Luminosity(spec.mass_solar().powf(3.5).clamp(0.001, 1.0e5)));
+            cmd.insert((
+                Luminosity(spec.mass_solar().powf(3.5).clamp(0.001, 1.0e5)),
+                IgnitionState {
+                    is_ignited: true,
+                    ..Default::default()
+                },
+                StellarEvolutionState::default(),
+            ));
+            match spec.body_type {
+                BodyType::Pulsar => {
+                    cmd.insert((
+                        crate::simulation::neutron_stars::PulsarGlitchState::default(),
+                        RelativisticJetState::pulsar(0.033),
+                        ElectromagneticFieldState {
+                            magnetic_field_gauss: 1.0e12,
+                            rotation_period_sec: 0.033,
+                            magnetic_inclination_rad: 0.35,
+                            jet_length_au: 0.45,
+                            synchrotron_intensity: 1.8,
+                        },
+                    ));
+                }
+                BodyType::Magnetar => {
+                    cmd.insert((
+                        crate::simulation::neutron_stars::MagnetarCrustStress::default(),
+                        ElectromagneticFieldState {
+                            magnetic_field_gauss: 1.0e15,
+                            rotation_period_sec: 5.0,
+                            magnetic_inclination_rad: 0.40,
+                            jet_length_au: 0.35,
+                            synchrotron_intensity: 2.5,
+                        },
+                    ));
+                }
+                _ => {}
+            }
         } else {
             let regime = if spec.temp_k > 380.0 {
                 ClimateRegime::RunawayVenusian
@@ -800,7 +837,10 @@ pub fn handle_spawn_catalog_object_events_system(
             } else {
                 ClimateRegime::TemperateHabitable
             };
+            let mut diff = InternalDifferentiation::default();
+            diff.recalculate(spec.mass_solar(), spec.radius_au(), &comp);
             cmd.insert((
+                diff,
                 PlanetaryClimate {
                     surface_temperature_k: spec.temp_k as f32,
                     climate_regime: regime,

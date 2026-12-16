@@ -85,7 +85,10 @@ pub fn process_accretion_and_collisions(
     mut newly_formed_moons: Local<FxHashSet<Entity>>,
     mut broadphase_scratch: Local<(Vec<SmallVec<[usize; 8]>>, Vec<[f64; 3]>)>,
 ) {
-    if time_warp.is_paused && !time_warp.step_once {
+    if (time_warp.is_paused && !time_warp.step_once)
+        || time_warp.is_reversed
+        || sim_time.current_dt_yr < 0.0
+    {
         return;
     }
 

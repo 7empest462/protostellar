@@ -110,7 +110,7 @@ fn process_stars_thermodynamics(
             continue;
         }
 
-        let was_black_hole = body.body_type == BodyType::BlackHole;
+        let prev_type = body.body_type;
 
         step_protostar_ignition_and_limits(
             entity,
@@ -147,8 +147,42 @@ fn process_stars_thermodynamics(
             );
         }
 
-        if !was_black_hole && body.body_type == BodyType::BlackHole {
-            attach_black_hole_remnant_components(commands, entity, mass.0);
+        if prev_type != body.body_type {
+            match body.body_type {
+                BodyType::BlackHole => {
+                    attach_black_hole_remnant_components(commands, entity, mass.0);
+                }
+                BodyType::Pulsar => {
+                    if let Ok(mut cmd) = commands.get_entity(entity) {
+                        cmd.try_insert((
+                            crate::simulation::neutron_stars::PulsarGlitchState::default(),
+                            RelativisticJetState::pulsar(0.033),
+                            ElectromagneticFieldState {
+                                magnetic_field_gauss: 1.0e12,
+                                rotation_period_sec: 0.033,
+                                magnetic_inclination_rad: 0.35,
+                                jet_length_au: 0.45,
+                                synchrotron_intensity: 1.8,
+                            },
+                        ));
+                    }
+                }
+                BodyType::Magnetar => {
+                    if let Ok(mut cmd) = commands.get_entity(entity) {
+                        cmd.try_insert((
+                            crate::simulation::neutron_stars::MagnetarCrustStress::default(),
+                            ElectromagneticFieldState {
+                                magnetic_field_gauss: 1.0e15,
+                                rotation_period_sec: 5.0,
+                                magnetic_inclination_rad: 0.40,
+                                jet_length_au: 0.35,
+                                synchrotron_intensity: 2.5,
+                            },
+                        ));
+                    }
+                }
+                _ => {}
+            }
         }
 
         let mut effective_lum = lum.0;
@@ -235,7 +269,10 @@ pub fn update_thermodynamics(
         With<CentralStar>,
     >,
 ) {
-    if (!config.enable_thermodynamics || time_warp.is_paused) && !time_warp.step_once {
+    if ((!config.enable_thermodynamics || time_warp.is_paused) && !time_warp.step_once)
+        || time_warp.is_reversed
+        || sim_time.current_dt_yr < 0.0
+    {
         return;
     }
 

@@ -48,7 +48,8 @@ pub(crate) fn handle_camera_keyboard_flight(
                 };
                 camera.initiate_target_transition_au(target, pos.0, frame_radius);
             } else {
-                camera.target_entity = Some(target);
+                player_state.selected_entity = None;
+                camera.target_entity = None;
             }
         } else {
             camera.set_target_focus_au(DVec3::ZERO);
@@ -124,13 +125,18 @@ pub(crate) fn handle_camera_mouse_controls(
     let mut delta_pitch = 0.0;
     let mut delta_pan = Vec2::ZERO;
 
-    if mouse_buttons.pressed(MouseButton::Right) && !keyboard_input.pressed(KeyCode::ShiftLeft) {
+    if !cursor_over_ui
+        && mouse_buttons.pressed(MouseButton::Right)
+        && !keyboard_input.pressed(KeyCode::ShiftLeft)
+    {
         for ev in mouse_motion_events.read() {
             delta_yaw -= ev.delta.x * camera.orbit_sensitivity;
             delta_pitch -= ev.delta.y * camera.orbit_sensitivity;
         }
-    } else if mouse_buttons.pressed(MouseButton::Middle)
-        || (mouse_buttons.pressed(MouseButton::Right) && keyboard_input.pressed(KeyCode::ShiftLeft))
+    } else if !cursor_over_ui
+        && (mouse_buttons.pressed(MouseButton::Middle)
+            || (mouse_buttons.pressed(MouseButton::Right)
+                && keyboard_input.pressed(KeyCode::ShiftLeft)))
     {
         for ev in mouse_motion_events.read() {
             delta_pan.x -= ev.delta.x * camera.pan_sensitivity * (camera.target_radius / 30.0);

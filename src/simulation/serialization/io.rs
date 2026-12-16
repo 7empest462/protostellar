@@ -319,7 +319,9 @@ pub fn deserialize_system_postcard(bytes: &[u8]) -> Result<SystemSaveData, std::
 /// Saves a `SystemSaveData` snapshot to the specified JSON (`.json`) or binary (`.bin`/`.postcard`) file path.
 pub fn save_system_to_file(data: &SystemSaveData, path_str: &str) -> Result<(), std::io::Error> {
     let path = Path::new(path_str);
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
         std::fs::create_dir_all(parent)?;
     }
     if is_binary_save_path(path_str) {

@@ -207,12 +207,13 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let to_star = mat.star_pos_and_time.xyz - in.world_position.xyz;
     let l_star = normalize(select(vec3<f32>(0.0, 1.0, 0.0), to_star, dot(to_star, to_star) > 1e-8));
     let v_vec = normalize(view.world_position - in.world_position.xyz);
-    let h_star = normalize(l_star + v_vec);
+    let h_raw = l_star + v_vec;
+    let h_star = select(n_bumped, normalize(h_raw), dot(h_raw, h_raw) > 1e-8);
 
-    let n_dot_v = max(dot(n_bumped, v_vec), 0.001);
-    let n_dot_l = max(dot(n_bumped, l_star), 0.0);
-    let n_dot_h = max(dot(n_bumped, h_star), 0.0);
-    let v_dot_h = max(dot(v_vec, h_star), 0.0);
+    let n_dot_v = clamp(dot(n_bumped, v_vec), 0.001, 1.0);
+    let n_dot_l = clamp(dot(n_bumped, l_star), 0.0, 1.0);
+    let n_dot_h = clamp(dot(n_bumped, h_star), 0.0, 1.0);
+    let v_dot_h = clamp(dot(v_vec, h_star), 0.0, 1.0);
 
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let ndf = distribution_ggx(n_dot_h, roughness);

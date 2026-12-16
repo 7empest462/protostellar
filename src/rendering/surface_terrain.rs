@@ -21,7 +21,7 @@ use crate::simulation::probes::navigation::compute_planet_spin_frame;
 use crate::simulation::probes::{FlightComputer, ProbeStatus, ProbeType, SpaceProbe};
 use crate::simulation::resources::{PlayerInteractionState, SimTime, SimulationConfig};
 
-use super::surface_camera::{compute_surface_tangent_basis, lat_lon_to_unspun_normal};
+use super::surface_camera::lat_lon_to_unspun_normal;
 
 /// Root marker component for all 3D surface terrain, vegetation, and water entities.
 #[derive(Component)]
@@ -864,4 +864,48 @@ fn resolve_terrain_vantage(
     }
 
     None
+}
+
+/// Computes an orthonormal right-handed surface tangent frame `(east, up, north)`
+/// where `up` is the unit planetary zenith normal and `north` is the forward
+/// tangent direction along the horizon.
+pub fn compute_surface_tangent_basis(up: Vec3, heading_hint: Vec3) -> (Vec3, Vec3, Vec3) {
+    let n_up = up.normalize_or_zero();
+    let n_up = if n_up.length_squared() > 0.5 {
+        n_up
+    } else {
+        Vec3::Y
+    };
+
+    let projected = heading_hint.reject_from(n_up).normalize_or_zero();
+    let north = if projected.length_squared() > 0.5 {
+        projected
+    } else {
+        let fallback = if n_up.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+        fallback.reject_from(n_up).normalize_or_zero()
+    };
+    let east = north.cross(n_up).normalize_or_zero();
+    let north = n_up.cross(east).normalize_or_zero();
+    (east, n_up, north)
+}
+
+/// Computes the world-space camera translation and orientation for Surface Horizon Mode.
+pub fn compute_surface_horizon_camera_pose(
+    planet_pos: Vec3,
+    vis_rad: f32,
+    up: Vec3,
+    heading_hint: Vec3,
+    altitude_scale: f32,
+    azimuth_rad: f32,
+    elevation_rad: f32,
+) -> (Vec3, Quat) {
+    let (east, n_up, north) = compute_surface_tangent_basis(up, heading_hint);
+    let alt_factor = 1.0 + altitude_scale.clamp(0.004, 0.25);
+    let eye_pos = planet_pos + n_up * (vis_rad * alt_factor);
+
+    // Base camera orientation looks forward along +north (-Z = north, +Y = n_up, +X = east)
+    let base_rot = Quat::from_mat3(&Mat3::from_cols(east, n_up, -north));
+    let yaw_rot = Quat::from_axis_angle(Vec3::Y, -azimuth_rad);
+    let pitch_rot = Quat::from_axis_angle(Vec3::X, elevation_rad.clamp(-0.55, 1.48));
+    (eye_pos, base_rot * yaw_rot * pitch_rot)
 }

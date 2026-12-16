@@ -40,6 +40,7 @@ pub struct CampaignLaunchReset<'w, 's> {
     particle_swarm: Option<ResMut<'w, crate::rendering::particle_swarm::ParticleSwarmData>>,
     event_log: Option<ResMut<'w, crate::game::ui::types::CosmicEventLog>>,
     scenario_state: Option<ResMut<'w, crate::simulation::scenarios::ActiveScenarioState>>,
+    observatory: Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
 }
 
 fn clear_campaign_world_and_pools(
@@ -77,6 +78,9 @@ fn clear_campaign_world_and_pools(
     }
     if let Some(log) = reset.event_log.as_deref_mut() {
         log.clear();
+    }
+    if let Some(obs) = reset.observatory.as_deref_mut() {
+        *obs = crate::simulation::observatory::ObservatoryState::default();
     }
 }
 
@@ -159,6 +163,7 @@ pub fn handle_start_campaign_mission(
         sim_time.elapsed_years = 0.0;
         sim_time.current_dt_yr = config.base_dt_yr;
         time_warp.multiplier = 1.0;
+        time_warp.is_reversed = false;
         time_warp.step_once = false;
 
         // Spawn mission world and synchronize disk particle swarm + camera framing

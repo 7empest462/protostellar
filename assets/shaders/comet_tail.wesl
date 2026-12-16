@@ -137,7 +137,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let w_norm = safe_normalize(cross(anti_solar, v_norm), vec3<f32>(0.0, 1.0, 0.0));
     let phi = atan2(dot(r_perp_vec, w_norm), dot(r_perp_vec, v_norm));
     let wave_phase = 6.0 * phi - z * 18.0 + elapsed * 5.5;
-    let streamer_mod = 0.75 + 0.25 * pow(cos(wave_phase), 2.0);
+    let cos_wp = cos(wave_phase);
+    let streamer_mod = 0.75 + 0.25 * (cos_wp * cos_wp);
 
     // High-density ion knots travelling down the plasma column
     let knot_phase = (tau - elapsed * 0.35) * 4.0;

@@ -733,6 +733,11 @@ pub fn update_pan_orbit_camera(
             camera.last_orbital_eye = None;
             camera.last_orbital_eye_au = None;
         }
+        mouse_motion_events.clear();
+        mouse_wheel_events.clear();
+        if let Some(pinches) = pinch_events.as_deref() {
+            let _ = pinch_cursor.read(pinches).count();
+        }
         return;
     }
 

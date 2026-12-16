@@ -5097,9 +5097,10 @@ fn fragment(
         
         // Physically accurate neutral specular highlight for dielectrics (rock, ice, dust)
         // Avoids chromatic inversion (which subtracted high-red diffuse from starlight and turned orange/warm planet highlights purple/blue)
-        let H_vec = normalize(star_dir + pbr_input.V);
-        let NdotH = max(dot(pbr_input.N, H_vec), 0.0);
-        let star_facing = max(dot(pbr_input.N, star_dir), 0.0);
+        let H_raw = star_dir + pbr_input.V;
+        let H_vec = select(pbr_input.N, normalize(H_raw), dot(H_raw, H_raw) > 1e-8);
+        let NdotH = clamp(dot(pbr_input.N, H_vec), 0.0, 1.0);
+        let star_facing = clamp(dot(pbr_input.N, star_dir), 0.0, 1.0);
         let roughness = clamp(pbr_input.material.perceptual_roughness, 0.04, 1.0);
         let shininess = mix(128.0, 4.0, roughness * roughness);
         let spec_power = pow(NdotH, shininess) * star_facing;
@@ -5109,9 +5110,9 @@ fn fragment(
         // Anisotropic Cox-Munk Solar Sunglint & Fresnel Sunset Sheen on liquid oceans/seas
         var cox_munk_sunglint = vec3<f32>(0.0);
         if (water_mask > 0.01 && cloud_cover_alpha < 0.92) {
-            let VdotH = max(dot(pbr_input.V, H_vec), 0.0);
+            let VdotH = clamp(dot(pbr_input.V, H_vec), 0.0, 1.0);
             let schlick_f0 = 0.024;
-            let water_fresnel = schlick_f0 + (1.0 - schlick_f0) * pow(1.0 - VdotH, 5.0);
+            let water_fresnel = schlick_f0 + (1.0 - schlick_f0) * pow(max(1.0 - VdotH, 0.0), 5.0);
             let sun_zenith = dot(surface_dir, star_dir);
             let sun_elev_pos = smoothstep(-0.04, 0.16, sun_zenith);
             let glint_core = pow(NdotH, 110.0) * 1.55;
@@ -5133,8 +5134,8 @@ fn fragment(
         
         let balanced_lit = diffuse_lit + specular_glint + cox_munk_sunglint;
         
-        let NdotV = max(dot(pbr_input.N, pbr_input.V), 0.0);
-        let fresnel = pow(1.0 - NdotV, 2.8);
+        let NdotV = clamp(dot(pbr_input.N, pbr_input.V), 0.0, 1.0);
+        let fresnel = pow(max(1.0 - NdotV, 0.0), 2.8);
 
         // Night-Side Illumination: Directional Reflected Planetshine + Relief-Preserving Starlight + Nocturnal Airglow
         let night_mask = smoothstep(0.18, -0.25, geom_NdotL);

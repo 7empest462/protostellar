@@ -290,8 +290,9 @@ fn apply_giant_impact_primary_state(
             body.name = "Earth".to_string();
         }
 
-        let r_len = primary_pos.length().max(1e-4);
-        acc.0 = -(G_ASTRO * ctx.star_mass / (r_len * r_len * r_len)) * primary_pos;
+        // Central-star gravity is integrated analytically via the Wisdom-Holman Kepler drift;
+        // reset perturbation acceleration to ZERO to avoid double-counting central gravity.
+        acc.0 = DVec3::ZERO;
 
         if let Some(mut diff) = opt_diff {
             diff.recalculate(total_primary_mass, p_new_radius, &comp);

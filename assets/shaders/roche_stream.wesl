@@ -106,8 +106,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     col = mix(col, hot_spine, clamp(core_beam * 0.75 + plasma_knots * 0.25, 0.0, 1.0));
 
     // 4. L1 Nozzle & Accretion Disk Shock Brightening
-    let l1_boost = exp(-pow((s - 0.22) / 0.12, 2.0)) * 0.45;
-    let disk_hotspot = exp(-pow((s - 0.86) / 0.09, 2.0)) * 1.10;
+    let l1_x = (s - 0.22) / 0.12;
+    let ds_x = (s - 0.86) / 0.09;
+    let l1_boost = exp(-(l1_x * l1_x)) * 0.45;
+    let disk_hotspot = exp(-(ds_x * ds_x)) * 1.10;
     let base_intensity = clamp(material.color_and_intensity.w, 1.0, 2.8);
     let emission = (0.95 + 0.85 * core_beam + 0.45 * plasma_knots) * base_intensity * (0.85 + l1_boost + disk_hotspot);
 

@@ -168,7 +168,7 @@ pub fn step_latitude_ebm_and_carbon_cycle(
     let mid_target = mid_raw + (raw_mean - mid_raw) * diff_coeff;
     let pol_target = pol_raw + (raw_mean - pol_raw) * diff_coeff;
 
-    let relax = (dt * 2.5).clamp(0.05, 1.0);
+    let relax = (dt * 2.5).clamp(0.0, 1.0);
     state.bands.equatorial_temp_k += (eq_target - state.bands.equatorial_temp_k) * relax;
     state.bands.temperate_temp_k += (mid_target - state.bands.temperate_temp_k) * relax;
     state.bands.polar_temp_k += (pol_target - state.bands.polar_temp_k) * relax;
@@ -316,7 +316,9 @@ pub fn update_carbon_cycle_and_photochemistry_system(
                 volcanism,
                 0.05,
             );
-            commands.entity(ent).insert(initial);
+            if let Ok(mut cmd) = commands.get_entity(ent) {
+                cmd.try_insert(initial);
+            }
         }
     }
 }

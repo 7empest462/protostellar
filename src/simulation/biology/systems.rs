@@ -127,6 +127,7 @@ fn step_civilization_growth(
     let hostile_temp = !(140.0..=480.0).contains(&temp_k);
     let vacuum = pressure_bar < 0.005;
     let protected = civ.climate_stabilizer_secs > 0.0
+        || civ.is_domed_colony
         || (buffs.has_mirror_array && !vacuum)
         || buffs.has_ascension;
     let is_hostile = (hostile_temp || vacuum) && !protected;
@@ -315,6 +316,16 @@ fn spawn_colony_seeds(
                     target_ent,
                 ));
             } else {
+                if let Ok(mut cmd) = commands.get_entity(target_ent) {
+                    cmd.try_insert(super::expansion::PlanetaryExpansionDirective {
+                        directive: super::expansion::WorldExpansionDirective::PriorityColony,
+                        archetype: policy.archetype,
+                        strategy: policy.strategy,
+                        terraforming_progress: 0.0,
+                        ark_dispatched: true,
+                        terraformer_dispatched: false,
+                    });
+                }
                 commands.spawn(crate::simulation::probes::LaunchProbeRequest::colony_ark(
                     target_ent,
                 ));

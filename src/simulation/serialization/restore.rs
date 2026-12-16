@@ -158,6 +158,9 @@ pub(super) fn spawn_saved_body(
         restored.paint_revision = restored.paint_revision.max(1);
         cmd.insert(restored);
     }
+    if let Some(cycle) = save.carbon_cycle {
+        cmd.insert(cycle);
+    }
     if let Some(em) = save.electromagnetic {
         cmd.insert(em);
     }
@@ -856,6 +859,7 @@ pub(super) fn apply_loaded_scenario_and_camera(
         s_state.current_preset = detected_preset;
         s_state.scenario_time_years = save_data.timestamp_epoch_yr;
         s_state.migration_active = false;
+        s_state.rogue_planet_entity = None;
     }
 
     crate::simulation::scenarios::update_scenario_system_phase(

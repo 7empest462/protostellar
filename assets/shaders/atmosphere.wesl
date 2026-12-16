@@ -120,9 +120,11 @@ fn evaluate_ring_shadow_transmittance(
     let c_ring = mix(0.08, 0.24, clamp(u / 0.24, 0.0, 1.0)) * smoothstep(0.0, 0.03, u) * (1.0 - smoothstep(0.22, 0.255, u));
     let b_ring = mix(0.76, 0.98, smoothstep(0.24, 0.42, u)) * smoothstep(0.22, 0.255, u) * (1.0 - smoothstep(0.625, 0.652, u));
     let cassini_floor = 0.05 * smoothstep(0.625, 0.652, u) * (1.0 - smoothstep(0.70, 0.728, u));
-    let encke_dip = 1.0 - 0.85 * exp(-pow((u - 0.872) / 0.008, 2.0));
+    let encke_x = (u - 0.872) / 0.008;
+    let encke_dip = 1.0 - 0.85 * exp(-(encke_x * encke_x));
     let a_ring = 0.70 * encke_dip * smoothstep(0.70, 0.728, u) * (1.0 - smoothstep(0.922, 0.946, u));
-    let f_ring = 0.24 * exp(-pow((u - 0.982) / 0.007, 2.0));
+    let f_ring_x = (u - 0.982) / 0.007;
+    let f_ring = 0.24 * exp(-(f_ring_x * f_ring_x));
     let ring_density = c_ring + b_ring + cassini_floor + a_ring + f_ring;
 
     let edge_feather = smoothstep(r_inner, r_inner + 0.035, r_int) * (1.0 - smoothstep(r_outer - 0.035, r_outer, r_int));
@@ -264,7 +266,7 @@ fn render_stellar_corona_and_diffraction(
     // 2. Magnetic Helmet Streamers & Solar Wind Plumes
     let streamer_wave = cos(sin_lat * 5.5 + sin(az * 3.0 + time * 0.35) * 0.8) * 0.5 + 0.5;
     let fine_plumes = sin(az * 14.0 + sin_lat * 8.0 - time * 0.55) * 0.5 + 0.5;
-    let helmet_cusp = pow(eq_belt, 1.3) * (0.65 + streamer_wave * 0.55) * exp(-2.4 * rho);
+    let helmet_cusp = pow(max(eq_belt, 0.0), 1.3) * (0.65 + streamer_wave * 0.55) * exp(-2.4 * rho);
     let polar_plumes = pow(abs(sin_lat), 1.8) * (0.5 + fine_plumes * 0.5) * exp(-3.2 * rho) * 0.45;
     let streamer_mod = 1.0 + (helmet_cusp + polar_plumes) * (0.75 + flare_boost * 0.45);
 
@@ -278,11 +280,15 @@ fn render_stellar_corona_and_diffraction(
 
     // Primary orthogonal cross spikes + subtle 60-degree diagonal secondary spikes
     let spike_w = 0.016 + r_screen * 0.024;
-    let spike_h = exp(-pow(sy / spike_w, 2.0)) * exp(-2.3 * r_screen);
-    let spike_v = exp(-pow(sx / spike_w, 2.0)) * exp(-2.3 * r_screen);
+    let sy_w = sy / spike_w;
+    let sx_w = sx / spike_w;
+    let spike_h = exp(-(sy_w * sy_w)) * exp(-2.3 * r_screen);
+    let spike_v = exp(-(sx_w * sx_w)) * exp(-2.3 * r_screen);
     let d1 = sx * 0.866025 + sy * 0.5;
     let d2 = sx * 0.866025 - sy * 0.5;
-    let spike_diag = (exp(-pow(d1 / (spike_w * 1.35), 2.0)) + exp(-pow(d2 / (spike_w * 1.35), 2.0))) * exp(-3.1 * r_screen) * 0.42;
+    let d1_w = d1 / (spike_w * 1.35);
+    let d2_w = d2 / (spike_w * 1.35);
+    let spike_diag = (exp(-(d1_w * d1_w)) + exp(-(d2_w * d2_w))) * exp(-3.1 * r_screen) * 0.42;
     let total_spikes = (spike_h + spike_v + spike_diag) * edge_fade;
 
     let corona_rgb = atmo.rayleigh_params.rgb;
@@ -715,7 +721,8 @@ fn fragment(
 
         let rho_r = exp(-alt / h_r);
         let rho_m = exp(-alt / h_m);
-        let o3_layer = exp(-pow((alt - h_r * 1.15) / (h_r * 0.70), 2.0));
+        let o3_x = (alt - h_r * 1.15) / (h_r * 0.70);
+        let o3_layer = exp(-(o3_x * o3_x));
 
         let density_r = rho_r * step_norm;
         let density_m = rho_m * step_norm;

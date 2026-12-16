@@ -145,6 +145,7 @@ type Phase5BodyComponentsQuery<'w, 's> = Query<
             Option<&'static crate::simulation::economy::RingworldSegments>,
             Option<&'static crate::simulation::economy::DysonPowerBeam>,
             Option<&'static crate::simulation::geology::PlanetarySurfaceGrid>,
+            Option<&'static crate::simulation::thermodynamics::CarbonSilicateCycleState>,
         ),
     ),
 >;
@@ -204,11 +205,21 @@ fn attach_phase5_body_components(
     };
     let (opt_gmc, opt_disk, opt_jet, opt_dyson, opt_roche, opt_lhb, opt_bomb) = group_a;
     let (opt_alfven, opt_tail, opt_hab, opt_aurora_exc, opt_clock, opt_rogue, opt_hazard) = group_b;
-    let (opt_civ, opt_impactor, opt_elem, opt_shkadov, opt_elev, opt_rw, opt_beam, opt_grid) =
-        group_c;
+    let (
+        opt_civ,
+        opt_impactor,
+        opt_elem,
+        opt_shkadov,
+        opt_elev,
+        opt_rw,
+        opt_beam,
+        opt_grid,
+        opt_carbon,
+    ) = group_c;
 
     save.elemental_composition = opt_elem.copied();
     save.surface_grid = opt_grid.filter(|g| g.paint_revision > 0).cloned();
+    save.carbon_cycle = opt_carbon.copied();
     save.shkadov_thruster = opt_shkadov.copied();
     save.space_elevator = opt_elev.copied();
     save.ringworld_segments = opt_rw.copied();
@@ -706,6 +717,10 @@ pub fn handle_load_system_events(
         .unwrap_or_else(|| infer_scenario_preset(&save_data.bodies));
     let primary_ent = links.central_star_ent.or(links.first_body_ent);
     player_state.selected_entity = primary_ent;
+    player_state.hovered_entity = None;
+    player_state.impulse_target_entity = None;
+    player_state.tractor_position = None;
+    player_state.impulse_delta_v = None;
 
     apply_loaded_scenario_and_camera(
         &save_data,
@@ -909,6 +924,10 @@ pub fn handle_clipboard_seed_import_events(
         .unwrap_or_else(|| infer_scenario_preset(&save_data.bodies));
     let primary_ent = links.central_star_ent.or(links.first_body_ent);
     player_state.selected_entity = primary_ent;
+    player_state.hovered_entity = None;
+    player_state.impulse_target_entity = None;
+    player_state.tractor_position = None;
+    player_state.impulse_delta_v = None;
 
     apply_loaded_scenario_and_camera(
         &save_data,

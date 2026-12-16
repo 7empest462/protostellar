@@ -92,6 +92,27 @@ impl UiButtonAction {
             UiButtonAction::LoadScenarioGalacticCollision => {
                 "Load Milkomeda Galactic Collision: N-Body Galaxy merger with Dark Matter Halos and 200,000 stars."
             }
+            UiButtonAction::LoadScenarioTidalDisruption => {
+                "Load Tidal Disruption Event: Sun-like star plunging inside a supermassive black hole's tidal radius."
+            }
+            UiButtonAction::LoadScenarioStellarFlybyTheft => {
+                "Load Stellar Flyby Disk Theft: Close encounter stripping outer protoplanetary disk material and scattering planets."
+            }
+            UiButtonAction::LoadScenarioPds70MoonFactory => {
+                "Load PDS 70 Moon Factory: Young circumplanetary disk actively accreting exomoons around proto-gas giants."
+            }
+            UiButtonAction::LoadScenarioAlphaCentauriTriple => {
+                "Load Alpha Centauri AB + Proxima: Hierarchical triple-star system with inner binary and distant red dwarf."
+            }
+            UiButtonAction::LoadScenarioDyingSunExodus => {
+                "Load Dying Sun Exodus: Aging red-giant host star expanding toward inner worlds as civilizations prepare to evacuate."
+            }
+            UiButtonAction::LoadScenarioBinaryWhiteDwarfTypeIa => {
+                "Load Binary White Dwarf Type Ia: Compact degenerate pair spiraling together toward Chandrasekhar detonation."
+            }
+            UiButtonAction::LoadScenarioNeutronStarBlackHoleMerger => {
+                "Load Neutron Star–Black Hole Merger: Relativistic inspiral with gravitational-wave chirp and kilonova ejecta."
+            }
             _ => return None,
         })
     }

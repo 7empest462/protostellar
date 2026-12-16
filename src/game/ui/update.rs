@@ -665,7 +665,6 @@ fn update_inspector_body_telemetry(
         ),
     )) = bodies_query.get(selected_entity)
     else {
-        set_text_str_if_changed(text, "Selected body was absorbed in an accretion merger.");
         return;
     };
 
@@ -893,7 +892,7 @@ pub fn update_hud(
         Option<Res<crate::game::diagnostics::LivePerformanceBenchmark>>,
         Option<Res<crate::simulation::scenarios::StellarNeighborhoodState>>,
     ),
-    player_state: Res<PlayerInteractionState>,
+    mut player_state: ResMut<PlayerInteractionState>,
     mut toast: ResMut<NotificationToast>,
     bodies_query: HudBodiesQuery,
     domain: HudDomainQueries,
@@ -963,17 +962,25 @@ pub fn update_hud(
     if !inspector_hidden {
         if let Ok(mut text) = text_queries.inspector.single_mut() {
             if let Some(selected_entity) = player_state.selected_entity {
-                update_inspector_body_telemetry(
-                    &mut text,
-                    selected_entity,
-                    &bodies_query,
-                    &domain,
-                    &phase_mgr,
-                    &config,
-                    sim_time.visual_time_secs,
-                    opt_audio.as_deref().is_none_or(|a| a.enabled),
-                    player_state.show_atmospheres(),
-                );
+                if bodies_query.get(selected_entity).is_err() {
+                    player_state.selected_entity = None;
+                    set_text_str_if_changed(
+                        &mut text,
+                        "Selected body was absorbed in an accretion merger.",
+                    );
+                } else {
+                    update_inspector_body_telemetry(
+                        &mut text,
+                        selected_entity,
+                        &bodies_query,
+                        &domain,
+                        &phase_mgr,
+                        &config,
+                        sim_time.visual_time_secs,
+                        opt_audio.as_deref().is_none_or(|a| a.enabled),
+                        player_state.show_atmospheres(),
+                    );
+                }
             } else {
                 set_text_str_if_changed(
                     &mut text,

@@ -133,14 +133,16 @@ fn evaluate_circumstellar_volume(
         // Double prolate bipolar lobes centered at y = +/- 0.42
         let lobe_center = vec3<f32>(0.0, sign(p.y) * 0.42, 0.0);
         let d_lobe = length((p - lobe_center) * vec3<f32>(1.45, 1.05, 1.45));
-        let shell_wall = exp(-pow((d_lobe - 0.44) / 0.095, 2.0));
+        let lobe_x = (d_lobe - 0.44) / 0.095;
+        let shell_wall = exp(-(lobe_x * lobe_x));
 
         // Cauliflower Rayleigh-Taylor instability clumping on the Homunculus lobes
         let cauli = ridge3(p * freq - dir * (t * 0.18));
         let lobe_density = shell_wall * (0.45 + 0.85 * cauli) * smoothstep(0.08, 0.35, cos_th);
 
         // Pinched equatorial ragged dust skirt + radial ejecta spokes
-        let eq_plane = exp(-pow(p.y / 0.055, 2.0)) * smoothstep(0.24, 0.45, r) * smoothstep(0.95, 0.55, r);
+        let eq_y = p.y / 0.055;
+        let eq_plane = exp(-(eq_y * eq_y)) * smoothstep(0.24, 0.45, r) * smoothstep(0.95, 0.55, r);
         let azim = atan2(p.z, p.x);
         let spokes = pow(sin(azim * 14.0 + cauli * 3.0) * 0.5 + 0.5, 2.5);
         let skirt_density = eq_plane * (0.55 + 0.75 * spokes);
@@ -162,10 +164,12 @@ fn evaluate_circumstellar_volume(
 
         // 2-arm Archimedean colliding-wind spiral plume in the orbital plane
         let spiral_wave = sin(azim * 2.0 - cyl_r * freq + t * pulse_rate + turb * 2.6) * 0.5 + 0.5;
-        let spiral_arm = pow(spiral_wave, 3.2) * exp(-pow(p.y / (0.14 + r * 0.18), 2.0));
+        let sp_y = p.y / (0.14 + r * 0.18);
+        let spiral_arm = pow(spiral_wave, 3.2) * exp(-(sp_y * sp_y));
 
         // Outer wind-blown filamentary ring shell (NGC 6888 style)
-        let ring_shell = exp(-pow((r - 0.76) / 0.085, 2.0)) * ridge3(p * 7.5 + vec3<f32>(0.0, t * 0.15, 0.0));
+        let rs_x = (r - 0.76) / 0.085;
+        let ring_shell = exp(-(rs_x * rs_x)) * ridge3(p * 7.5 + vec3<f32>(0.0, t * 0.15, 0.0));
 
         let total_d = (spiral_arm * 1.25 + ring_shell * 0.75) * edge_fade * base_density;
         let col = mix(prim_col, sec_col, smoothstep(0.30, 0.82, r) * 0.75 + ring_shell * 0.35)
@@ -206,9 +210,14 @@ fn evaluate_circumstellar_volume(
         let b = length(p_perp);
 
         // Relativistic Einstein Photon Ring at b ~ 0.46
-        let einstein_ring = exp(-pow((b - 0.46) / 0.048, 2.0)) * exp(-pow(p_dot_v / 0.22, 2.0));
-        let inner_chr = exp(-pow((b - 0.43) / 0.040, 2.0)) * exp(-pow(p_dot_v / 0.22, 2.0));
-        let outer_chr = exp(-pow((b - 0.49) / 0.040, 2.0)) * exp(-pow(p_dot_v / 0.22, 2.0));
+        let pv_x = p_dot_v / 0.22;
+        let pv_falloff = exp(-(pv_x * pv_x));
+        let b_main = (b - 0.46) / 0.048;
+        let b_in = (b - 0.43) / 0.040;
+        let b_out = (b - 0.49) / 0.040;
+        let einstein_ring = exp(-(b_main * b_main)) * pv_falloff;
+        let inner_chr = exp(-(b_in * b_in)) * pv_falloff;
+        let outer_chr = exp(-(b_out * b_out)) * pv_falloff;
 
         if (sub_mode == 0u) {
             // Boson Star: Concentric 3D Klein-Gordon scalar standing-wave interference shells
@@ -223,7 +232,8 @@ fn evaluate_circumstellar_volume(
         } else {
             // Quark Star: Schwinger pair-production electrosphere lightning & bipolar X-ray arcs
             let arc_noise = ridge3(p * 9.5 + vec3<f32>(t * 1.6, -t * 1.2, 0.0));
-            let dipole_shell = exp(-pow((r - (0.35 + 0.42 * (1.0 - dir.y * dir.y))) / 0.075, 2.0));
+            let dip_x = (r - (0.35 + 0.42 * (1.0 - dir.y * dir.y))) / 0.075;
+            let dipole_shell = exp(-(dip_x * dip_x));
             let lightning = smoothstep(0.64, 0.92, arc_noise) * dipole_shell;
             let d = (einstein_ring * 1.20 + lightning * 1.35) * edge_fade * base_density;
             let col = prim_col * einstein_ring * 1.6 + sec_col * lightning * 2.2;
@@ -239,12 +249,14 @@ fn evaluate_circumstellar_volume(
         let azim = atan2(p.z, p.x);
         // Flared disk scale height H(R) = 0.08 * R^1.25
         let h_scale = 0.08 + 0.22 * pow(cyl_r, 1.25);
-        let torus = exp(-pow(p.y / h_scale, 2.0)) * smoothstep(0.24, 0.38, cyl_r);
+        let tor_y = p.y / h_scale;
+        let torus = exp(-(tor_y * tor_y)) * smoothstep(0.24, 0.38, cyl_r);
         let spiral = sin(azim * 3.0 - cyl_r * freq + t * 0.6 + fbm3(p * 6.0) * 2.5) * 0.5 + 0.5;
 
         // Bipolar Herbig-Haro outflow cone walls
         let cone_angle = abs(abs(dir.y) - 0.78);
-        let outflow_wall = exp(-pow(cone_angle / 0.065, 2.0)) * ridge3(p * 7.0 - dir * (t * 0.45));
+        let cone_x = cone_angle / 0.065;
+        let outflow_wall = exp(-(cone_x * cone_x)) * ridge3(p * 7.0 - dir * (t * 0.45));
 
         let d = (torus * (0.55 + 0.65 * spiral) + outflow_wall * 0.60) * edge_fade * base_density;
         let inner_wall_glow = prim_col * smoothstep(0.60, 0.24, cyl_r) * 1.75;
@@ -257,7 +269,8 @@ fn evaluate_circumstellar_volume(
     // 5. Population III Ionization Bubble & Dark Star WIMP Annihilation Halo
     // =========================================================================
     let filaments = ridge3(p * freq - dir * (t * 0.25));
-    let shock_boundary = exp(-pow((r - 0.80) / 0.095, 2.0));
+    let shock_x = (r - 0.80) / 0.095;
+    let shock_boundary = exp(-(shock_x * shock_x));
     let inner_caustic = pow(filaments, 2.2) * exp(-r * 1.2);
     let d = (shock_boundary * (0.55 + 0.80 * filaments) + inner_caustic * 0.85) * edge_fade * base_density;
     let col = mix(prim_col, sec_col, shock_boundary * 0.75 + (1.0 - r) * 0.25) * (1.1 + 0.8 * filaments);

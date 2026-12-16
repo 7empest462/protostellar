@@ -443,6 +443,8 @@ pub struct CelestialBodySave {
     pub crisis_impactor_target_id: Option<u64>,
     #[serde(default)]
     pub surface_grid: Option<crate::simulation::geology::PlanetarySurfaceGrid>,
+    #[serde(default)]
+    pub carbon_cycle: Option<crate::simulation::thermodynamics::CarbonSilicateCycleState>,
 }
 
 impl Default for CelestialBodySave {
@@ -512,6 +514,7 @@ impl Default for CelestialBodySave {
             crisis_impactor: None,
             crisis_impactor_target_id: None,
             surface_grid: None,
+            carbon_cycle: None,
         }
     }
 }

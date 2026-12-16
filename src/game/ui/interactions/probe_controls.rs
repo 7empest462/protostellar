@@ -117,7 +117,7 @@ pub fn handle_probe_flight_action(
         }
         UiButtonAction::ProbeBoostSpeed => {
             probe.manual_speed_boost = (probe.manual_speed_boost + 8.0).clamp(0.0, 40.0);
-            if probe.station_hold {
+            if probe.station_hold || probe.status != ProbeStatus::Transit {
                 probe.station_hold = false;
                 probe.deep_space_escape = true;
             }

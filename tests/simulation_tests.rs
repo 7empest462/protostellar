@@ -26,6 +26,8 @@ mod black_hole_kerr;
 mod black_hole_relativity;
 #[path = "simulation_tests/body_visuals.rs"]
 mod body_visuals;
+#[path = "simulation_tests/bug_audit_regressions.rs"]
+mod bug_audit_regressions;
 #[path = "simulation_tests/camera.rs"]
 mod camera;
 #[path = "simulation_tests/camera_monotonicity.rs"]

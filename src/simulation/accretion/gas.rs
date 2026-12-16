@@ -447,7 +447,10 @@ pub fn direct_nebular_gas_accretion(
         ),
     >,
 ) {
-    if (!config.enable_accretion || time_warp.is_paused) && !time_warp.step_once {
+    if ((!config.enable_accretion || time_warp.is_paused) && !time_warp.step_once)
+        || time_warp.is_reversed
+        || sim_time.current_dt_yr < 0.0
+    {
         return;
     }
 

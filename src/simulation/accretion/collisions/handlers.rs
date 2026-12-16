@@ -467,21 +467,22 @@ fn compute_inelastic_merger_physics(
     pair: &SortedPair,
     v_rel: f64,
     b1_temp: f64,
-    star_mass: f64,
+    _star_mass: f64,
 ) -> InelasticMergerPhysics {
     let total_mass = pair.p_m + pair.s_m;
+    let safe_total_mass = total_mass.max(1e-30);
     let is_pinned_origin_star = pair.p_is_central
         && pair.p_pos.length_squared() < 1e-6
         && pair.p_vel.length_squared() < 1e-6;
     let merged_vel = if is_pinned_origin_star {
         DVec3::ZERO
     } else {
-        (pair.p_vel * pair.p_m + pair.s_vel * pair.s_m) / total_mass
+        (pair.p_vel * pair.p_m + pair.s_vel * pair.s_m) / safe_total_mass
     };
     let merged_pos = if is_pinned_origin_star {
         DVec3::ZERO
     } else {
-        (pair.p_pos * pair.p_m + pair.s_pos * pair.s_m) / total_mass
+        (pair.p_pos * pair.p_m + pair.s_pos * pair.s_m) / safe_total_mass
     };
 
     let merged_comp = pair
@@ -498,12 +499,12 @@ fn compute_inelastic_merger_physics(
 
     let r_impact = (pair.p_pos - pair.s_pos).normalize_or_zero() * new_radius;
     let v_impact = pair.p_vel - pair.s_vel;
-    let impact_orbital_spin = (pair.p_m * pair.s_m / total_mass) * r_impact.cross(v_impact);
+    let impact_orbital_spin = (pair.p_m * pair.s_m / safe_total_mass) * r_impact.cross(v_impact);
     let merged_spin = pair.p_spin + pair.s_spin + impact_orbital_spin;
 
     let v_esc_sq = (2.0 * G_ASTRO * total_mass) / new_radius.max(1e-6);
     let kinetic_loss =
-        0.5 * ((pair.p_m * pair.s_m) / total_mass.max(1e-30)) * (v_rel * v_rel + v_esc_sq * 0.25);
+        0.5 * ((pair.p_m * pair.s_m) / safe_total_mass) * (v_rel * v_rel + v_esc_sq * 0.25);
 
     // Physical impact thermal conversion: ~35% of mutual kinetic + gravitational binding energy
     // heats the planet's mantle/crust (silicate specific heat C_p ~ 1200 J/(kg·K)), turning
@@ -514,12 +515,9 @@ fn compute_inelastic_merger_physics(
     let delta_temp = phys_delta_temp.clamp(0.0, 2600.0);
     let new_temp = (b1_temp + delta_temp).min(3200.0);
 
-    let r_len = merged_pos.length().max(1e-4);
-    let new_acc = if pair.p_is_central {
-        DVec3::ZERO
-    } else {
-        -(G_ASTRO * star_mass / (r_len * r_len * r_len)) * merged_pos
-    };
+    // Central-star gravity is propagated analytically via the Wisdom-Holman Kepler drift;
+    // SimAcceleration stores only non-Keplerian perturbations, so reset to ZERO on merger.
+    let new_acc = DVec3::ZERO;
 
     InelasticMergerPhysics {
         total_mass,

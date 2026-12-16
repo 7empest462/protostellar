@@ -275,6 +275,9 @@ pub fn start_followup_observation(agenda: &mut ScienceAgendaState) -> Result<Str
     let Some(entry) = agenda.entries.get(agenda.selected_index) else {
         return Err("No candidate selected in the science agenda");
     };
+    if entry.follow_ups_completed > 0 && entry.uncertainty_pct <= 5.0 {
+        return Err("Candidate already fully resolved — select another target");
+    }
     let cost = agenda.selected_instrument.hour_cost();
     if agenda.available_hours + 1e-3 < cost {
         return Err("Insufficient telescope hours — wait for budget recharge");
@@ -329,6 +332,8 @@ pub fn advance_science_agenda(
         .iter_mut()
         .find(|e| e.target_name == finished.target_name)?;
 
+    let prev_follow_ups = entry.follow_ups_completed;
+    let prev_hyp = entry.current_hypothesis;
     entry.follow_ups_completed = entry.follow_ups_completed.saturating_add(1);
     let reduction = match finished.instrument {
         FollowUpInstrument::DeepTransit => 0.42,
@@ -362,10 +367,13 @@ pub fn advance_science_agenda(
         true_class
     };
 
+    let first_resolution = prev_follow_ups == 0 || prev_hyp != new_hyp;
     entry.current_hypothesis = new_hyp;
     let summary = if overturned {
         entry.was_overturned = true;
-        agenda.total_overturns = agenda.total_overturns.saturating_add(1);
+        if first_resolution {
+            agenda.total_overturns = agenda.total_overturns.saturating_add(1);
+        }
         format!(
             "Hypothesis Overturned on {}: {} → {} (±{:.0}%)",
             entry.target_name,
@@ -374,7 +382,9 @@ pub fn advance_science_agenda(
             entry.uncertainty_pct,
         )
     } else {
-        agenda.total_confirmations = agenda.total_confirmations.saturating_add(1);
+        if first_resolution {
+            agenda.total_confirmations = agenda.total_confirmations.saturating_add(1);
+        }
         format!(
             "Follow-Up Confirmed on {}: {} (±{:.0}%)",
             entry.target_name,
@@ -384,7 +394,13 @@ pub fn advance_science_agenda(
     };
     entry.resolution_note.clone_from(&summary);
 
-    let science_reward = if overturned { 95.0 } else { 65.0 };
+    let science_reward = if !first_resolution {
+        15.0
+    } else if overturned {
+        95.0
+    } else {
+        65.0
+    };
     Some(FollowUpResolution {
         target_name: finished.target_name,
         new_hypothesis: new_hyp,

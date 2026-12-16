@@ -402,18 +402,32 @@ fn register_phase2_simulation_systems(app: &mut App) {
     );
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Resets auxiliary simulation resources across scenario, save-load, and seed-import transitions"
+)]
 fn reset_phase2_resources_on_scenario_load_system(
     mut load_events: MessageReader<LoadScenarioEvent>,
+    mut load_save_events: MessageReader<LoadSystemEvent>,
+    mut import_seed_events: MessageReader<ImportSystemSeedJsonEvent>,
+    mut paste_seed_events: MessageReader<PasteSystemSeedClipboardEvent>,
     mut civ_net: Option<ResMut<crate::simulation::biology::CivilizationNetwork>>,
     mut moons: Option<ResMut<crate::simulation::tides::MoonSystemDynamicsState>>,
     mut cluster: Option<ResMut<crate::simulation::scenarios::ClusterEvolutionState>>,
     mut neighborhood: Option<ResMut<crate::simulation::scenarios::StellarNeighborhoodState>>,
     mut seti: Option<ResMut<crate::simulation::seti::SetiScanState>>,
+    mut orbit_shaper: Option<ResMut<crate::simulation::physics::orbit_shaper::OrbitShaperState>>,
+    mut surface_laser: Option<ResMut<crate::simulation::terraforming::laser::SurfaceLaserState>>,
     mut galaxy_map: Option<ResMut<crate::simulation::campaign::GalaxyCampaignMap>>,
 ) {
-    let Some(last_ev) = load_events.read().last() else {
+    let last_scenario = load_events.read().last().map(|ev| ev.0);
+    let any_load_or_import = last_scenario.is_some()
+        || load_save_events.read().next().is_some()
+        || import_seed_events.read().next().is_some()
+        || paste_seed_events.read().next().is_some();
+    if !any_load_or_import {
         return;
-    };
+    }
     if let Some(ref mut net) = civ_net {
         net.clear();
     }
@@ -429,13 +443,21 @@ fn reset_phase2_resources_on_scenario_load_system(
     if let Some(ref mut s) = seti {
         **s = crate::simulation::seti::SetiScanState::default();
     }
+    if let Some(ref mut shaper) = orbit_shaper {
+        shaper.active_drag = None;
+    }
+    if let Some(ref mut laser) = surface_laser {
+        laser.active = false;
+        laser.hit_cell = None;
+    }
     // Sync GalaxyCampaignMap active node when switching scenarios manually (not mid-star-hop).
-    if let Some(ref mut gm) = galaxy_map
+    if let Some(preset) = last_scenario
+        && let Some(ref mut gm) = galaxy_map
         && gm.carried_science.is_none()
         && let Some(node_id) = gm
             .nodes
             .iter()
-            .find(|n| n.preset == last_ev.0)
+            .find(|n| n.preset == preset)
             .map(|n| n.id.clone())
     {
         gm.active_system_id = node_id;
