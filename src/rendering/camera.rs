@@ -661,6 +661,46 @@ fn sync_camera_target_transition_state(camera: &mut PanOrbitCamera) {
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Drains orbital input events and handles exit keys while surface horizon mode is active"
+)]
+fn handle_surface_horizon_mode_camera_pause(
+    camera: &mut PanOrbitCamera,
+    transform: &Transform,
+    origin: RenderOrigin,
+    player_state: &mut PlayerInteractionState,
+    text_focused: bool,
+    keyboard_input: &ButtonInput<KeyCode>,
+    mouse_motion_events: &mut MessageReader<MouseMotion>,
+    mouse_wheel_events: &mut MessageReader<MouseWheel>,
+    pinch_events: Option<&Messages<PinchGesture>>,
+    pinch_cursor: &mut bevy::ecs::message::MessageCursor<PinchGesture>,
+) {
+    camera.previous_target_entity = camera.target_entity;
+    let eye_au = origin.to_sim(transform.translation);
+    camera.last_orbital_eye_au = Some(eye_au);
+    camera.last_orbital_eye = Some(eye_au.as_vec3());
+    if player_state.just_selected_via_ui {
+        player_state.just_selected_via_ui = false;
+    }
+    if !text_focused
+        && (keyboard_input.just_pressed(KeyCode::KeyF)
+            || keyboard_input.just_pressed(KeyCode::KeyR)
+            || keyboard_input.just_pressed(KeyCode::Escape))
+    {
+        camera.surface_horizon_mode = false;
+        camera.entry_transition_progress = 1.0;
+        camera.last_orbital_eye = None;
+        camera.last_orbital_eye_au = None;
+    }
+    mouse_motion_events.clear();
+    mouse_wheel_events.clear();
+    if let Some(pinches) = pinch_events {
+        let _ = pinch_cursor.read(pinches).count();
+    }
+}
+
 /// Handles user mouse, keyboard camera control, and 3D raycast click selection of celestial bodies.
 #[allow(
     deprecated,
@@ -716,28 +756,18 @@ pub fn update_pan_orbit_camera(
     let dt = time.as_ref().map_or(0.016, |t| t.delta_secs());
 
     if camera.surface_horizon_mode {
-        camera.previous_target_entity = camera.target_entity;
-        let eye_au = origin.to_sim(transform.translation);
-        camera.last_orbital_eye_au = Some(eye_au);
-        camera.last_orbital_eye = Some(eye_au.as_vec3());
-        if player_state.just_selected_via_ui {
-            player_state.just_selected_via_ui = false;
-        }
-        if !text_focused
-            && (keyboard_input.just_pressed(KeyCode::KeyF)
-                || keyboard_input.just_pressed(KeyCode::KeyR)
-                || keyboard_input.just_pressed(KeyCode::Escape))
-        {
-            camera.surface_horizon_mode = false;
-            camera.entry_transition_progress = 1.0;
-            camera.last_orbital_eye = None;
-            camera.last_orbital_eye_au = None;
-        }
-        mouse_motion_events.clear();
-        mouse_wheel_events.clear();
-        if let Some(pinches) = pinch_events.as_deref() {
-            let _ = pinch_cursor.read(pinches).count();
-        }
+        handle_surface_horizon_mode_camera_pause(
+            &mut camera,
+            &transform,
+            origin,
+            &mut player_state,
+            text_focused,
+            &keyboard_input,
+            &mut mouse_motion_events,
+            &mut mouse_wheel_events,
+            pinch_events.as_deref(),
+            &mut pinch_cursor,
+        );
         return;
     }
 

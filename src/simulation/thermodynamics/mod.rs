@@ -36,6 +36,49 @@ struct StarThermoInfo {
     _is_central: bool,
 }
 
+fn attach_remnant_transition_components(
+    commands: &mut Commands,
+    entity: Entity,
+    new_type: BodyType,
+    mass_solar: f64,
+) {
+    match new_type {
+        BodyType::BlackHole => {
+            attach_black_hole_remnant_components(commands, entity, mass_solar);
+        }
+        BodyType::Pulsar => {
+            if let Ok(mut cmd) = commands.get_entity(entity) {
+                cmd.try_insert((
+                    crate::simulation::neutron_stars::PulsarGlitchState::default(),
+                    RelativisticJetState::pulsar(0.033),
+                    ElectromagneticFieldState {
+                        magnetic_field_gauss: 1.0e12,
+                        rotation_period_sec: 0.033,
+                        magnetic_inclination_rad: 0.35,
+                        jet_length_au: 0.45,
+                        synchrotron_intensity: 1.8,
+                    },
+                ));
+            }
+        }
+        BodyType::Magnetar => {
+            if let Ok(mut cmd) = commands.get_entity(entity) {
+                cmd.try_insert((
+                    crate::simulation::neutron_stars::MagnetarCrustStress::default(),
+                    ElectromagneticFieldState {
+                        magnetic_field_gauss: 1.0e15,
+                        rotation_period_sec: 5.0,
+                        magnetic_inclination_rad: 0.40,
+                        jet_length_au: 0.35,
+                        synchrotron_intensity: 2.5,
+                    },
+                ));
+            }
+        }
+        _ => {}
+    }
+}
+
 #[allow(
     clippy::type_complexity,
     clippy::too_many_arguments,
@@ -148,41 +191,7 @@ fn process_stars_thermodynamics(
         }
 
         if prev_type != body.body_type {
-            match body.body_type {
-                BodyType::BlackHole => {
-                    attach_black_hole_remnant_components(commands, entity, mass.0);
-                }
-                BodyType::Pulsar => {
-                    if let Ok(mut cmd) = commands.get_entity(entity) {
-                        cmd.try_insert((
-                            crate::simulation::neutron_stars::PulsarGlitchState::default(),
-                            RelativisticJetState::pulsar(0.033),
-                            ElectromagneticFieldState {
-                                magnetic_field_gauss: 1.0e12,
-                                rotation_period_sec: 0.033,
-                                magnetic_inclination_rad: 0.35,
-                                jet_length_au: 0.45,
-                                synchrotron_intensity: 1.8,
-                            },
-                        ));
-                    }
-                }
-                BodyType::Magnetar => {
-                    if let Ok(mut cmd) = commands.get_entity(entity) {
-                        cmd.try_insert((
-                            crate::simulation::neutron_stars::MagnetarCrustStress::default(),
-                            ElectromagneticFieldState {
-                                magnetic_field_gauss: 1.0e15,
-                                rotation_period_sec: 5.0,
-                                magnetic_inclination_rad: 0.40,
-                                jet_length_au: 0.35,
-                                synchrotron_intensity: 2.5,
-                            },
-                        ));
-                    }
-                }
-                _ => {}
-            }
+            attach_remnant_transition_components(commands, entity, body.body_type, mass.0);
         }
 
         let mut effective_lum = lum.0;

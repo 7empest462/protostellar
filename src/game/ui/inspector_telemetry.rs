@@ -355,3 +355,68 @@ pub fn format_encounter_forecast_text(
         "🎯 FORECAST [N]: Select a body or drag Slingshot to preview encounters.".to_string()
     }
 }
+
+pub(super) fn hud_extra_block(
+    bench: Option<&crate::game::diagnostics::LivePerformanceBenchmark>,
+    hood: Option<&crate::simulation::scenarios::StellarNeighborhoodState>,
+) -> String {
+    let b = bench.map_or_default(|b| format!("\n{}", b.format_hud_summary()));
+    b + &hood.map_or_default(|n| format!("\n{}", n.format_hud_summary()))
+}
+
+pub(super) fn format_bottom_timer_text(
+    is_compact_pill: bool,
+    sim_time: &crate::simulation::resources::SimTime,
+    time_warp: &crate::simulation::resources::TimeWarp,
+) -> String {
+    let clock_str = sim_time.format_visual_clock();
+    let speed_str = time_warp.human_readable_speed();
+    if is_compact_pill {
+        return format!("⏱️ {clock_str}  [{speed_str}]  ▲");
+    }
+
+    let yr = sim_time.elapsed_years;
+    let abs_yr = yr.abs();
+    let sign = if yr < -1e-9 { "-" } else { "" };
+    let time_formatted = if abs_yr >= 1_000_000.0 {
+        format!(
+            "{sign}{:.3} Million Years ({sign}{:.4} Myr)",
+            abs_yr / 1_000_000.0,
+            abs_yr / 1_000_000.0
+        )
+    } else if abs_yr >= 1_000.0 {
+        format!(
+            "{sign}{:.1} Thousand Years ({sign}{:.2} kyr)",
+            abs_yr / 1_000.0,
+            abs_yr / 1_000.0
+        )
+    } else if abs_yr < 0.01 {
+        let total_sec = abs_yr * crate::simulation::resources::TimeWarp::SECONDS_PER_YEAR;
+        if total_sec < 60.0 {
+            format!("{sign}{total_sec:.1} Seconds")
+        } else if total_sec < 3600.0 {
+            format!(
+                "{sign}{:.1} Minutes ({sign}{total_sec:.0}s)",
+                total_sec / 60.0
+            )
+        } else if total_sec < 86400.0 * 3.5 {
+            let hours = total_sec / 3600.0;
+            format!("{sign}{hours:.1} Hours ({sign}{hours:.1}h)")
+        } else {
+            let days = abs_yr * 365.25;
+            format!("{sign}{days:.2} Days ({sign}{abs_yr:.4} yr)")
+        }
+    } else {
+        format!("{sign}{abs_yr:.2} Years")
+    };
+
+    let status_str = if time_warp.is_paused {
+        "PAUSED [Space to Resume]"
+    } else if time_warp.is_reversed {
+        "◀ REVERSING"
+    } else {
+        "▶ FLOWING"
+    };
+
+    format!("⏱️ CLOCK: {clock_str}  ({time_formatted})\nSPEED: {speed_str} | STATUS: {status_str}")
+}

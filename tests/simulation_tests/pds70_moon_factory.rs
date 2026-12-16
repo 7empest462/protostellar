@@ -152,6 +152,9 @@ fn test_pds70_spawns_resonant_giants_protomoon_and_alma_gap_subdisks() {
 #[test]
 fn test_pds70_multi_century_resonant_stability_and_organic_exomoon_nucleation() {
     let mut app = super::create_simulation_test_app();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(16),
+    ));
     app.world_mut()
         .resource_mut::<Messages<LoadScenarioEvent>>()
         .write(LoadScenarioEvent(ScenarioPreset::Pds70MoonFactory));
