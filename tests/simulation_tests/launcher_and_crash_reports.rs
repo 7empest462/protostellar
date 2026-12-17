@@ -92,6 +92,7 @@ fn safe_mode_startup_system_disables_gpu_caps_swarm_and_pauses_sim() {
         open_crash_viewer: true,
         list_crashes_and_exit: false,
         initial_scenario: None,
+        skip_menu: false,
     })
     .init_resource::<SimulationConfig>()
     .init_resource::<TimeWarp>()

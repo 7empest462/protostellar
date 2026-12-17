@@ -110,6 +110,8 @@ pub struct UiCampaignParams<'w> {
     pub failure_settings: Option<ResMut<'w, crate::simulation::probes::SpacecraftFailureSettings>>,
     pub validation_events:
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,
+    pub title_screen: Option<ResMut<'w, crate::game::ui::title_screen::TitleScreenState>>,
+    pub command_palette: Option<ResMut<'w, crate::game::ui::command_palette::CommandPaletteState>>,
 }
 
 /// Simulation resources bundle for UI action handlers.
@@ -765,6 +767,58 @@ fn handle_cycle_particle_density(toast: &mut NotificationToast, sim: &mut UiSimu
     toast.timer = 3.0;
 }
 
+fn play_ui_click_cue(
+    commands: &mut Commands,
+    audio_state: Option<&crate::game::audio::CosmicAudioState>,
+    audio_handles: Option<&crate::game::audio::CosmicAudioHandles>,
+) {
+    if let (Some(state), Some(handles)) = (audio_state, audio_handles)
+        && state.enabled
+        && let Some(ref cue) = handles.ui_click_cue
+    {
+        let vol = (state.master_volume * 0.25).clamp(0.0, 1.0);
+        commands.spawn((
+            AudioPlayer::new(cue.clone()),
+            PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(vol)),
+        ));
+    }
+}
+
+fn handle_overlay_shortcuts(
+    action: UiButtonAction,
+    campaign: &mut UiCampaignParams,
+    toast: &mut NotificationToast,
+    sim: &mut UiSimulationContext,
+) -> bool {
+    match action {
+        UiButtonAction::ToggleCommandPalette => {
+            if let Some(ref mut palette) = campaign.command_palette {
+                palette.toggle();
+            }
+            true
+        }
+        UiButtonAction::OpenTitleScreen => {
+            if let Some(ref mut ts) = campaign.title_screen {
+                ts.open();
+            }
+            true
+        }
+        UiButtonAction::CycleParticleDensity => {
+            handle_cycle_particle_density(toast, sim);
+            true
+        }
+        UiButtonAction::ClearEventLog => {
+            if let Some(ref mut log) = sim.event_log {
+                log.clear();
+            }
+            toast.message = "📡 Cosmic Event Feed Cleared".to_string();
+            toast.timer = 2.0;
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Handles interactive clicks, tab navigation, and hover highlights on all on-screen HUD buttons.
 pub fn handle_ui_button_interactions(
     mut widgets: UiButtonWidgets,
@@ -808,6 +862,9 @@ pub fn handle_ui_button_interactions(
             let is_active_selectable = match action {
                 UiButtonAction::SelectInspectorTab(tab) => {
                     *tab == core.hud_visibility.active_inspector_tab
+                }
+                UiButtonAction::SelectControlsTab(tab) => {
+                    *tab == core.hud_visibility.active_controls_tab
                 }
                 _ => false,
             };
@@ -856,18 +913,15 @@ pub fn handle_ui_button_interactions(
         }
     }
 
+    if let Some(ref mut palette) = campaign.command_palette
+        && let Some(action) = palette.pending_action.take()
+    {
+        actions_to_dispatch.push((Entity::PLACEHOLDER, action));
+    }
+
     let dispatched_any = !actions_to_dispatch.is_empty();
     for (_ent, action) in actions_to_dispatch {
-        if action == UiButtonAction::CycleParticleDensity {
-            handle_cycle_particle_density(&mut core.toast, &mut sim);
-            continue;
-        }
-        if action == UiButtonAction::ClearEventLog {
-            if let Some(ref mut log) = sim.event_log {
-                log.clear();
-            }
-            core.toast.message = "📡 Cosmic Event Feed Cleared".to_string();
-            core.toast.timer = 2.0;
+        if handle_overlay_shortcuts(action, &mut campaign, &mut core.toast, &mut sim) {
             continue;
         }
         if science_drawers::handle_science_drawer_button_action(
@@ -895,18 +949,11 @@ pub fn handle_ui_button_interactions(
     }
     let _ = star_mass;
 
-    if dispatched_any
-        && let (Some(audio_state), Some(audio_handles)) = (
+    if dispatched_any {
+        play_ui_click_cue(
+            &mut commands,
             optional.audio_state.as_deref(),
             optional.audio_handles.as_deref(),
-        )
-        && audio_state.enabled
-        && let Some(ref cue) = audio_handles.ui_click_cue
-    {
-        let vol = (audio_state.master_volume * 0.25).clamp(0.0, 1.0);
-        commands.spawn((
-            AudioPlayer::new(cue.clone()),
-            PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(vol)),
-        ));
+        );
     }
 }

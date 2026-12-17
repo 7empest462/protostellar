@@ -1,6 +1,6 @@
 use crate::simulation::geology::types::EpochTargetPlanet;
 
-use super::types::{InspectorTab, UiButtonAction};
+use super::types::{ControlsDrawerTab, InspectorTab, UiButtonAction};
 
 impl UiButtonAction {
     /// Returns the HUD hover tooltip text associated with this UI button action.
@@ -587,6 +587,27 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
                 "Switch to Fields & Relativity tab (magnetic fields, general relativity, and high-energy physics)."
             }
         },
+        UiButtonAction::SelectControlsTab(tab) => match tab {
+            ControlsDrawerTab::Tools => {
+                "Sandbox Tools: Surface Painter, Live Sliders, Laser, Detonate, Orbit Handles, Slingshot, Builder & Catalog."
+            }
+            ControlsDrawerTab::Science => {
+                "Science & Telemetry: Observatory, Telemetry Graphs, H-R Diagram, Timeline, Experiments, Epochs & Almanac."
+            }
+            ControlsDrawerTab::Visuals => {
+                "Visuals & Overlays: Gravity Well, Vectors, Constellations, Orbits, Cinema Mode, Atmospheres & Clouds."
+            }
+            ControlsDrawerTab::Campaign => {
+                "Campaign & Events: Scenarios, Campaign Chapters, Star Map, Tech Tree, Hazards, Trophies & Stellar Events."
+            }
+            ControlsDrawerTab::System => {
+                "System & Settings: Display Units, Saves, Main Menu, Body Filters, Keymap, Auto-Quality & Capture Plate."
+            }
+        },
+        UiButtonAction::ToggleCommandPalette => {
+            "[Cmd/Ctrl+K]: Open the Quick Command Palette to search and jump to any tool, panel, or scenario."
+        }
+        UiButtonAction::OpenTitleScreen => "Return to the live-backdrop Main Menu / Title Screen.",
         _ => return civilization_and_probe_tooltip(action),
     })
 }

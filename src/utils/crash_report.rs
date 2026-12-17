@@ -31,6 +31,9 @@ pub struct LaunchOptions {
     pub list_crashes_and_exit: bool,
     /// Optional initial scenario name override.
     pub initial_scenario: Option<String>,
+    /// Skip the live-backdrop Title Screen overlay on launch and enter the sandbox directly.
+    #[serde(default)]
+    pub skip_menu: bool,
 }
 
 impl LaunchOptions {
@@ -47,6 +50,7 @@ impl LaunchOptions {
                 "--safe-mode" | "--safe" => opts.safe_mode = true,
                 "--crash-viewer" | "--crashes" => opts.open_crash_viewer = true,
                 "--list-crashes" => opts.list_crashes_and_exit = true,
+                "--skip-menu" | "--no-menu" => opts.skip_menu = true,
                 _ => {
                     if let Some(name) = arg.strip_prefix("--scenario=")
                         && !name.is_empty()

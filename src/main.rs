@@ -61,8 +61,14 @@ fn main() {
         "PROTOSTELLAR // Solar System Formation Simulator"
     };
 
+    let title_screen_state =
+        protostellar::game::ui::title_screen::TitleScreenState::for_desktop_launch(
+            launch_options.skip_menu || launch_options.initial_scenario.is_some(),
+        );
+
     App::new()
         .insert_resource(launch_options)
+        .insert_resource(title_screen_state)
         // Project-wide error policy: downgrade all entity-command errors (e.g. inserting
         // on a just-despawned entity) to DEBUG instead of panicking or polluting the console.
         .insert_resource(FallbackErrorHandler(protostellar_error_handler))

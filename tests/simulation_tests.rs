@@ -194,6 +194,8 @@ mod slingshot;
 mod space_weather;
 #[path = "simulation_tests/stage1_hardening.rs"]
 mod stage1_hardening;
+#[path = "simulation_tests/stage1_ux_polish.rs"]
+mod stage1_ux_polish;
 #[path = "simulation_tests/stage2_hardening.rs"]
 mod stage2_hardening;
 #[path = "simulation_tests/stage2_shaders.rs"]

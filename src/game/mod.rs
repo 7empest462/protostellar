@@ -20,46 +20,55 @@ use crate::game::ui::*;
 
 pub struct GamePlugin;
 
+fn init_game_resources(app: &mut App) {
+    app.init_state::<SystemPhase>()
+        .init_resource::<PhaseManager>()
+        .init_resource::<phases::GlobalTrophies>()
+        .init_resource::<LateHeavyBombardmentState>()
+        .init_resource::<crate::simulation::accretion::TheiaImpactState>()
+        .init_resource::<QuickBarState>()
+        .init_resource::<PlanetBuilderState>()
+        .init_resource::<TelemetryPanelState>()
+        .init_resource::<crate::game::ui::types::TrophiesPanelState>()
+        .init_resource::<crate::game::ui::types::TechTreePanelState>()
+        .init_resource::<crate::game::ui::types::CampaignPanelState>()
+        .init_resource::<crate::game::ui::hazards_panel::HazardsPanelState>()
+        .init_resource::<crate::game::ui::types::HrDiagramPanelState>()
+        .init_resource::<crate::game::ui::SavesPanelState>()
+        .init_resource::<HudVisibilityState>()
+        .init_resource::<CosmicEventLog>()
+        .init_resource::<CosmicAudioState>()
+        .init_resource::<CosmicAudioHandles>()
+        .init_resource::<GwChirpSynthState>()
+        .init_resource::<crate::rendering::camera_bookmarks::CameraBookmarksState>()
+        .init_resource::<crate::game::ui::BodyFilterAndOrbitGroupState>()
+        .init_resource::<crate::game::ui::GuidedTutorialState>()
+        .init_resource::<crate::game::diagnostics::LivePerformanceBenchmark>()
+        .init_resource::<crate::rendering::capture::PublicationCaptureSettings>()
+        .init_resource::<crate::game::ui::crash_viewer::CrashViewerPanelState>()
+        .init_resource::<crate::game::ui::settings_panel::UserDisplaySettings>()
+        .init_resource::<crate::game::ui::neighborhood_panel::NeighborhoodPanelState>()
+        .init_resource::<crate::game::ui::catalog_panel::CatalogPanelState>()
+        .init_resource::<crate::game::ui::sliders::LiveSlidersPanelState>()
+        .init_resource::<crate::game::ui::surface_painter_panel::SurfacePainterPanelState>()
+        .init_resource::<crate::game::ui::window_frame::WindowDragState>()
+        .init_resource::<crate::game::ui::title_screen::TitleScreenState>()
+        .init_resource::<crate::game::ui::command_palette::CommandPaletteState>()
+        .init_resource::<crate::game::ui::command_palette::ScenarioTransitionFade>()
+        .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
+        .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>();
+}
+
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
-        app.init_state::<SystemPhase>()
-            .init_resource::<PhaseManager>()
-            .init_resource::<phases::GlobalTrophies>()
-            .init_resource::<LateHeavyBombardmentState>()
-            .init_resource::<crate::simulation::accretion::TheiaImpactState>()
-            .init_resource::<QuickBarState>()
-            .init_resource::<PlanetBuilderState>()
-            .init_resource::<TelemetryPanelState>()
-            .init_resource::<crate::game::ui::types::TrophiesPanelState>()
-            .init_resource::<crate::game::ui::types::TechTreePanelState>()
-            .init_resource::<crate::game::ui::types::CampaignPanelState>()
-            .init_resource::<crate::game::ui::hazards_panel::HazardsPanelState>()
-            .init_resource::<crate::game::ui::types::HrDiagramPanelState>()
-            .init_resource::<crate::game::ui::SavesPanelState>()
-            .init_resource::<HudVisibilityState>()
-            .init_resource::<CosmicEventLog>()
-            .init_resource::<CosmicAudioState>()
-            .init_resource::<CosmicAudioHandles>()
-            .init_resource::<GwChirpSynthState>()
-            .init_resource::<crate::rendering::camera_bookmarks::CameraBookmarksState>()
-            .init_resource::<crate::game::ui::BodyFilterAndOrbitGroupState>()
-            .init_resource::<crate::game::ui::GuidedTutorialState>()
-            .init_resource::<crate::game::diagnostics::LivePerformanceBenchmark>()
-            .init_resource::<crate::rendering::capture::PublicationCaptureSettings>()
-            .init_resource::<crate::game::ui::crash_viewer::CrashViewerPanelState>()
-            .init_resource::<crate::game::ui::settings_panel::UserDisplaySettings>()
-            .init_resource::<crate::game::ui::neighborhood_panel::NeighborhoodPanelState>()
-            .init_resource::<crate::game::ui::catalog_panel::CatalogPanelState>()
-            .init_resource::<crate::game::ui::sliders::LiveSlidersPanelState>()
-            .init_resource::<crate::game::ui::surface_painter_panel::SurfacePainterPanelState>()
-            .init_resource::<crate::game::ui::window_frame::WindowDragState>()
-            .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
-            .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>()
-            .add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
+        init_game_resources(app);
+        app.add_plugins((SciFiUiThemePlugin, ModernHudWidgetsPlugin))
             .add_systems(
                 Startup,
                 (
                     setup_hud,
+                    crate::game::ui::title_screen::spawn_title_screen_overlay,
+                    crate::game::ui::command_palette::spawn_command_palette_and_transition_overlay,
                     setup_cosmic_audio_assets,
                     crate::game::ui::crash_viewer::apply_safe_mode_launch_options_system,
                 ),
@@ -74,6 +83,11 @@ impl Plugin for GamePlugin {
                     handle_slingshot_input,
                     ui::interstellar_controls::handle_megastructure_and_interstellar_buttons
                         .before(handle_ui_button_interactions),
+                    crate::game::ui::command_palette::update_command_palette_system
+                        .before(handle_ui_button_interactions),
+                    crate::game::ui::title_screen::update_title_screen_system
+                        .before(crate::rendering::camera::update_pan_orbit_camera),
+                    crate::game::ui::command_palette::update_scenario_transition_fade_system,
                     handle_ui_button_interactions
                         .before(crate::rendering::camera::update_pan_orbit_camera),
                     update_quick_body_selector_bar.after(handle_ui_button_interactions),

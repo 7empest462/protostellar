@@ -173,6 +173,10 @@ pub fn handle_panel_toggle_action(
             hud_visibility.active_inspector_tab = *tab;
             true
         }
+        UiButtonAction::SelectControlsTab(tab) => {
+            hud_visibility.active_controls_tab = *tab;
+            true
+        }
         _ => false,
     }
 }

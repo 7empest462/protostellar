@@ -6,10 +6,11 @@ use crate::simulation::components::{BodyType, CelestialBody, CentralStar};
 use crate::simulation::resources::PlayerInteractionState;
 
 use super::types::{
-    CosmicEventLog, HrDiagramPanel, HrDiagramPanelState, HudButton, HudDynamicText,
-    HudPanelElement, HudVisibilityState, InspectorExoticHeader, InspectorSection, InspectorTab,
-    PlanetBuilderPanel, PlanetBuilderState, QuickBarButtonBaseColor, QuickBarScrollViewport,
-    QuickBarState, QuickBodySelectorBar, TelemetryGraphPanel, TelemetryPanelState, UiButtonAction,
+    ControlsDrawerTab, ControlsDrawerTabPage, CosmicEventLog, HrDiagramPanel, HrDiagramPanelState,
+    HudButton, HudDynamicText, HudPanelElement, HudVisibilityState, InspectorExoticHeader,
+    InspectorSection, InspectorTab, PlanetBuilderPanel, PlanetBuilderState,
+    QuickBarButtonBaseColor, QuickBarScrollViewport, QuickBarState, QuickBodySelectorBar,
+    TelemetryGraphPanel, TelemetryPanelState, UiButtonAction,
 };
 use crate::simulation::resources::{
     DiagnosticOverlayMode, HabitableZoneConfig, LagrangeOverlayConfig, SimulationConfig,
@@ -34,6 +35,7 @@ pub fn update_hud_visibility(
         Option<Res<crate::game::audio::CosmicAudioState>>,
         Option<Res<QuickBarState>>,
         Option<Res<CosmicEventLog>>,
+        Option<Res<crate::game::ui::title_screen::TitleScreenState>>,
     ),
     mut panel_nodes: ParamSet<(
         Query<(&mut Node, &HudPanelElement)>,
@@ -42,6 +44,7 @@ pub fn update_hud_visibility(
         Query<&mut Node, With<HrDiagramPanel>>,
         Query<&mut Node, With<QuickBarScrollViewport>>,
         Query<&mut Node, With<QuickBodySelectorBar>>,
+        Query<(&mut Node, &ControlsDrawerTabPage)>,
     )>,
     mut text_query: Query<(&mut Text, Option<&mut TextColor>, &HudDynamicText)>,
     names_query: Query<&CelestialBody>,
@@ -56,16 +59,20 @@ pub fn update_hud_visibility(
         With<HudButton>,
     >,
 ) {
-    let (opt_config, opt_audio, opt_quick_bar, opt_event_log) = opt_misc;
+    let (opt_config, opt_audio, opt_quick_bar, opt_event_log, opt_title_screen) = opt_misc;
+    let hide_hud = hud_visibility.is_full_screen_clean
+        || opt_title_screen.as_deref().is_some_and(|ts| ts.visible);
 
     update_panel_nodes(
         &mut panel_nodes.p0(),
         &hud_visibility,
+        hide_hud,
         &builder_state,
         &telemetry_state,
         opt_hr_state.as_deref(),
         opt_quick_bar.as_deref(),
     );
+    update_controls_tab_pages(&mut panel_nodes.p6(), hud_visibility.active_controls_tab);
     update_quick_bar_viewport_layout(&mut panel_nodes.p4(), opt_quick_bar.as_deref());
     update_quick_bar_wrap_layout(&mut panel_nodes.p5(), opt_quick_bar.as_deref());
     update_builder_drawer(&mut panel_nodes.p1(), &builder_state);
@@ -87,7 +94,27 @@ pub fn update_hud_visibility(
         opt_audio.as_deref(),
         opt_event_log.as_deref(),
     );
-    update_inspector_tab_highlights(&mut tab_buttons_query, hud_visibility.active_inspector_tab);
+    update_inspector_tab_highlights(
+        &mut tab_buttons_query,
+        hud_visibility.active_inspector_tab,
+        hud_visibility.active_controls_tab,
+    );
+}
+
+fn update_controls_tab_pages(
+    pages: &mut Query<(&mut Node, &ControlsDrawerTabPage)>,
+    active_tab: ControlsDrawerTab,
+) {
+    for (mut node, page) in pages.iter_mut() {
+        let target = if page.0 == active_tab {
+            Display::Grid
+        } else {
+            Display::None
+        };
+        if node.display != target {
+            node.display = target;
+        }
+    }
 }
 
 fn update_inspector_tab_highlights(
@@ -101,10 +128,16 @@ fn update_inspector_tab_highlights(
         With<HudButton>,
     >,
     active_tab: InspectorTab,
+    active_controls_tab: ControlsDrawerTab,
 ) {
     for (action, base, mut bg, mut border) in tab_query.iter_mut() {
-        if let UiButtonAction::SelectInspectorTab(tab) = action {
-            let (target_bg, target_border) = if *tab == active_tab {
+        let is_selected = match action {
+            UiButtonAction::SelectInspectorTab(tab) => Some(*tab == active_tab),
+            UiButtonAction::SelectControlsTab(tab) => Some(*tab == active_controls_tab),
+            _ => None,
+        };
+        if let Some(selected) = is_selected {
+            let (target_bg, target_border) = if selected {
                 (
                     BackgroundColor(Color::srgba(0.08, 0.28, 0.42, 0.95)),
                     BorderColor::all(Color::srgb(0.3, 1.0, 1.0)),
@@ -125,6 +158,7 @@ fn update_inspector_tab_highlights(
 fn update_panel_nodes(
     panels_query: &mut Query<(&mut Node, &HudPanelElement)>,
     hud_visibility: &HudVisibilityState,
+    hide_hud: bool,
     builder_state: &PlanetBuilderState,
     telemetry_state: &TelemetryPanelState,
     hr_state: Option<&HrDiagramPanelState>,
@@ -142,7 +176,7 @@ fn update_panel_nodes(
             | HudPanelElement::HabitableZoneBadge
             | HudPanelElement::AtmospheresBadge
             | HudPanelElement::CloudsBadge
-            | HudPanelElement::AudioMuteBadge => flex_or_none(!hud_visibility.is_full_screen_clean),
+            | HudPanelElement::AudioMuteBadge => flex_or_none(!hide_hud),
             HudPanelElement::TopLeftPanel => flex_or_none(!hud_visibility.top_left_minimized),
             HudPanelElement::TopLeftPill => flex_or_none(hud_visibility.top_left_minimized),
             HudPanelElement::TopRightPanel => flex_or_none(!hud_visibility.top_right_minimized),

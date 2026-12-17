@@ -225,6 +225,42 @@ pub enum InspectorTab {
     RelativityFields,
 }
 
+/// Active category tab in the top-right `CONTROLS & VIEWS` drawer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ControlsDrawerTab {
+    #[default]
+    Tools,
+    Science,
+    Visuals,
+    Campaign,
+    System,
+}
+
+impl ControlsDrawerTab {
+    pub const ALL: [Self; 5] = [
+        Self::Tools,
+        Self::Science,
+        Self::Visuals,
+        Self::Campaign,
+        Self::System,
+    ];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Tools => "Tools",
+            Self::Science => "Science",
+            Self::Visuals => "Visuals",
+            Self::Campaign => "Campaign",
+            Self::System => "System",
+        }
+    }
+}
+
+/// Marker tagging each category grid page inside the `CONTROLS & VIEWS` drawer.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ControlsDrawerTabPage(pub ControlsDrawerTab);
+
 /// Global visibility and panel collapse states for the HUD overlay.
 #[derive(Resource, Debug, Clone)]
 pub struct HudVisibilityState {
@@ -256,6 +292,8 @@ pub struct HudVisibilityState {
     pub saved_overlay_mode: Option<crate::simulation::resources::DiagnosticOverlayMode>,
     /// Currently active tab in the bottom-left Target Inspector.
     pub active_inspector_tab: InspectorTab,
+    /// Currently active category tab in the top-right `CONTROLS & VIEWS` drawer.
+    pub active_controls_tab: ControlsDrawerTab,
 }
 
 impl Default for HudVisibilityState {
@@ -275,6 +313,7 @@ impl Default for HudVisibilityState {
             saved_orbit_mode: None,
             saved_overlay_mode: None,
             active_inspector_tab: InspectorTab::Overview,
+            active_controls_tab: ControlsDrawerTab::Tools,
         }
     }
 }
@@ -733,8 +772,11 @@ pub enum UiButtonAction {
     ToggleEventFeed,
     JumpToEvent(Option<Entity>),
     ClearEventLog,
-    // Inspector Tab Switching
+    // Inspector & Controls Drawer Tab Switching
     SelectInspectorTab(InspectorTab),
+    SelectControlsTab(ControlsDrawerTab),
+    ToggleCommandPalette,
+    OpenTitleScreen,
     // Live Benchmarks, Auto-Quality Governor & Publication Capture (M27)
     ToggleAutoQualityGovernor,
     CapturePublicationFrame,

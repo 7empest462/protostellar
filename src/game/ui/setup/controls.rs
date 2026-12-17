@@ -71,28 +71,51 @@ pub(crate) fn spawn_top_controls_card(right_row: &mut ChildSpawnerCommands) {
                         },
                         TextColor(Color::srgb(0.4, 0.75, 1.0)),
                     ));
-                    create_compact_button(
-                        hdr,
-                        UiButtonAction::ToggleTopControlsPanel,
-                        "🗕",
-                        Color::srgba(0.14, 0.08, 0.16, 0.85),
-                        Color::srgb(0.9, 0.4, 0.6),
-                    );
+                    hdr.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(3.0),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
+                    .with_children(|actions| {
+                        create_compact_button(
+                            actions,
+                            UiButtonAction::ToggleCommandPalette,
+                            "🔍 [K]",
+                            Color::srgba(0.06, 0.16, 0.28, 0.90),
+                            Color::srgb(0.55, 0.92, 1.0),
+                        );
+                        create_compact_button(
+                            actions,
+                            UiButtonAction::ToggleTopControlsPanel,
+                            "🗕",
+                            Color::srgba(0.14, 0.08, 0.16, 0.85),
+                            Color::srgb(0.9, 0.4, 0.6),
+                        );
+                    });
                 });
 
-                card.spawn(Node {
-                    display: Display::Grid,
-                    grid_template_columns: RepeatedGridTrack::flex(2, 1.0),
-                    column_gap: Val::Px(4.0),
-                    row_gap: Val::Px(3.0),
-                    width: Val::Px(326.0),
-                    align_items: AlignItems::Stretch,
-                    ..default()
-                })
-                .with_children(|grid| {
-                    spawn_main_tool_shortcuts(grid);
-                    spawn_view_mode_badges(grid);
-                });
+                spawn_controls_tab_bar(card);
+                spawn_controls_tab_page(card, ControlsDrawerTab::Tools, TOOLS_TAB_BUTTONS, false);
+                spawn_controls_tab_page(
+                    card,
+                    ControlsDrawerTab::Science,
+                    SCIENCE_TAB_BUTTONS,
+                    false,
+                );
+                spawn_controls_tab_page(
+                    card,
+                    ControlsDrawerTab::Visuals,
+                    VISUALS_TAB_BUTTONS,
+                    true,
+                );
+                spawn_controls_tab_page(
+                    card,
+                    ControlsDrawerTab::Campaign,
+                    CAMPAIGN_TAB_BUTTONS,
+                    false,
+                );
+                spawn_controls_tab_page(card, ControlsDrawerTab::System, SYSTEM_TAB_BUTTONS, false);
 
                 // Dedicated named save slot and clipboard system seed exchange row
                 spawn_save_slot_row(card);
@@ -170,331 +193,380 @@ fn spawn_save_slot_row(card: &mut ChildSpawnerCommands) {
     });
 }
 
-fn spawn_science_drawer_shortcuts(col: &mut ChildSpawnerCommands) {
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleTelemetryPanel,
-        "📈 Telemetry [F10]",
-        Color::srgba(0.05, 0.18, 0.15, 0.90),
-        Color::srgb(0.35, 0.95, 0.70),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleHrDiagram,
-        "🌟 H-R Diagram [Shift-R]",
-        Color::srgba(0.20, 0.12, 0.04, 0.90),
-        Color::srgb(1.0, 0.80, 0.35),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleObservatoryPanel,
-        "🔭 Observatory [Shift-B]",
-        Color::srgba(0.04, 0.16, 0.24, 0.90),
-        Color::srgb(0.40, 0.90, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleTimelinePanel,
-        "🌳 Timeline [Shift-Y]",
-        Color::srgba(0.05, 0.20, 0.17, 0.90),
-        Color::srgb(0.40, 0.92, 0.78),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleExperimentEditorPanel,
-        "🧪 Experiments [Shift-G]",
-        Color::srgba(0.14, 0.08, 0.24, 0.90),
-        Color::srgb(0.80, 0.58, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleGalaxyMapPanel,
-        "🌌 Star Map [Shift-J]",
-        Color::srgba(0.06, 0.14, 0.28, 0.90),
-        Color::srgb(0.55, 0.85, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleTutorialBanner,
-        "🎓 Guided Missions",
-        Color::srgba(0.05, 0.20, 0.18, 0.90),
-        Color::srgb(0.42, 0.94, 0.82),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::CycleBodyFilterGroup,
-        "🔍 Filter Bodies",
-        Color::srgba(0.10, 0.14, 0.24, 0.90),
-        Color::srgb(0.68, 0.84, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::CycleKeymapProfile,
-        "⌨️ Keymap Preset",
-        Color::srgba(0.14, 0.12, 0.22, 0.90),
-        Color::srgb(0.80, 0.72, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleAutoQualityGovernor,
-        "⚡ Auto-Qual",
-        Color::srgba(0.08, 0.18, 0.12, 0.90),
-        Color::srgb(0.48, 0.95, 0.62),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::CapturePublicationFrame,
-        "📸 Capture Plate",
-        Color::srgba(0.10, 0.16, 0.26, 0.90),
-        Color::srgb(0.55, 0.90, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::TogglePublicationScaleBar,
-        "📏 Scale Bar",
-        Color::srgba(0.10, 0.14, 0.22, 0.90),
-        Color::srgb(0.68, 0.88, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleCrashViewerPanel,
-        "🩺 Crash Reports",
-        Color::srgba(0.22, 0.10, 0.08, 0.90),
-        Color::srgb(1.0, 0.68, 0.55),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::CycleProbeMissionPreset,
-        "🛰️ Mission Plan",
-        Color::srgba(0.06, 0.16, 0.26, 0.90),
-        Color::srgb(0.45, 0.92, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ExportProbeMissionReport,
-        "📋 Mission Report",
-        Color::srgba(0.06, 0.20, 0.16, 0.90),
-        Color::srgb(0.48, 0.96, 0.78),
-    );
+fn spawn_controls_tab_bar(card: &mut ChildSpawnerCommands) {
+    card.spawn(Node {
+        display: Display::Grid,
+        grid_template_columns: RepeatedGridTrack::flex(5, 1.0),
+        column_gap: Val::Px(3.0),
+        width: Val::Px(326.0),
+        margin: UiRect::bottom(Val::Px(5.0)),
+        ..default()
+    })
+    .with_children(|bar| {
+        for tab in ControlsDrawerTab::ALL {
+            let base_bg = Color::srgba(0.05, 0.10, 0.18, 0.90);
+            let base_border = Color::srgba(0.24, 0.50, 0.78, 0.60);
+            bar.spawn((
+                HudButton,
+                UiButtonAction::SelectControlsTab(tab),
+                QuickBarButtonBaseColor {
+                    bg: base_bg,
+                    border: base_border,
+                },
+                Node {
+                    padding: UiRect::axes(Val::Px(3.0), Val::Px(4.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(base_bg),
+                BorderColor::all(base_border),
+            ))
+            .with_children(|btn| {
+                btn.spawn((
+                    Text::new(tab.label()),
+                    TextFont {
+                        font: hud_font_source(),
+                        font_size: FontSize::Px(9.5),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.75, 0.92, 1.0)),
+                    Pickable::IGNORE,
+                ));
+            });
+        }
+    });
 }
 
-fn spawn_sandbox_overlay_shortcuts(col: &mut ChildSpawnerCommands) {
-    const BUTTONS: &[(UiButtonAction, &str, Color, Color)] = &[
-        (
-            UiButtonAction::ToggleNeighborhoodPanel,
-            "🌠 Neighborhood",
-            Color::srgba(0.14, 0.08, 0.22, 0.90),
-            Color::srgb(0.85, 0.70, 1.0),
-        ),
-        (
-            UiButtonAction::ToggleGravityWellOverlay,
-            "🕸️ Gravity Well",
-            Color::srgba(0.08, 0.12, 0.24, 0.90),
-            Color::srgb(0.45, 0.80, 1.0),
-        ),
-        (
-            UiButtonAction::TogglePhysicsVectorsOverlay,
-            "➡️ Vectors",
-            Color::srgba(0.16, 0.10, 0.06, 0.90),
-            Color::srgb(1.0, 0.72, 0.35),
-        ),
-        (
-            UiButtonAction::ToggleSurfaceLaser,
-            "🔦 Laser",
-            Color::srgba(0.24, 0.08, 0.04, 0.90),
-            Color::srgb(1.0, 0.50, 0.25),
-        ),
-        (
-            UiButtonAction::FragmentSelectedBody,
-            "💥 Detonate",
-            Color::srgba(0.26, 0.06, 0.08, 0.90),
-            Color::srgb(1.0, 0.38, 0.38),
-        ),
-        (
-            UiButtonAction::ToggleOrbitShaperHandles,
-            "🛸 Orbit Handles",
-            Color::srgba(0.12, 0.08, 0.22, 0.90),
-            Color::srgb(0.88, 0.55, 1.0),
-        ),
-        (
-            UiButtonAction::CycleSurfacePaintBrush,
-            "🖌️ Brush",
-            Color::srgba(0.06, 0.16, 0.20, 0.90),
-            Color::srgb(0.45, 0.92, 0.96),
-        ),
-        (
-            UiButtonAction::ApplySurfacePaintBrush,
-            "🎨 Paint",
-            Color::srgba(0.08, 0.20, 0.12, 0.90),
-            Color::srgb(0.50, 0.96, 0.65),
-        ),
-        (
-            UiButtonAction::ToggleCatalogPanel,
-            "📚 Catalog & 1:1",
-            Color::srgba(0.06, 0.16, 0.24, 0.92),
-            Color::srgb(0.50, 0.92, 1.0),
-        ),
-        (
-            UiButtonAction::ToggleLiveSlidersPanel,
-            "🎛️ Sliders",
-            Color::srgba(0.08, 0.18, 0.22, 0.92),
-            Color::srgb(0.45, 0.96, 0.85),
-        ),
-        (
-            UiButtonAction::CycleSolarAlmanacDate,
-            "📅 Almanac",
-            Color::srgba(0.14, 0.14, 0.06, 0.92),
-            Color::srgb(1.0, 0.88, 0.45),
-        ),
-        (
-            UiButtonAction::ToggleConstellationsOverlay,
-            "✨ Constellations",
-            Color::srgba(0.08, 0.10, 0.22, 0.92),
-            Color::srgb(0.65, 0.82, 1.0),
-        ),
-    ];
-    for &(action, label, bg, fg) in BUTTONS {
-        create_compact_button(col, action, label, bg, fg);
-    }
+fn spawn_controls_tab_page(
+    card: &mut ChildSpawnerCommands,
+    tab: ControlsDrawerTab,
+    buttons: &[(UiButtonAction, &str, Color, Color)],
+    include_view_badges: bool,
+) {
+    card.spawn((
+        ControlsDrawerTabPage(tab),
+        Node {
+            display: if tab == ControlsDrawerTab::Tools {
+                Display::Grid
+            } else {
+                Display::None
+            },
+            grid_template_columns: RepeatedGridTrack::flex(2, 1.0),
+            column_gap: Val::Px(4.0),
+            row_gap: Val::Px(3.0),
+            width: Val::Px(326.0),
+            align_items: AlignItems::Stretch,
+            ..default()
+        },
+    ))
+    .with_children(|col| {
+        for &(action, label, bg, fg) in buttons {
+            create_compact_button(col, action, label, bg, fg);
+        }
+        if include_view_badges {
+            spawn_view_mode_badges(col);
+        }
+    });
 }
 
-fn spawn_main_tool_shortcuts(col: &mut ChildSpawnerCommands) {
-    spawn_sandbox_overlay_shortcuts(col);
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleSettingsPanel,
-        "⚙️ Settings",
-        Color::srgba(0.08, 0.16, 0.24, 0.92),
-        Color::srgb(0.60, 0.92, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleScenariosPanel,
-        "🌌 Scenarios",
-        Color::srgba(0.12, 0.06, 0.20, 0.90),
-        Color::srgb(0.75, 0.45, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::TogglePlanetBuilder,
-        "🪐 Builder [P]",
-        Color::srgba(0.08, 0.18, 0.30, 0.90),
-        Color::srgb(0.40, 0.85, 1.0),
-    );
-    spawn_science_drawer_shortcuts(col);
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleTrophiesPanel,
-        "🏆 Trophies",
-        Color::srgba(0.20, 0.15, 0.05, 0.90),
-        Color::srgb(0.95, 0.75, 0.25),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleTechTreePanel,
-        "🔬 Tech [Shift-T]",
-        Color::srgba(0.06, 0.16, 0.28, 0.90),
-        Color::srgb(0.35, 0.85, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleCampaignPanel,
-        "🎯 Campaign [Shift-M]",
-        Color::srgba(0.20, 0.08, 0.28, 0.90),
-        Color::srgb(0.95, 0.50, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleHazardsPanel,
-        "⚡ Hazards [Shift-H]",
-        Color::srgba(0.24, 0.10, 0.04, 0.90),
-        Color::srgb(1.0, 0.60, 0.25),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleEpochScrubberPanel,
-        "⏳ Epochs [F11]",
-        Color::srgba(0.18, 0.14, 0.05, 0.90),
-        Color::srgb(1.0, 0.85, 0.40),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::TriggerLhb,
-        "☄️ LHB [G]",
-        Color::srgba(0.24, 0.12, 0.04, 0.90),
-        Color::srgb(1.0, 0.65, 0.20),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::TriggerBlowoutCocoon,
-        "💥 Blowout [B]",
-        Color::srgba(0.26, 0.08, 0.22, 0.90),
-        Color::srgb(1.0, 0.45, 0.95),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::ToggleSuperEddington,
-        "⚡ Accrete [X]",
-        Color::srgba(0.24, 0.06, 0.08, 0.90),
-        Color::srgb(1.0, 0.40, 0.50),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::AccelerateInspiral,
-        "⚡ Inspiral",
-        Color::srgba(0.18, 0.08, 0.24, 0.90),
-        Color::srgb(0.85, 0.50, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::TriggerCoronalMassEjection,
-        "⚡ Flare",
-        Color::srgba(0.28, 0.14, 0.02, 0.90),
-        Color::srgb(1.0, 0.70, 0.15),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::SpawnInfallPop3Star,
-        "🌟 Pop-III [T]",
-        Color::srgba(0.08, 0.16, 0.28, 0.90),
-        Color::srgb(0.40, 0.85, 1.0),
-    );
-    create_compact_button(
-        col,
-        UiButtonAction::TriggerGmcSupernovaShock,
-        "💥 Supernova",
-        Color::srgba(0.28, 0.08, 0.08, 0.90),
-        Color::srgb(1.0, 0.45, 0.30),
-    );
-    create_compact_button(
-        col,
+const TOOLS_TAB_BUTTONS: &[(UiButtonAction, &str, Color, Color)] = &[
+    (
+        UiButtonAction::ApplySurfacePaintBrush,
+        "🎨 Paint",
+        Color::srgba(0.08, 0.20, 0.12, 0.90),
+        Color::srgb(0.50, 0.96, 0.65),
+    ),
+    (
+        UiButtonAction::CycleSurfacePaintBrush,
+        "🖌️ Brush",
+        Color::srgba(0.06, 0.16, 0.20, 0.90),
+        Color::srgb(0.45, 0.92, 0.96),
+    ),
+    (
+        UiButtonAction::ToggleLiveSlidersPanel,
+        "🎛️ Sliders",
+        Color::srgba(0.08, 0.18, 0.22, 0.92),
+        Color::srgb(0.45, 0.96, 0.85),
+    ),
+    (
+        UiButtonAction::ToggleSurfaceLaser,
+        "🔦 Laser",
+        Color::srgba(0.24, 0.08, 0.04, 0.90),
+        Color::srgb(1.0, 0.50, 0.25),
+    ),
+    (
+        UiButtonAction::FragmentSelectedBody,
+        "💥 Detonate",
+        Color::srgba(0.26, 0.06, 0.08, 0.90),
+        Color::srgb(1.0, 0.38, 0.38),
+    ),
+    (
+        UiButtonAction::ToggleOrbitShaperHandles,
+        "🛸 Orbit Handles",
+        Color::srgba(0.12, 0.08, 0.22, 0.90),
+        Color::srgb(0.88, 0.55, 1.0),
+    ),
+    (
         UiButtonAction::ToggleSlingshotMode,
         "🎯 Slingshot [K]",
         Color::srgba(0.20, 0.10, 0.04, 0.90),
         Color::srgb(1.0, 0.75, 0.30),
-    );
-    create_compact_button(
-        col,
+    ),
+    (
+        UiButtonAction::TogglePlanetBuilder,
+        "🪐 Builder [P]",
+        Color::srgba(0.08, 0.18, 0.30, 0.90),
+        Color::srgb(0.40, 0.85, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleCatalogPanel,
+        "📚 Catalog & 1:1",
+        Color::srgba(0.06, 0.16, 0.24, 0.92),
+        Color::srgb(0.50, 0.92, 1.0),
+    ),
+];
+
+const SCIENCE_TAB_BUTTONS: &[(UiButtonAction, &str, Color, Color)] = &[
+    (
+        UiButtonAction::ToggleObservatoryPanel,
+        "🔭 Observatory [Shift-B]",
+        Color::srgba(0.04, 0.16, 0.24, 0.90),
+        Color::srgb(0.40, 0.90, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleTelemetryPanel,
+        "📈 Telemetry [F10]",
+        Color::srgba(0.05, 0.18, 0.15, 0.90),
+        Color::srgb(0.35, 0.95, 0.70),
+    ),
+    (
+        UiButtonAction::ToggleHrDiagram,
+        "🌟 H-R Diagram [Shift-R]",
+        Color::srgba(0.20, 0.12, 0.04, 0.90),
+        Color::srgb(1.0, 0.80, 0.35),
+    ),
+    (
+        UiButtonAction::ToggleTimelinePanel,
+        "🌳 Timeline [Shift-Y]",
+        Color::srgba(0.05, 0.20, 0.17, 0.90),
+        Color::srgb(0.40, 0.92, 0.78),
+    ),
+    (
+        UiButtonAction::ToggleExperimentEditorPanel,
+        "🧪 Experiments [Shift-G]",
+        Color::srgba(0.14, 0.08, 0.24, 0.90),
+        Color::srgb(0.80, 0.58, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleEpochScrubberPanel,
+        "⏳ Epochs [F11]",
+        Color::srgba(0.18, 0.14, 0.05, 0.90),
+        Color::srgb(1.0, 0.85, 0.40),
+    ),
+    (
+        UiButtonAction::CycleSolarAlmanacDate,
+        "📅 Almanac",
+        Color::srgba(0.14, 0.14, 0.06, 0.92),
+        Color::srgb(1.0, 0.88, 0.45),
+    ),
+    (
+        UiButtonAction::CycleProbeMissionPreset,
+        "🛰️ Mission Plan",
+        Color::srgba(0.06, 0.16, 0.26, 0.90),
+        Color::srgb(0.45, 0.92, 1.0),
+    ),
+    (
+        UiButtonAction::ExportProbeMissionReport,
+        "📋 Mission Report",
+        Color::srgba(0.06, 0.20, 0.16, 0.90),
+        Color::srgb(0.48, 0.96, 0.78),
+    ),
+];
+
+const VISUALS_TAB_BUTTONS: &[(UiButtonAction, &str, Color, Color)] = &[
+    (
+        UiButtonAction::ToggleGravityWellOverlay,
+        "🕸️ Gravity Well",
+        Color::srgba(0.08, 0.12, 0.24, 0.90),
+        Color::srgb(0.45, 0.80, 1.0),
+    ),
+    (
+        UiButtonAction::TogglePhysicsVectorsOverlay,
+        "➡️ Vectors",
+        Color::srgba(0.16, 0.10, 0.06, 0.90),
+        Color::srgb(1.0, 0.72, 0.35),
+    ),
+    (
+        UiButtonAction::ToggleConstellationsOverlay,
+        "✨ Constellations",
+        Color::srgba(0.08, 0.10, 0.22, 0.92),
+        Color::srgb(0.65, 0.82, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleNeighborhoodPanel,
+        "🌠 Neighborhood",
+        Color::srgba(0.14, 0.08, 0.22, 0.90),
+        Color::srgb(0.85, 0.70, 1.0),
+    ),
+];
+
+const CAMPAIGN_TAB_BUTTONS: &[(UiButtonAction, &str, Color, Color)] = &[
+    (
+        UiButtonAction::ToggleScenariosPanel,
+        "🌌 Scenarios",
+        Color::srgba(0.12, 0.06, 0.20, 0.90),
+        Color::srgb(0.75, 0.45, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleCampaignPanel,
+        "🎯 Campaign [Shift-M]",
+        Color::srgba(0.20, 0.08, 0.28, 0.90),
+        Color::srgb(0.95, 0.50, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleGalaxyMapPanel,
+        "🌌 Star Map [Shift-J]",
+        Color::srgba(0.06, 0.14, 0.28, 0.90),
+        Color::srgb(0.55, 0.85, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleTechTreePanel,
+        "🔬 Tech [Shift-T]",
+        Color::srgba(0.06, 0.16, 0.28, 0.90),
+        Color::srgb(0.35, 0.85, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleHazardsPanel,
+        "⚡ Hazards [Shift-H]",
+        Color::srgba(0.24, 0.10, 0.04, 0.90),
+        Color::srgb(1.0, 0.60, 0.25),
+    ),
+    (
+        UiButtonAction::ToggleTrophiesPanel,
+        "🏆 Trophies",
+        Color::srgba(0.20, 0.15, 0.05, 0.90),
+        Color::srgb(0.95, 0.75, 0.25),
+    ),
+    (
+        UiButtonAction::ToggleTutorialBanner,
+        "🎓 Guided Missions",
+        Color::srgba(0.05, 0.20, 0.18, 0.90),
+        Color::srgb(0.42, 0.94, 0.82),
+    ),
+    (
+        UiButtonAction::TriggerLhb,
+        "☄️ LHB [G]",
+        Color::srgba(0.24, 0.12, 0.04, 0.90),
+        Color::srgb(1.0, 0.65, 0.20),
+    ),
+    (
+        UiButtonAction::TriggerCoronalMassEjection,
+        "⚡ Flare",
+        Color::srgba(0.28, 0.14, 0.02, 0.90),
+        Color::srgb(1.0, 0.70, 0.15),
+    ),
+    (
+        UiButtonAction::SpawnInfallPop3Star,
+        "🌟 Pop-III [T]",
+        Color::srgba(0.08, 0.16, 0.28, 0.90),
+        Color::srgb(0.40, 0.85, 1.0),
+    ),
+    (
+        UiButtonAction::TriggerBlowoutCocoon,
+        "💥 Blowout [B]",
+        Color::srgba(0.26, 0.08, 0.22, 0.90),
+        Color::srgb(1.0, 0.45, 0.95),
+    ),
+    (
+        UiButtonAction::ToggleSuperEddington,
+        "⚡ Accrete [X]",
+        Color::srgba(0.24, 0.06, 0.08, 0.90),
+        Color::srgb(1.0, 0.40, 0.50),
+    ),
+    (
+        UiButtonAction::AccelerateInspiral,
+        "⚡ Inspiral",
+        Color::srgba(0.18, 0.08, 0.24, 0.90),
+        Color::srgb(0.85, 0.50, 1.0),
+    ),
+    (
+        UiButtonAction::TriggerGmcSupernovaShock,
+        "💥 Supernova",
+        Color::srgba(0.28, 0.08, 0.08, 0.90),
+        Color::srgb(1.0, 0.45, 0.30),
+    ),
+];
+
+const SYSTEM_TAB_BUTTONS: &[(UiButtonAction, &str, Color, Color)] = &[
+    (
+        UiButtonAction::ToggleSettingsPanel,
+        "⚙️ Settings",
+        Color::srgba(0.08, 0.16, 0.24, 0.92),
+        Color::srgb(0.60, 0.92, 1.0),
+    ),
+    (
+        UiButtonAction::OpenTitleScreen,
+        "🏠 Main Menu",
+        Color::srgba(0.10, 0.12, 0.24, 0.92),
+        Color::srgb(0.75, 0.88, 1.0),
+    ),
+    (
         UiButtonAction::ToggleSavesPanel,
         "🗂 Saves",
         Color::srgba(0.06, 0.18, 0.30, 0.90),
         Color::srgb(0.45, 0.90, 1.0),
-    );
-    create_compact_button(
-        col,
+    ),
+    (
         UiButtonAction::QuickSave,
         "💾 Save [F12]",
         Color::srgba(0.08, 0.14, 0.22, 0.90),
         Color::srgb(0.50, 0.85, 1.0),
-    );
-    create_compact_button(
-        col,
+    ),
+    (
         UiButtonAction::QuickLoad,
         "📂 Load [S-F12]",
         Color::srgba(0.12, 0.12, 0.20, 0.90),
         Color::srgb(0.70, 0.80, 1.0),
-    );
-}
+    ),
+    (
+        UiButtonAction::CycleBodyFilterGroup,
+        "🔍 Filter Bodies",
+        Color::srgba(0.10, 0.14, 0.24, 0.90),
+        Color::srgb(0.68, 0.84, 1.0),
+    ),
+    (
+        UiButtonAction::CycleKeymapProfile,
+        "⌨️ Keymap Preset",
+        Color::srgba(0.14, 0.12, 0.22, 0.90),
+        Color::srgb(0.80, 0.72, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleAutoQualityGovernor,
+        "⚡ Auto-Qual",
+        Color::srgba(0.08, 0.18, 0.12, 0.90),
+        Color::srgb(0.48, 0.95, 0.62),
+    ),
+    (
+        UiButtonAction::CapturePublicationFrame,
+        "📸 Capture Plate",
+        Color::srgba(0.10, 0.16, 0.26, 0.90),
+        Color::srgb(0.55, 0.90, 1.0),
+    ),
+    (
+        UiButtonAction::TogglePublicationScaleBar,
+        "📏 Scale Bar",
+        Color::srgba(0.10, 0.14, 0.22, 0.90),
+        Color::srgb(0.68, 0.88, 1.0),
+    ),
+    (
+        UiButtonAction::ToggleCrashViewerPanel,
+        "🩺 Crash Reports",
+        Color::srgba(0.22, 0.10, 0.08, 0.90),
+        Color::srgb(1.0, 0.68, 0.55),
+    ),
+];
 
 fn spawn_view_mode_badges(col: &mut ChildSpawnerCommands) {
     spawn_core_view_badges(col);
