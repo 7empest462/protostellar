@@ -376,18 +376,18 @@ pub fn build_nucleation_uniforms(
     let warmup_yr = if has_existing_planets { 4.0 } else { 15.0 };
     let is_post_ignition_belt = params.gas_scale <= 0.05;
     let base_interval_yr: f64 = if !has_existing_planets {
-        15.0
+        12.0
     } else if params.total_ecs_bodies < 24 {
-        8.0
+        6.0
     } else if params.total_ecs_bodies < 48 {
-        16.0
+        10.0
     } else if params.total_ecs_bodies < 96 {
-        32.0
+        16.0
     } else {
-        60.0
+        28.0
     };
     let interval_yr = if is_post_ignition_belt {
-        base_interval_yr.max(18.0)
+        base_interval_yr.max(10.0)
     } else {
         base_interval_yr
     };
@@ -400,7 +400,7 @@ pub fn build_nucleation_uniforms(
         && (params.elapsed_years - *last_promotion_sim_yr) >= interval_yr
         && params.total_ecs_bodies < max_ecs;
 
-    let burst_cap = if is_post_ignition_belt { 2 } else { 3 };
+    let burst_cap = 4;
     let max_promotions = if can_run && cooldown_ready {
         *last_promotion_sim_yr = params.elapsed_years;
         max_ecs

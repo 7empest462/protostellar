@@ -373,7 +373,7 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
             let xz = ev_pos.xz - nu.star_pos.xz;
             let ev_r = length(xz);
             if (ev_r >= min_promo_r && ev_r <= max_promo_r) {
-                // Allow clumps captured anywhere inside a planet's Hill sphere (`d < 0.88 R_Hill`)
+                // Allow clumps captured anywhere inside a planet's Hill sphere (`d < 1.05 R_Hill`)
                 // to promote into captured asteroid-moons / baby moons / regular moons.
                 var inside_hill = false;
                 var near_companion_star = false;
@@ -388,7 +388,7 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let is_companion_star = mb.w >= 0.08;
                     let is_cpd_host = !is_massive && mb.w >= 0.0000015 && mb.w < 0.08;
                     let d = length(ev_pos - mb.xyz);
-                    if (is_cpd_host && d < hill_r * 0.88) {
+                    if (is_cpd_host && d < hill_r * 1.05) {
                         let phys_r = clamp(0.0000426 * pow(mb.w / 0.000003003, 0.3333333), 0.00004, 0.0012);
                         let roche_r = phys_r * 2.8;
                         if (d <= roche_r || d > hill_r * 0.50) {
@@ -445,14 +445,19 @@ fn evaluate_nucleation(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let gas = clamp(f32(atomicLoad(&cells[cell_idx].gas_fp)) * inv_c / 1024.0, 0.0, 1.0);
                     let temp_k = clamp(f32(atomicLoad(&cells[cell_idx].temp_fp)) * inv_c * TEMP_FP_DIV, 3.0, 20000.0);
 
-                    let slot = atomicAdd(&promo_out.event_count, 1u);
-                    if (slot < min(nu.max_promotions, 4u)) {
-                        promo_out.events[slot].pos_mass = vec4<f32>(ev_pos, cell_mass_solar);
-                        promo_out.events[slot].vel_temp = vec4<f32>(ev_vel, temp_k);
-                        promo_out.events[slot].composition = vec4<f32>(sil, ice, met, gas);
-                        promo_out.events[slot].cell_meta = vec4<u32>(cell_idx, my_count, zone_kind, 0u);
-                        atomicStore(&cells[cell_idx].promote_flag, 1u);
-                        return;
+                    // Reserve slots 2..4 exclusively for circumplanetary moon nucleation so
+                    // inner-disk cells at smaller r_bin cannot starve outer planets' moon beads.
+                    let slot_cap = select(min(nu.max_promotions, 2u), min(nu.max_promotions, 4u), in_cpd_zone);
+                    if (atomicLoad(&promo_out.event_count) < slot_cap) {
+                        let slot = atomicAdd(&promo_out.event_count, 1u);
+                        if (slot < slot_cap) {
+                            promo_out.events[slot].pos_mass = vec4<f32>(ev_pos, cell_mass_solar);
+                            promo_out.events[slot].vel_temp = vec4<f32>(ev_vel, temp_k);
+                            promo_out.events[slot].composition = vec4<f32>(sil, ice, met, gas);
+                            promo_out.events[slot].cell_meta = vec4<u32>(cell_idx, my_count, zone_kind, 0u);
+                            atomicStore(&cells[cell_idx].promote_flag, 1u);
+                            return;
+                        }
                     }
                 }
             }

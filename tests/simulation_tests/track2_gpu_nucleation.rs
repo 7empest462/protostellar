@@ -129,7 +129,7 @@ fn test_track2_build_nucleation_uniforms_cadence_and_guards() {
     p_ready.elapsed_years = 16.0;
     let u_ready = build_nucleation_uniforms(&p_ready, 500_000, base_mass, &mut last_yr, 2);
     assert_eq!(u_ready.enable_promotion, 1);
-    assert_eq!(u_ready.max_promotions, 3);
+    assert_eq!(u_ready.max_promotions, 4);
     assert_eq!(u_ready.snow_line_au, 3.65);
     assert_eq!(last_yr, 16.0);
 

@@ -46,8 +46,8 @@ fn test_post_ignition_zero_gas_scale_still_enables_belt_and_moon_nucleation() {
         "Post-ignition solid clumps must still promote into moons, asteroids, and dwarf planets"
     );
     assert_eq!(
-        u.max_promotions, 2,
-        "Post-ignition belt coalescence should use a measured burst cap of 2"
+        u.max_promotions, 4,
+        "Post-ignition coalescence uses 2 open-disk slots + 2 reserved circumplanetary moon slots"
     );
 }
 

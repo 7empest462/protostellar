@@ -116,7 +116,7 @@ pub fn compute_hill_radius_au(
     safe_r * (safe_p / (3.0 * safe_star)).cbrt()
 }
 
-/// Finds the first eligible planet host whose Hill capture sphere (`d < 0.88 R_Hill`)
+/// Finds the first eligible planet host whose Hill capture sphere (`d < 1.05 R_Hill`)
 /// contains `clump_pos` and has remaining moon capacity + a clear orbital slot.
 pub fn find_circumplanetary_host_for_clump(
     clump_pos: DVec3,
@@ -130,7 +130,7 @@ pub fn find_circumplanetary_host_for_clump(
         let dist = (clump_pos - host.pos).length();
         let r_inner = host.radius.max(EARTH_RADIUS_AU * 0.5) * CPD_ROCHE_INNER_MULT;
         let r_outer = host.hill_radius_au * CPD_NUCLEATION_OUTER_HILL_FRAC;
-        if r_outer <= r_inner * 1.25 || dist <= r_inner || dist >= host.hill_radius_au * 0.88 {
+        if r_outer <= r_inner * 1.25 || dist <= r_inner || dist >= host.hill_radius_au * 1.05 {
             continue;
         }
         let candidate_a =
