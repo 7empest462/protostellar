@@ -118,6 +118,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let accretor_fade = 1.0 - smoothstep(0.84, 1.0, s);
     let alpha = clamp(density * donor_fade * accretor_fade * 0.88, 0.0, 0.92);
 
-    out.color = vec4<f32>(col * emission, alpha);
+    // Additive emission: scale RGB by alpha so edges feather cleanly to zero with no dark halo
+    out.color = vec4<f32>(col * emission * alpha, 1.0);
     return out;
 }

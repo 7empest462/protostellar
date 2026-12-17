@@ -238,12 +238,13 @@ fn render_stellar_corona_and_diffraction(
         return vec4<f32>(0.0);
     }
 
-    // Check if the ray intersects the opaque stellar photosphere
-    let hit_star = ray_sphere_intersect(ray_origin, ray_dir, center, r_star);
-    let hits_disk = hit_star.x > 0.0 && b_dist < r_star * 0.985;
+    // Smoothly feather foreground corona alpha across the stellar photosphere limb
+    // (C1-continuous everywhere; eliminates hard cutout edges on tidally stretched ellipsoidal stars).
+    let limb_transition = smoothstep(r_star * 0.88, r_star * 1.08, b_dist);
+    let disk_alpha_scale = select(1.0, mix(0.18, 1.0, limb_transition), t_closest > 0.0);
 
     let corona_thickness = max(r_outer - r_star, 1e-10);
-    let rho = clamp((b_dist - r_star) / corona_thickness, 0.0, 1.0);
+    let rho = clamp((b_dist - r_star * 0.96) / corona_thickness, 0.0, 1.0);
     let edge_fade = 1.0 - smoothstep(0.68, 1.0, rho);
 
     var s_axis = atmo.spin_axis.xyz;
@@ -301,8 +302,7 @@ fn render_stellar_corona_and_diffraction(
 
     let total_rgb = (base_glow + spike_glow) * clamp(atmo.star_dir_and_intensity.w, 0.6, 3.5);
     let raw_alpha = clamp((k_corona * 0.78 + f_corona * 0.45 + total_spikes * 0.65) * edge_fade, 0.0, 0.92);
-    // Keep foreground disk alpha subtle so convective photosphere granules remain crisp
-    let final_alpha = select(raw_alpha, raw_alpha * 0.16, hits_disk);
+    let final_alpha = raw_alpha * disk_alpha_scale;
 
     return vec4<f32>(total_rgb, final_alpha);
 }

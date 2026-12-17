@@ -30,7 +30,7 @@ impl Material for RocheStreamMaterial {
     }
 
     fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
+        AlphaMode::Add
     }
 
     fn specialize(

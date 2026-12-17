@@ -445,11 +445,10 @@ fn vertex(vertex_in: Vertex) -> VertexOutput {
 
         displaced_local_pos = p_perp * b_compress + t_local * (p_par * a_stretch) + l1_nozzle;
 
-        // Transform surface normal to match the ellipsoidal teardrop geometry
+        // Exact inverse-transpose surface normal for the prolate Roche ellipsoid
         let n_par = dot(deformed_world_n, t_dir);
         let n_perp = deformed_world_n - n_par * t_dir;
-        let deformed_ellipsoid_n = normalize(n_perp / b_compress + (t_dir * n_par) / a_stretch);
-        deformed_world_n = normalize(deformed_ellipsoid_n + t_dir * (roche_stretch * 0.25 * u_l1 * u_l1));
+        deformed_world_n = normalize(n_perp / b_compress + (t_dir * n_par) / a_stretch);
     }
 
     let local_pos = vec4<f32>(displaced_local_pos, 1.0);
@@ -670,14 +669,14 @@ fn render_stellar_photosphere(
         }
 
         // 6. Quadratic Eddington solar limb darkening (center bright, limb smoothly darker)
-        let limb_u = 0.64;
-        let limb_v = 0.22;
+        let limb_u = 0.56;
+        let limb_v = 0.18;
         let limb_dark = 1.0 - limb_u * (1.0 - NdotV) - limb_v * (1.0 - sqrt(max(NdotV, 0.0)));
-        gran_col *= clamp(limb_dark, 0.20, 1.0);
+        gran_col *= clamp(limb_dark, 0.38, 1.0);
 
-        // 7. Soft glowing chromospheric grazing fringe (soft luminous rim, eliminates hard cutout circle)
-        let rim_grazing = pow(1.0 - NdotV, 3.8);
-        let fringe = vec3<f32>(1.25, 0.85, 0.30) * (rim_grazing * 1.6);
+        // 7. Soft glowing chromospheric grazing fringe (bridges photosphere smoothly into corona)
+        let rim_grazing = pow(1.0 - NdotV, 2.6);
+        let fringe = vec3<f32>(1.25, 0.96, 0.62) * (rim_grazing * 1.45);
 
         final_col = gran_col * 2.85 + fringe;
     }
