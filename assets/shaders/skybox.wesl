@@ -209,51 +209,141 @@ fn eval_catalog_star(
     return color * ((core + halo) * lum * twinkle);
 }
 
-// Real Hipparcos/Tycho First-Magnitude Navigation Stars & Iconic Asterisms (Orion's Belt, Crux, Summer Triangle)
+const DEG_TO_RAD: f32 = 0.01745329252;
+
+// Exact J2000 equatorial (ra_deg, dec_deg) -> Y-up celestial-sphere unit vector.
+// Matches `equatorial_ra_dec_to_unit_dir` in `src/rendering/effects/constellations.rs` bit-for-bit.
+fn eq_dir(ra_deg: f32, dec_deg: f32) -> vec3<f32> {
+    let ra = ra_deg * DEG_TO_RAD;
+    let dec = dec_deg * DEG_TO_RAD;
+    let cos_d = cos(dec);
+    return vec3<f32>(cos_d * cos(ra), sin(dec), cos_d * sin(ra));
+}
+
+fn eval_ra_dec_star(
+    dir: vec3<f32>,
+    ra_deg: f32,
+    dec_deg: f32,
+    color: vec3<f32>,
+    mag_v: f32,
+    phase: f32,
+    time: f32,
+    twinkle_str: f32,
+) -> vec3<f32> {
+    let lum = clamp(1.18 - mag_v * 0.19, 0.36, 1.65);
+    let core_r = clamp(0.00108 - mag_v * 0.00009, 0.00068, 0.00126);
+    return eval_catalog_star(dir, eq_dir(ra_deg, dec_deg), color, lum, core_r, phase, time, twinkle_str);
+}
+
+// Real Hipparcos/Gaia J2000 Bright Star Catalog: all 63 stars across all 12 constellations
+// plus 9 additional first-magnitude navigation landmarks, aligned 1:1 with `BRIGHT_STAR_CATALOG`.
 fn render_hipparcos_landmark_catalog(dir: vec3<f32>, time: f32, twinkle_str: f32) -> vec3<f32> {
     var c = vec3<f32>(0.0);
 
-    let col_o_blue   = vec3<f32>(0.32, 0.62, 1.85); // O/B0 Supergiant (Rigel, Spica, Orion's Belt, Acrux)
+    let col_o_blue   = vec3<f32>(0.32, 0.62, 1.85); // O/B Supergiant (Rigel, Spica, Orion's Belt, Acrux)
     let col_a_white  = vec3<f32>(0.68, 0.86, 1.42); // A-type Diamond Blue-White (Sirius, Vega, Deneb, Altair)
-    let col_f_ivory  = vec3<f32>(0.98, 0.98, 1.08); // F-type Crisp Ivory (Canopus, Procyon)
-    let col_g_gold   = vec3<f32>(1.32, 1.05, 0.52); // G-type Solar Gold (Rigil Kentaurus, Capella)
+    let col_f_ivory  = vec3<f32>(0.98, 0.98, 1.08); // F-type Crisp Ivory (Canopus, Procyon, Sadr, Caph)
+    let col_g_gold   = vec3<f32>(1.32, 1.05, 0.52); // G-type Solar Gold (Rigil Kentaurus, Capella, Dubhe)
     let col_k_amber  = vec3<f32>(1.52, 0.68, 0.22); // K-type Rich Amber Giant (Arcturus, Aldebaran, Pollux)
-    let col_m_ruby   = vec3<f32>(1.68, 0.32, 0.12); // M-type Red Supergiant (Betelgeuse, Antares)
+    let col_m_ruby   = vec3<f32>(1.68, 0.32, 0.12); // M-type Red Supergiant (Betelgeuse, Antares, Gacrux)
 
-    // 1. Sirius (Alpha Canis Majoris, V = -1.46, brightest star in the night sky)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.187, -0.287, 0.939)), col_a_white, 1.65, 0.00125, 1.1, time, twinkle_str);
-    // 2. Canopus (Alpha Carinae, V = -0.74)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.061, -0.795, 0.603)), col_f_ivory, 1.32, 0.00115, 2.3, time, twinkle_str);
-    // 3. Rigil Kentaurus / Alpha Centauri (V = -0.27) & Hadar / Beta Centauri (V = 0.61)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.395, -0.872, -0.289)), col_g_gold,  1.18, 0.00110, 3.7, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.422, -0.869, -0.258)), col_o_blue,  0.88, 0.00098, 4.2, time, twinkle_str);
-    // 4. Arcturus (Alpha Bootis, V = -0.05)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.766, 0.328, -0.553)), col_k_amber, 1.15, 0.00110, 5.1, time, twinkle_str);
-    // 5. Summer Triangle: Vega (Alpha Lyrae), Altair (Alpha Aquilae), Deneb (Alpha Cygni)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.106, 0.626, -0.772)),  col_a_white, 1.12, 0.00108, 6.4, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.459, 0.154, -0.875)),  col_a_white, 0.86, 0.00096, 7.8, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.483, 0.710, -0.513)),  col_a_white, 0.82, 0.00095, 8.9, time, twinkle_str);
-    // 6. Capella (Alpha Aurigae, V = 0.08)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.155, 0.719, 0.677)),   col_g_gold,  1.08, 0.00106, 9.5, time, twinkle_str);
-    // 7. Orion Complex: Rigel, Betelgeuse, Bellatrix, and Orion's Belt (Alnitak, Alnilam, Mintaka)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.214, -0.143, 0.966)),  col_o_blue,  1.10, 0.00108, 10.2, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.025, 0.129, 0.991)),   col_m_ruby,  1.04, 0.00106, 11.4, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.168, 0.110, 0.980)),   col_o_blue,  0.72, 0.00090, 12.1, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.082, -0.034, 0.996)),  col_o_blue,  0.78, 0.00092, 13.0, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.105, -0.021, 0.994)),  col_o_blue,  0.82, 0.00094, 13.6, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.128, -0.005, 0.992)),  col_o_blue,  0.74, 0.00090, 14.2, time, twinkle_str);
-    // 8. Procyon (Alpha Canis Minoris) & Achernar (Alpha Eridani)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.412, 0.092, 0.906)),  col_f_ivory, 0.98, 0.00102, 15.3, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.526, -0.839, 0.138)),  col_o_blue,  0.94, 0.00100, 16.7, time, twinkle_str);
-    // 9. Southern Cross: Acrux (Alpha Crucis) & Mimosa (Beta Crucis)
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.453, -0.891, -0.032)), col_o_blue, 0.88, 0.00098, 17.5, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.498, -0.863, -0.082)), col_o_blue, 0.80, 0.00094, 18.2, time, twinkle_str);
-    // 10. Aldebaran (Alpha Tauri), Antares (Alpha Scorpii), Spica (Alpha Virginis), Fomalhaut, Regulus
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.371, 0.285, 0.884)),   col_k_amber, 0.90, 0.00100, 19.1, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.341, -0.445, -0.828)), col_m_ruby, 0.92, 0.00102, 20.4, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.916, -0.194, -0.351)), col_o_blue, 0.88, 0.00098, 21.8, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(0.807, -0.494, -0.324)), col_a_white, 0.82, 0.00095, 22.9, time, twinkle_str);
-    c += eval_catalog_star(dir, normalize(vec3<f32>(-0.849, 0.207, 0.486)),  col_o_blue,  0.78, 0.00092, 24.0, time, twinkle_str);
+    // 1. Orion (7 stars)
+    c += eval_ra_dec_star(dir, 88.79,   7.41, col_m_ruby,  0.50,  1.1, time, twinkle_str); // Betelgeuse
+    c += eval_ra_dec_star(dir, 81.28,   6.35, col_o_blue,  1.60,  1.7, time, twinkle_str); // Bellatrix
+    c += eval_ra_dec_star(dir, 83.00,  -0.30, col_o_blue,  2.20,  2.3, time, twinkle_str); // Mintaka
+    c += eval_ra_dec_star(dir, 84.05,  -1.20, col_o_blue,  1.70,  2.9, time, twinkle_str); // Alnilam
+    c += eval_ra_dec_star(dir, 85.19,  -1.94, col_o_blue,  1.80,  3.5, time, twinkle_str); // Alnitak
+    c += eval_ra_dec_star(dir, 86.94,  -9.67, col_o_blue,  2.10,  4.1, time, twinkle_str); // Saiph
+    c += eval_ra_dec_star(dir, 78.63,  -8.20, col_o_blue,  0.10,  4.7, time, twinkle_str); // Rigel
+
+    // 2. Ursa Major / Big Dipper (7 stars)
+    c += eval_ra_dec_star(dir, 165.93, 61.75, col_k_amber, 1.80,  5.3, time, twinkle_str); // Dubhe
+    c += eval_ra_dec_star(dir, 165.46, 56.38, col_a_white, 2.40,  5.9, time, twinkle_str); // Merak
+    c += eval_ra_dec_star(dir, 178.46, 53.69, col_a_white, 2.40,  6.5, time, twinkle_str); // Phecda
+    c += eval_ra_dec_star(dir, 183.86, 57.03, col_a_white, 3.30,  7.1, time, twinkle_str); // Megrez
+    c += eval_ra_dec_star(dir, 193.51, 55.96, col_a_white, 1.80,  7.7, time, twinkle_str); // Alioth
+    c += eval_ra_dec_star(dir, 200.98, 54.93, col_a_white, 2.20,  8.3, time, twinkle_str); // Mizar
+    c += eval_ra_dec_star(dir, 206.89, 49.31, col_o_blue,  1.90,  8.9, time, twinkle_str); // Alkaid
+
+    // 3. Cassiopeia (5 stars)
+    c += eval_ra_dec_star(dir,   2.29, 59.15, col_f_ivory, 2.30,  9.5, time, twinkle_str); // Caph
+    c += eval_ra_dec_star(dir,  10.13, 56.54, col_k_amber, 2.20, 10.1, time, twinkle_str); // Shedar
+    c += eval_ra_dec_star(dir,  14.18, 60.72, col_o_blue,  2.40, 10.7, time, twinkle_str); // Gamma Cas
+    c += eval_ra_dec_star(dir,  21.45, 60.24, col_a_white, 2.70, 11.3, time, twinkle_str); // Ruchbah
+    c += eval_ra_dec_star(dir,  28.60, 63.67, col_o_blue,  3.40, 11.9, time, twinkle_str); // Segin
+
+    // 4. Cygnus / Northern Cross (5 stars)
+    c += eval_ra_dec_star(dir, 310.36, 45.28, col_a_white, 1.30, 12.5, time, twinkle_str); // Deneb
+    c += eval_ra_dec_star(dir, 305.56, 40.26, col_f_ivory, 2.20, 13.1, time, twinkle_str); // Sadr
+    c += eval_ra_dec_star(dir, 292.68, 27.96, col_k_amber, 3.10, 13.7, time, twinkle_str); // Albireo
+    c += eval_ra_dec_star(dir, 311.55, 33.97, col_k_amber, 2.50, 14.3, time, twinkle_str); // Gienah Cyg
+    c += eval_ra_dec_star(dir, 296.24, 45.13, col_a_white, 2.90, 14.9, time, twinkle_str); // Fawaris
+
+    // 5. Scorpius (6 stars)
+    c += eval_ra_dec_star(dir, 241.36, -19.81, col_o_blue,  2.60, 15.5, time, twinkle_str); // Graffias
+    c += eval_ra_dec_star(dir, 240.08, -22.62, col_o_blue,  2.30, 16.1, time, twinkle_str); // Dschubba
+    c += eval_ra_dec_star(dir, 247.35, -26.43, col_m_ruby,  1.00, 16.7, time, twinkle_str); // Antares
+    c += eval_ra_dec_star(dir, 252.54, -34.29, col_k_amber, 2.30, 17.3, time, twinkle_str); // Epsilon Sco
+    c += eval_ra_dec_star(dir, 264.33, -43.00, col_f_ivory, 1.90, 17.9, time, twinkle_str); // Sargas
+    c += eval_ra_dec_star(dir, 263.40, -37.10, col_o_blue,  1.60, 18.5, time, twinkle_str); // Shaula
+
+    // 6. Leo (6 stars)
+    c += eval_ra_dec_star(dir, 152.09, 11.97, col_o_blue,  1.40, 19.1, time, twinkle_str); // Regulus
+    c += eval_ra_dec_star(dir, 154.99, 19.84, col_k_amber, 2.00, 19.7, time, twinkle_str); // Algieba
+    c += eval_ra_dec_star(dir, 154.17, 23.42, col_f_ivory, 3.40, 20.3, time, twinkle_str); // Adhafera
+    c += eval_ra_dec_star(dir, 168.53, 20.52, col_a_white, 2.60, 20.9, time, twinkle_str); // Zosma
+    c += eval_ra_dec_star(dir, 168.56, 15.43, col_a_white, 3.30, 21.5, time, twinkle_str); // Chertan
+    c += eval_ra_dec_star(dir, 177.26, 14.57, col_a_white, 2.10, 22.1, time, twinkle_str); // Denebola
+
+    // 7. Gemini (5 stars)
+    c += eval_ra_dec_star(dir, 113.65, 31.89, col_a_white, 1.60, 22.7, time, twinkle_str); // Castor
+    c += eval_ra_dec_star(dir, 116.33, 28.03, col_k_amber, 1.10, 23.3, time, twinkle_str); // Pollux
+    c += eval_ra_dec_star(dir,  99.43, 16.40, col_a_white, 1.90, 23.9, time, twinkle_str); // Alhena
+    c += eval_ra_dec_star(dir, 110.03, 21.98, col_f_ivory, 3.50, 24.5, time, twinkle_str); // Wasat
+    c += eval_ra_dec_star(dir, 100.98, 25.13, col_g_gold,  3.10, 25.1, time, twinkle_str); // Mebsuta
+
+    // 8. Taurus (5 stars)
+    c += eval_ra_dec_star(dir,  68.98, 16.51, col_k_amber, 0.90, 25.7, time, twinkle_str); // Aldebaran
+    c += eval_ra_dec_star(dir,  81.57, 28.61, col_o_blue,  1.70, 26.3, time, twinkle_str); // Elnath
+    c += eval_ra_dec_star(dir,  84.41, 21.14, col_o_blue,  3.00, 26.9, time, twinkle_str); // Zeta Tau
+    c += eval_ra_dec_star(dir,  67.15, 19.18, col_k_amber, 3.50, 27.5, time, twinkle_str); // Ain
+    c += eval_ra_dec_star(dir,  64.95, 15.63, col_g_gold,  3.60, 28.1, time, twinkle_str); // Hyadum I
+
+    // 9. Lyra (4 stars)
+    c += eval_ra_dec_star(dir, 279.23, 38.78, col_a_white, 0.00, 28.7, time, twinkle_str); // Vega
+    c += eval_ra_dec_star(dir, 282.52, 33.36, col_o_blue,  3.50, 29.3, time, twinkle_str); // Sheliak
+    c += eval_ra_dec_star(dir, 284.74, 32.69, col_o_blue,  3.20, 29.9, time, twinkle_str); // Sulafat
+    c += eval_ra_dec_star(dir, 283.63, 36.90, col_m_ruby,  4.20, 30.5, time, twinkle_str); // Delta2 Lyr
+
+    // 10. Aquila (4 stars)
+    c += eval_ra_dec_star(dir, 297.70,  8.87, col_a_white, 0.80, 31.1, time, twinkle_str); // Altair
+    c += eval_ra_dec_star(dir, 296.56, 10.61, col_k_amber, 2.70, 31.7, time, twinkle_str); // Tarazed
+    c += eval_ra_dec_star(dir, 298.83,  6.41, col_g_gold,  3.70, 32.3, time, twinkle_str); // Alshain
+    c += eval_ra_dec_star(dir, 286.35, 13.86, col_a_white, 3.00, 32.9, time, twinkle_str); // Okab
+
+    // 11. Crux / Southern Cross (4 stars)
+    c += eval_ra_dec_star(dir, 186.65, -63.10, col_o_blue,  0.80, 33.5, time, twinkle_str); // Acrux
+    c += eval_ra_dec_star(dir, 187.79, -57.11, col_m_ruby,  1.60, 34.1, time, twinkle_str); // Gacrux
+    c += eval_ra_dec_star(dir, 191.93, -59.69, col_o_blue,  1.30, 34.7, time, twinkle_str); // Mimosa
+    c += eval_ra_dec_star(dir, 183.79, -58.75, col_o_blue,  2.80, 35.3, time, twinkle_str); // Imai
+
+    // 12. Canis Major (5 stars)
+    c += eval_ra_dec_star(dir, 101.29, -16.72, col_a_white, -1.46, 35.9, time, twinkle_str); // Sirius
+    c += eval_ra_dec_star(dir,  95.67, -17.96, col_o_blue,   2.00, 36.5, time, twinkle_str); // Mirzam
+    c += eval_ra_dec_star(dir, 107.10, -26.39, col_f_ivory,  1.80, 37.1, time, twinkle_str); // Wezen
+    c += eval_ra_dec_star(dir, 104.66, -28.97, col_o_blue,   1.50, 37.7, time, twinkle_str); // Adhara
+    c += eval_ra_dec_star(dir, 111.02, -29.30, col_o_blue,   2.40, 38.3, time, twinkle_str); // Aludra
+
+    // Additional First-Magnitude Navigation Landmarks (exact J2000 RA/Dec)
+    c += eval_ra_dec_star(dir,  95.99, -52.70, col_f_ivory, -0.74, 39.1, time, twinkle_str); // Canopus
+    c += eval_ra_dec_star(dir, 219.90, -60.83, col_g_gold,  -0.27, 39.7, time, twinkle_str); // Alpha Centauri
+    c += eval_ra_dec_star(dir, 210.96, -60.37, col_o_blue,   0.61, 40.3, time, twinkle_str); // Hadar (Beta Cen)
+    c += eval_ra_dec_star(dir, 213.92,  19.18, col_k_amber, -0.05, 40.9, time, twinkle_str); // Arcturus
+    c += eval_ra_dec_star(dir,  79.17,  46.00, col_g_gold,   0.08, 41.5, time, twinkle_str); // Capella
+    c += eval_ra_dec_star(dir, 114.83,   5.22, col_f_ivory,  0.34, 42.1, time, twinkle_str); // Procyon
+    c += eval_ra_dec_star(dir,  24.43, -57.24, col_o_blue,   0.46, 42.7, time, twinkle_str); // Achernar
+    c += eval_ra_dec_star(dir, 201.30, -11.16, col_o_blue,   0.97, 43.3, time, twinkle_str); // Spica
+    c += eval_ra_dec_star(dir, 344.41, -29.62, col_a_white,  1.16, 43.9, time, twinkle_str); // Fomalhaut
 
     return c;
 }

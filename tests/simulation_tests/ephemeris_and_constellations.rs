@@ -150,3 +150,21 @@ fn solar_almanac_preset_carries_bound_moons_with_host_planet() {
         Some("Pluto")
     );
 }
+
+#[test]
+fn skybox_shader_contains_every_constellation_star_at_exact_ra_dec() {
+    let skybox = std::fs::read_to_string("assets/shaders/skybox.wesl")
+        .expect("assets/shaders/skybox.wesl must be readable");
+    for star in BRIGHT_STAR_CATALOG {
+        let ra_str = format!("{:.2}", star.ra_deg);
+        let dec_str = format!("{:.2}", star.dec_deg);
+        let matched = skybox.lines().any(|line| {
+            line.contains("eval_ra_dec_star(") && line.contains(&ra_str) && line.contains(&dec_str)
+        });
+        assert!(
+            matched,
+            "Constellation star '{}' (RA={ra_str}, Dec={dec_str}) must exist at exact J2000 coordinates in skybox.wesl",
+            star.name
+        );
+    }
+}
