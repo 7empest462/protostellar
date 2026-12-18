@@ -56,6 +56,8 @@ fn init_game_resources(app: &mut App) {
         .init_resource::<crate::game::ui::title_screen::TitleScreenState>()
         .init_resource::<crate::game::ui::command_palette::CommandPaletteState>()
         .init_resource::<crate::game::ui::command_palette::ScenarioTransitionFade>()
+        .init_resource::<crate::game::ui::photo_mode::PhotoModeState>()
+        .init_resource::<crate::game::ui::onboarding::FirstLaunchOnboardingState>()
         .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
         .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>();
 }
@@ -176,6 +178,9 @@ impl Plugin for GamePlugin {
                     crate::game::ui::almanac_panel::handle_almanac_panel_interactions_system,
                     crate::game::ui::almanac_panel::update_almanac_panel_ui
                         .after(crate::game::ui::almanac_panel::handle_almanac_panel_interactions_system),
+                    crate::game::ui::photo_mode::sync_photo_mode_camera_and_bar_system
+                        .after(crate::rendering::post_processing::update_adaptive_exposure_and_bloom),
+                    crate::game::ui::onboarding::update_first_launch_onboarding_system,
                 )
                     .after(handle_ui_button_interactions),
             );

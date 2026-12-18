@@ -644,6 +644,9 @@ fn handle_neighborhood_button_action(
         UiButtonAction::ToggleSurfaceLaser => {
             if let Some(ref mut laser) = campaign.surface_laser {
                 if !laser.active {
+                    if let Some(ref mut undo) = campaign.undo_history {
+                        undo.request_system_checkpoint("Surface Heating Laser");
+                    }
                     laser.active = true;
                     laser.cooling_mode = false;
                     core.toast.message =
@@ -662,6 +665,9 @@ fn handle_neighborhood_button_action(
         }
         UiButtonAction::FragmentSelectedBody => {
             if let Some(target) = core.player_state.selected_entity {
+                if let Some(ref mut undo) = campaign.undo_history {
+                    undo.request_system_checkpoint("Detonate Body");
+                }
                 if let Some(ref mut w) = campaign.fragment_events {
                     w.write(crate::simulation::accretion::FragmentBodyEvent {
                         target,
@@ -672,6 +678,16 @@ fn handle_neighborhood_button_action(
             } else {
                 core.toast.message = "💥 Select a planet or moon to detonate".to_string();
                 core.toast.timer = 2.5;
+            }
+        }
+        UiButtonAction::SandboxUndo => {
+            if let Some(ref mut w) = campaign.undo_events {
+                w.write(crate::simulation::undo_history::SandboxUndoEvent);
+            }
+        }
+        UiButtonAction::SandboxRedo => {
+            if let Some(ref mut w) = campaign.redo_events {
+                w.write(crate::simulation::undo_history::SandboxRedoEvent);
             }
         }
         UiButtonAction::ToggleOrbitShaperHandles => {
@@ -743,6 +759,9 @@ fn handle_catalog_button_action(
                 campaign.spawn_catalog_events.as_mut(),
             ) && let Some(spec) = p.selected_object()
             {
+                if let Some(ref mut undo) = campaign.undo_history {
+                    undo.request_system_checkpoint(format!("Spawn {}", spec.name));
+                }
                 w.write(crate::simulation::scenarios::SpawnCatalogObjectEvent {
                     object_id: spec.id.to_string(),
                     orbit_au: None,

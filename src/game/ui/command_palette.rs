@@ -27,6 +27,26 @@ pub struct CommandPaletteEntry {
 pub const COMMAND_PALETTE_ENTRIES: &[CommandPaletteEntry] = &[
     // Tools
     CommandPaletteEntry {
+        label: "Undo Last Sandbox Edit [Cmd/Ctrl+Z]",
+        category: "Tools",
+        action: UiButtonAction::SandboxUndo,
+    },
+    CommandPaletteEntry {
+        label: "Redo Sandbox Edit [Cmd/Ctrl+Shift+Z]",
+        category: "Tools",
+        action: UiButtonAction::SandboxRedo,
+    },
+    CommandPaletteEntry {
+        label: "Capture Clean Photo PNG (Photo Mode)",
+        category: "Visuals",
+        action: UiButtonAction::PhotoModeCaptureCleanPng,
+    },
+    CommandPaletteEntry {
+        label: "Replay First-Launch Quick Start Guide",
+        category: "System",
+        action: UiButtonAction::ReplayOnboarding,
+    },
+    CommandPaletteEntry {
         label: "Surface Painter Studio",
         category: "Tools",
         action: UiButtonAction::ApplySurfacePaintBrush,

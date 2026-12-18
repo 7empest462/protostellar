@@ -556,6 +556,8 @@ pub fn update_planetary_surface_grids_system(
 pub fn handle_surface_brush_events_system(
     mut commands: Commands,
     mut events: MessageReader<ApplySurfaceBrushEvent>,
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
+    mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
     mut toast: Option<ResMut<NotificationToast>>,
     mut worlds: Query<(
         &CelestialBody,
@@ -565,6 +567,7 @@ pub fn handle_surface_brush_events_system(
         Option<&mut Temperature>,
     )>,
 ) {
+    let mut painted_target: Option<Entity> = None;
     for ev in events.read() {
         let Ok((body, opt_grid, mut opt_clim, mut opt_vol, mut opt_temp)) =
             worlds.get_mut(ev.target)
@@ -585,7 +588,15 @@ pub fn handle_surface_brush_events_system(
         }
 
         let (ocean_frac, ice_frac, mean_t) = if let Some(mut grid) = opt_grid {
+            if let Some(ref mut undo) = undo_history {
+                undo.begin_paint_stroke(
+                    body.name.clone(),
+                    format!("Paint {} on {}", ev.brush.label(), body.name),
+                    &grid,
+                );
+            }
             grid.paint_brush(ev.lat_idx, ev.lon_idx, ev.brush, ev.radius_cells);
+            painted_target = Some(ev.target);
             (
                 grid.ocean_coverage_frac(),
                 grid.ice_coverage_frac(),
@@ -599,12 +610,26 @@ pub fn handle_surface_brush_events_system(
             let ocean = opt_vol.as_deref().map_or(0.0, |v| v.ocean_coverage_frac);
             let mut seeded =
                 PlanetarySurfaceGrid::seed_from_world(ev.target.to_bits(), base_t, ocean);
+            if let Some(ref mut undo) = undo_history {
+                undo.begin_paint_stroke(
+                    body.name.clone(),
+                    format!("Paint {} on {}", ev.brush.label(), body.name),
+                    &seeded,
+                );
+            }
             seeded.paint_brush(ev.lat_idx, ev.lon_idx, ev.brush, ev.radius_cells);
             let stats = (
                 seeded.ocean_coverage_frac(),
                 seeded.ice_coverage_frac(),
                 seeded.mean_temperature_k(),
             );
+            if !mouse
+                .as_deref()
+                .is_some_and(|m| m.pressed(MouseButton::Left))
+                && let Some(ref mut undo) = undo_history
+            {
+                undo.commit_paint_stroke(&seeded);
+            }
             if let Ok(mut ec) = commands.get_entity(ev.target) {
                 ec.try_insert(seeded);
             }
@@ -634,6 +659,31 @@ pub fn handle_surface_brush_events_system(
                 mean_t,
             );
             t.timer = 2.8;
+        }
+    }
+
+    if !mouse
+        .as_deref()
+        .is_some_and(|m| m.pressed(MouseButton::Left))
+        && let Some(ref mut undo) = undo_history
+        && let Some(stroke_body) = undo
+            .active_paint_stroke
+            .as_ref()
+            .map(|s| s.body_name.clone())
+    {
+        if let Some(target) = painted_target
+            && let Ok((_, Some(grid), ..)) = worlds.get(target)
+        {
+            undo.commit_paint_stroke(grid);
+        } else {
+            for (body, opt_grid, ..) in worlds.iter() {
+                if body.name == stroke_body
+                    && let Some(grid) = opt_grid
+                {
+                    undo.commit_paint_stroke(grid);
+                    break;
+                }
+            }
         }
     }
 }

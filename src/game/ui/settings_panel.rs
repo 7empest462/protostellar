@@ -345,6 +345,13 @@ fn spawn_settings_simulation_controls(grid: &mut ChildSpawnerCommands) {
         Color::srgba(0.06, 0.20, 0.18, 0.90),
         Color::srgb(0.45, 0.96, 0.80),
     );
+    create_compact_button(
+        grid,
+        UiButtonAction::ReplayOnboarding,
+        "🚀 Replay Quick Start",
+        Color::srgba(0.06, 0.16, 0.24, 0.90),
+        Color::srgb(0.48, 0.92, 1.0),
+    );
 }
 
 /// Synchronizes the Settings panel visibility and live configuration readout.

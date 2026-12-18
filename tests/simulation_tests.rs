@@ -204,6 +204,8 @@ mod stage2_hardening;
 mod stage2_shaders;
 #[path = "simulation_tests/stage3_gpu_shaders.rs"]
 mod stage3_gpu_shaders;
+#[path = "simulation_tests/stage3_sandbox_polish.rs"]
+mod stage3_sandbox_polish;
 #[path = "simulation_tests/star_aging_and_engulfment.rs"]
 mod star_aging_and_engulfment;
 #[path = "simulation_tests/storms.rs"]

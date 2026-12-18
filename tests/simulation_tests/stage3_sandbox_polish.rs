@@ -1,0 +1,299 @@
+//! Stage 3 (Road to 1.0) tests: Sandbox Undo/Redo Stack, Cinema / Photo Mode Bar,
+//! and 5-Step Action-Driven First-Launch Onboarding.
+
+use bevy::post_process::bloom::Bloom;
+use bevy::prelude::*;
+use protostellar::game::ui::campaign_panel::CampaignPanelState;
+use protostellar::game::ui::onboarding::{
+    FirstLaunchOnboardingState, OnboardingCardRoot, OnboardingCardText,
+    handle_onboarding_button_action, spawn_onboarding_card, update_first_launch_onboarding_system,
+};
+use protostellar::game::ui::photo_mode::{
+    DEFAULT_CAMERA_FOV_DEG, MAX_PHOTO_FOV_DEG, MIN_PHOTO_FOV_DEG, PhotoBloomPreset,
+    PhotoModeBarRoot, PhotoModeState, handle_photo_mode_button_action, spawn_photo_mode_bar,
+    sync_photo_mode_camera_and_bar_system,
+};
+use protostellar::game::ui::settings_panel::UserDisplaySettings;
+use protostellar::game::ui::sliders::LiveSlidersPanelState;
+use protostellar::game::ui::surface_painter_panel::SurfacePainterPanelState;
+use protostellar::game::ui::title_screen::TitleScreenState;
+use protostellar::game::ui::{HudVisibilityState, NotificationToast, UiButtonAction};
+use protostellar::rendering::camera::PanOrbitCamera;
+use protostellar::simulation::components::{BodyType, CelestialBody};
+use protostellar::simulation::geology::{PlanetarySurfaceGrid, SurfacePaintBrush};
+use protostellar::simulation::physics::OrbitShaperState;
+use protostellar::simulation::resources::{
+    DiskParameters, PlayerInteractionState, SimTime, SimulationConfig, TimeWarp,
+};
+use protostellar::simulation::serialization::ImportSystemSeedJsonEvent;
+use protostellar::simulation::terraforming::SurfaceLaserState;
+use protostellar::simulation::undo_history::{
+    MAX_UNDO_ENTRIES, SandboxRedoEvent, SandboxUndoEvent, SandboxUndoHistory, SandboxUndoPayload,
+    SandboxUndoPlugin,
+};
+
+#[test]
+fn test_stage3_sandbox_undo_redo_ring_buffer_and_surface_paint_restore() {
+    // 1. Ring buffer caps cleanly at MAX_UNDO_ENTRIES (25) and clears redo on new push.
+    let mut ring = SandboxUndoHistory::default();
+    for i in 0..(MAX_UNDO_ENTRIES + 5) {
+        ring.push_entry(
+            format!("Edit #{i}"),
+            SandboxUndoPayload::SystemSnapshot {
+                before_json: format!("{{\"edit\":{i}}}"),
+                after_json: None,
+            },
+        );
+    }
+    assert_eq!(ring.undo_count(), MAX_UNDO_ENTRIES);
+    assert_eq!(ring.peek_undo_label(), Some("Edit #29"));
+
+    // 2. Live Bevy ECS test: Surface Painter stroke -> Undo -> Redo restores cells in-place.
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, SandboxUndoPlugin))
+        .init_resource::<SimTime>()
+        .init_resource::<TimeWarp>()
+        .init_resource::<DiskParameters>()
+        .init_resource::<SimulationConfig>()
+        .init_resource::<NotificationToast>()
+        .add_message::<ImportSystemSeedJsonEvent>();
+
+    let before_grid = PlanetarySurfaceGrid::seed_from_world(42, 288.0, 0.45);
+    let mut after_grid = before_grid.clone();
+    after_grid.paint_brush(8, 16, SurfacePaintBrush::AddWater, 2);
+    assert_ne!(before_grid.cells, after_grid.cells);
+
+    let earth = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Earth".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            after_grid.clone(),
+        ))
+        .id();
+
+    {
+        let mut hist = app.world_mut().resource_mut::<SandboxUndoHistory>();
+        hist.begin_paint_stroke("Earth", "Paint Scorch Magma on Earth", &before_grid);
+        hist.commit_paint_stroke(&after_grid);
+        assert_eq!(hist.undo_count(), 1);
+        assert_eq!(hist.redo_count(), 0);
+    }
+
+    // Trigger Undo
+    app.world_mut().write_message(SandboxUndoEvent);
+    app.update();
+
+    let restored_after_undo = app.world().get::<PlanetarySurfaceGrid>(earth).unwrap();
+    assert_eq!(restored_after_undo.cells, before_grid.cells);
+    assert!(restored_after_undo.paint_revision > after_grid.paint_revision);
+    assert_eq!(app.world().resource::<SandboxUndoHistory>().undo_count(), 0);
+    assert_eq!(app.world().resource::<SandboxUndoHistory>().redo_count(), 1);
+    assert!(
+        app.world()
+            .resource::<NotificationToast>()
+            .message
+            .contains("Undone: Paint Scorch Magma on Earth")
+    );
+
+    // Trigger Redo
+    app.world_mut().write_message(SandboxRedoEvent);
+    app.update();
+
+    let restored_after_redo = app.world().get::<PlanetarySurfaceGrid>(earth).unwrap();
+    assert_eq!(restored_after_redo.cells, after_grid.cells);
+    assert_eq!(app.world().resource::<SandboxUndoHistory>().undo_count(), 1);
+    assert_eq!(app.world().resource::<SandboxUndoHistory>().redo_count(), 0);
+}
+
+#[test]
+fn test_stage3_photo_mode_fov_bloom_and_clean_capture_hiding() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<PhotoModeState>()
+        .init_resource::<HudVisibilityState>()
+        .init_resource::<TimeWarp>()
+        .init_resource::<TitleScreenState>()
+        .init_resource::<NotificationToast>()
+        .add_systems(Startup, |mut commands: Commands| {
+            spawn_photo_mode_bar(&mut commands);
+        })
+        .add_systems(Update, sync_photo_mode_camera_and_bar_system);
+
+    app.world_mut().resource_mut::<TitleScreenState>().visible = false;
+    let cam = app
+        .world_mut()
+        .spawn((
+            PanOrbitCamera::default(),
+            Projection::Perspective(PerspectiveProjection {
+                fov: DEFAULT_CAMERA_FOV_DEG.to_radians(),
+                ..default()
+            }),
+            Bloom::default(),
+        ))
+        .id();
+
+    app.update();
+
+    // Outside Cinema Mode: Photo Bar is hidden
+    let bar_display = app
+        .world_mut()
+        .query_filtered::<&Node, With<PhotoModeBarRoot>>()
+        .single(app.world())
+        .unwrap()
+        .display;
+    assert_eq!(bar_display, Display::None);
+
+    // Enter Cinema Mode and adjust FOV + Bloom
+    app.world_mut()
+        .resource_mut::<HudVisibilityState>()
+        .is_full_screen_clean = true;
+    {
+        let mut toast = NotificationToast::default();
+        let mut photo = app.world_mut().resource_mut::<PhotoModeState>();
+        assert!(handle_photo_mode_button_action(
+            UiButtonAction::PhotoModeFovDown,
+            Some(&mut photo),
+            &mut toast,
+        ));
+        assert!((photo.fov_deg - 40.0).abs() < 1e-4);
+
+        // Clamp checks
+        photo.step_fov(-200.0);
+        assert!((photo.fov_deg - MIN_PHOTO_FOV_DEG).abs() < 1e-4);
+        photo.step_fov(200.0);
+        assert!((photo.fov_deg - MAX_PHOTO_FOV_DEG).abs() < 1e-4);
+
+        // Bloom cycling: Auto -> Off -> Subtle -> Cinematic
+        photo.bloom_preset = PhotoBloomPreset::Auto.cycle().cycle().cycle();
+        assert_eq!(photo.bloom_preset, PhotoBloomPreset::Cinematic);
+    }
+
+    app.update();
+
+    // Bar visible and camera FOV + Bloom synced
+    let bar_display = app
+        .world_mut()
+        .query_filtered::<&Node, With<PhotoModeBarRoot>>()
+        .single(app.world())
+        .unwrap()
+        .display;
+    assert_eq!(bar_display, Display::Flex);
+
+    let proj = app.world().get::<Projection>(cam).unwrap();
+    let Projection::Perspective(p) = proj else {
+        panic!("expected perspective projection");
+    };
+    assert!((p.fov.to_degrees() - MAX_PHOTO_FOV_DEG).abs() < 1e-3);
+    assert!((app.world().get::<Bloom>(cam).unwrap().intensity - 0.24).abs() < 1e-4);
+
+    // Exit Cinema Mode: FOV resets to 45° and Photo Bar hides
+    app.world_mut()
+        .resource_mut::<HudVisibilityState>()
+        .is_full_screen_clean = false;
+    app.update();
+
+    let Projection::Perspective(p_after) = app.world().get::<Projection>(cam).unwrap() else {
+        panic!("expected perspective projection");
+    };
+    assert!((p_after.fov.to_degrees() - DEFAULT_CAMERA_FOV_DEG).abs() < 1e-3);
+}
+
+#[test]
+fn test_stage3_first_launch_onboarding_reactive_steps_and_replay() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<FirstLaunchOnboardingState>()
+        .init_resource::<UserDisplaySettings>()
+        .init_resource::<HudVisibilityState>()
+        .init_resource::<TitleScreenState>()
+        .init_resource::<PlayerInteractionState>()
+        .init_resource::<TimeWarp>()
+        .init_resource::<SurfacePainterPanelState>()
+        .init_resource::<LiveSlidersPanelState>()
+        .init_resource::<SurfaceLaserState>()
+        .init_resource::<OrbitShaperState>()
+        .init_resource::<CampaignPanelState>()
+        .init_resource::<NotificationToast>()
+        .add_systems(Startup, |mut commands: Commands| {
+            commands
+                .spawn(Node::default())
+                .with_children(spawn_onboarding_card);
+        })
+        .add_systems(Update, update_first_launch_onboarding_system);
+
+    app.world_mut().resource_mut::<TitleScreenState>().visible = false;
+    let cam = app.world_mut().spawn(PanOrbitCamera::default()).id();
+    let planet = app.world_mut().spawn_empty().id();
+
+    // Tick 1: captures baseline camera & time warp, shows card at 0/5
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<FirstLaunchOnboardingState>()
+            .completed_count(),
+        0
+    );
+    let card_display = app
+        .world_mut()
+        .query_filtered::<&Node, With<OnboardingCardRoot>>()
+        .single(app.world())
+        .unwrap()
+        .display;
+    assert_eq!(card_display, Display::Flex);
+
+    // Perform all 5 actions
+    app.world_mut().get_mut::<PanOrbitCamera>(cam).unwrap().yaw += 0.5;
+    app.world_mut()
+        .resource_mut::<PlayerInteractionState>()
+        .selected_entity = Some(planet);
+    app.world_mut().resource_mut::<TimeWarp>().multiplier = 100.0;
+    app.world_mut()
+        .resource_mut::<SurfacePainterPanelState>()
+        .is_open = true;
+    app.world_mut()
+        .resource_mut::<HudVisibilityState>()
+        .scenarios_minimized = false;
+
+    app.update();
+
+    assert!(
+        app.world()
+            .resource::<FirstLaunchOnboardingState>()
+            .is_all_complete()
+    );
+    assert!(
+        app.world()
+            .resource::<UserDisplaySettings>()
+            .onboarding_completed
+    );
+    let card_display_done = app
+        .world_mut()
+        .query_filtered::<&Node, With<OnboardingCardRoot>>()
+        .single(app.world())
+        .unwrap()
+        .display;
+    assert_eq!(card_display_done, Display::None);
+
+    // Replay from Settings resets all 5 steps and re-opens the card
+    let mut toast = NotificationToast::default();
+    let mut ob = app.world().resource::<FirstLaunchOnboardingState>().clone();
+    let mut ds = app.world().resource::<UserDisplaySettings>().clone();
+    assert!(handle_onboarding_button_action(
+        UiButtonAction::ReplayOnboarding,
+        Some(&mut ob),
+        Some(&mut ds),
+        &mut toast,
+    ));
+    assert_eq!(ob.completed_count(), 0);
+    assert!(!ds.onboarding_completed);
+
+    // Ensure checklist text marker exists
+    let _ = app
+        .world_mut()
+        .query_filtered::<&Text, With<OnboardingCardText>>()
+        .single(app.world())
+        .unwrap();
+}

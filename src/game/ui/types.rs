@@ -825,6 +825,24 @@ pub enum UiButtonAction {
     CycleDistanceUnit,
     CycleSpacecraftFailureMode,
     RunScientificValidationSuite,
+    /// Stage 3: Undo the most recent sandbox edit (`Cmd/Ctrl+Z`).
+    SandboxUndo,
+    /// Stage 3: Redo the most recently undone sandbox edit (`Cmd/Ctrl+Shift+Z`).
+    SandboxRedo,
+    /// Stage 3: Decrease Cinema/Photo Mode camera vertical FOV.
+    PhotoModeFovDown,
+    /// Stage 3: Increase Cinema/Photo Mode camera vertical FOV.
+    PhotoModeFovUp,
+    /// Stage 3: Cycle Cinema/Photo Mode bloom intensity preset.
+    PhotoModeCycleBloom,
+    /// Stage 3: Collapse or expand the floating Cinema/Photo Mode toolbar.
+    PhotoModeToggleCollapse,
+    /// Stage 3: Capture a clean HUD-free PNG screenshot to the OS exports folder.
+    PhotoModeCaptureCleanPng,
+    /// Stage 3: Dismiss the First-Launch Onboarding checklist card.
+    DismissOnboarding,
+    /// Stage 3: Replay the 5-step First-Launch Onboarding checklist from Settings.
+    ReplayOnboarding,
 }
 
 pub use super::buttons::*;

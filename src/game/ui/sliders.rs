@@ -291,6 +291,7 @@ fn cursor_hits_slider_track(
 )]
 pub fn handle_live_slider_drag_system(
     mut panel: ResMut<LiveSlidersPanelState>,
+    mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
     mouse: Res<ButtonInput<MouseButton>>,
     player_state: Res<PlayerInteractionState>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -316,10 +317,17 @@ pub fn handle_live_slider_drag_system(
     };
 
     if mouse.just_pressed(MouseButton::Left) || panel.active_drag.is_none() {
+        let was_none = panel.active_drag.is_none();
         panel.active_drag = tracks
             .iter()
             .find(|(_, computed, gtf)| cursor_hits_slider_track(cursor, computed, gtf))
             .map(|(track, _, _)| track.0);
+        if was_none
+            && let Some(prop) = panel.active_drag
+            && let Some(ref mut undo) = undo_history
+        {
+            undo.request_system_checkpoint(format!("Slider: {}", prop.label()));
+        }
     }
     let Some(active_prop) = panel.active_drag else {
         return;

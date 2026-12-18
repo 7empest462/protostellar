@@ -879,6 +879,31 @@ fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> 
         UiButtonAction::TogglePhysicsVectorsOverlay => {
             "Toggle 3D Physics Vectors on bodies: Velocity (Cyan), Gravitational Acceleration (Orange-Red), and Spin Axis (Gold)."
         }
+        UiButtonAction::SandboxUndo => {
+            "Undo the last sandbox edit (Surface Painter stroke, Detonate, Laser, Sliders, Orbit Shaper, or Spawn) [Cmd/Ctrl+Z]."
+        }
+        UiButtonAction::SandboxRedo => "Redo the last undone sandbox edit [Cmd/Ctrl+Shift+Z].",
+        UiButtonAction::PhotoModeFovDown => {
+            "Narrow camera vertical FOV by 5° (telephoto / cinematic framing, 25°–85°)."
+        }
+        UiButtonAction::PhotoModeFovUp => {
+            "Widen camera vertical FOV by 5° (wide-angle cosmic vista, 25°–85°)."
+        }
+        UiButtonAction::PhotoModeCycleBloom => {
+            "Cycle HDR Bloom intensity preset in Cinema/Photo Mode: Off → Subtle → Cinematic → Dramatic."
+        }
+        UiButtonAction::PhotoModeToggleCollapse => {
+            "Collapse or expand the floating Photo Mode toolbar."
+        }
+        UiButtonAction::PhotoModeCaptureCleanPng => {
+            "Hide the Photo Bar and save a clean, HUD-free PNG screenshot to your exports/captures folder."
+        }
+        UiButtonAction::DismissOnboarding => {
+            "Dismiss the First-Launch Onboarding checklist (you can replay it anytime from Settings)."
+        }
+        UiButtonAction::ReplayOnboarding => {
+            "Reset and replay the 5-step interactive First-Launch Onboarding checklist."
+        }
         _ => return None,
     })
 }

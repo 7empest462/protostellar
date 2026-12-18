@@ -27,6 +27,8 @@ pub mod modal_manager;
 pub mod navigation_panel;
 pub mod neighborhood_panel;
 pub mod observatory_panel;
+pub mod onboarding;
+pub mod photo_mode;
 pub mod presets_panel;
 pub mod saves_panel;
 pub mod sci_fi_theme;

@@ -151,6 +151,7 @@ pub fn handle_orbit_shape_nudge_events_system(
 )]
 pub fn handle_orbit_shaper_3d_drag_system(
     mut shaper: ResMut<OrbitShaperState>,
+    mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
     mouse: Res<ButtonInput<MouseButton>>,
     player_state: Option<Res<PlayerInteractionState>>,
     origin: Option<Res<RenderOrigin>>,
@@ -199,8 +200,14 @@ pub fn handle_orbit_shaper_3d_drag_system(
         let pick_r = (elems.semi_major_axis as f32 * 0.055).clamp(0.025, 0.75);
         if ray_sphere_hit_normal(ray.origin, *ray.direction, q_pt, pick_r).is_some() {
             shaper.active_drag = Some((target, OrbitHandleKind::Periapsis));
+            if let Some(ref mut undo) = undo_history {
+                undo.request_system_checkpoint("Shape Orbit (Periapsis)");
+            }
         } else if ray_sphere_hit_normal(ray.origin, *ray.direction, a_pt, pick_r).is_some() {
             shaper.active_drag = Some((target, OrbitHandleKind::Apoapsis));
+            if let Some(ref mut undo) = undo_history {
+                undo.request_system_checkpoint("Shape Orbit (Apoapsis)");
+            }
         }
     }
 

@@ -113,6 +113,11 @@ pub struct UiCampaignParams<'w> {
     pub title_screen: Option<ResMut<'w, crate::game::ui::title_screen::TitleScreenState>>,
     pub command_palette: Option<ResMut<'w, crate::game::ui::command_palette::CommandPaletteState>>,
     pub audio_mixer: Option<ResMut<'w, crate::game::ui::user_settings_io::AudioMixerSettings>>,
+    pub undo_history: Option<ResMut<'w, crate::simulation::undo_history::SandboxUndoHistory>>,
+    pub undo_events: Option<MessageWriter<'w, crate::simulation::undo_history::SandboxUndoEvent>>,
+    pub redo_events: Option<MessageWriter<'w, crate::simulation::undo_history::SandboxRedoEvent>>,
+    pub photo_mode: Option<ResMut<'w, crate::game::ui::photo_mode::PhotoModeState>>,
+    pub onboarding: Option<ResMut<'w, crate::game::ui::onboarding::FirstLaunchOnboardingState>>,
 }
 
 /// Simulation resources bundle for UI action handlers.
@@ -938,6 +943,17 @@ pub fn handle_ui_button_interactions(
                 campaign.title_screen.as_deref_mut(),
                 campaign.audio_mixer.as_deref_mut(),
                 optional.audio_state.as_deref_mut(),
+                &mut core.toast,
+            )
+            || crate::game::ui::photo_mode::handle_photo_mode_button_action(
+                action,
+                campaign.photo_mode.as_deref_mut(),
+                &mut core.toast,
+            )
+            || crate::game::ui::onboarding::handle_onboarding_button_action(
+                action,
+                campaign.onboarding.as_deref_mut(),
+                campaign.display_settings.as_deref_mut(),
                 &mut core.toast,
             )
         {

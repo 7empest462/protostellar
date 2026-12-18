@@ -402,6 +402,7 @@ pub fn setup_hud(mut commands: Commands) {
         });
 
     spawn_cinema_restore_pill(&mut commands);
+    super::photo_mode::spawn_photo_mode_bar(&mut commands);
     crate::rendering::capture::spawn_publication_scale_bar_overlay(&mut commands);
 }
 
@@ -422,6 +423,7 @@ fn spawn_hud_modal_drawers(root: &mut ChildSpawnerCommands) {
     super::experiment_editor_panel::spawn_experiment_editor_panel(root);
     super::galaxy_map_panel::spawn_galaxy_map_panel(root);
     super::tutorial::spawn_guided_tutorial_banner(root);
+    super::onboarding::spawn_onboarding_card(root);
     super::crash_viewer::spawn_crash_viewer_panel(root);
     super::settings_panel::spawn_settings_panel(root);
     super::neighborhood_panel::spawn_neighborhood_panel(root);

@@ -32,6 +32,7 @@ pub mod terraforming;
 pub mod thermodynamics;
 pub mod tides;
 pub mod timeline;
+pub mod undo_history;
 pub mod validation;
 
 use bevy::prelude::*;
@@ -199,6 +200,7 @@ impl Plugin for SimulationPlugin {
             .add_plugins(crate::simulation::oort::OortPlugin)
             .add_plugins(crate::simulation::neutron_stars::NeutronStarPlugin)
             .add_plugins(crate::simulation::timeline::TimelinePlugin)
+            .add_plugins(crate::simulation::undo_history::SandboxUndoPlugin)
             .add_plugins(crate::simulation::experiments::ExperimentsPlugin);
         register_simulation_resources_and_events(app);
         app.add_systems(Startup, setup_simulation)
