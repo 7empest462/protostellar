@@ -1,7 +1,7 @@
 //! Protostellar — Application Entry Point.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bevy::ecs::error::{BevyError, ErrorContext, FallbackErrorHandler};
 use bevy::prelude::*;
@@ -11,8 +11,9 @@ use protostellar::game::GamePlugin;
 use protostellar::gpu::GpuSimPlugin;
 use protostellar::rendering::RenderingPlugin;
 use protostellar::simulation::SimulationPlugin;
+use protostellar::utils::app_paths;
 use protostellar::utils::crash_report::{
-    CRASH_REPORTS_DIR, LaunchOptions, format_crash_report_summary, install_crash_report_panic_hook,
+    LaunchOptions, format_crash_report_summary, install_crash_report_panic_hook,
     list_crash_reports_in_dir,
 };
 
@@ -45,7 +46,8 @@ fn write_crash_report_list(dir: &Path, out: &mut impl Write) -> std::io::Result<
 }
 
 fn main() {
-    let crash_dir = PathBuf::from(CRASH_REPORTS_DIR);
+    app_paths::init_desktop_app_paths();
+    let crash_dir = app_paths::crash_reports_dir();
     install_crash_report_panic_hook(crash_dir.clone());
 
     let launch_options = LaunchOptions::parse_cli_args(std::env::args().skip(1));
@@ -85,7 +87,12 @@ fn main() {
                     }),
                     ..default()
                 })
-                .set(AssetPlugin { ..default() })
+                .set(AssetPlugin {
+                    file_path: app_paths::resolve_assets_dir()
+                        .to_string_lossy()
+                        .into_owned(),
+                    ..default()
+                })
                 .set(bevy::log::LogPlugin {
                     filter: "wgpu=error,naga=warn,bevy_render=info,bevy_ecs::error::handler=error,protostellar=info".into(),
                     ..default()

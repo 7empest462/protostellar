@@ -71,11 +71,30 @@ impl TemperatureUnit {
     }
 }
 
-/// Global user preferences for display units and the Settings panel state.
-#[derive(Resource, Debug, Clone, Default, Serialize, Deserialize)]
+/// Global user preferences for display units, window mode, UI scale, accessibility, and Settings UI state.
+#[derive(Resource, Debug, Clone, Serialize, Deserialize)]
 pub struct UserDisplaySettings {
     pub is_open: bool,
     pub temperature_unit: TemperatureUnit,
+    pub ui_scale: f32,
+    pub borderless_fullscreen: bool,
+    pub show_title_screen_on_launch: bool,
+    pub colorblind_safe_overlays: bool,
+    pub onboarding_completed: bool,
+}
+
+impl Default for UserDisplaySettings {
+    fn default() -> Self {
+        Self {
+            is_open: false,
+            temperature_unit: TemperatureUnit::Kelvin,
+            ui_scale: 1.0,
+            borderless_fullscreen: false,
+            show_title_screen_on_launch: true,
+            colorblind_safe_overlays: false,
+            onboarding_completed: false,
+        }
+    }
 }
 
 impl UserDisplaySettings {
@@ -201,69 +220,131 @@ pub fn spawn_settings_panel(parent: &mut ChildSpawnerCommands) {
             panel
                 .spawn(css_grid_node(2, 5.0, 4.0))
                 .with_children(|grid| {
-                    create_compact_button(
-                        grid,
-                        UiButtonAction::CycleTemperatureUnit,
-                        "🌡️ Temp: K / °C / °F",
-                        Color::srgba(0.20, 0.10, 0.06, 0.90),
-                        Color::srgb(1.0, 0.72, 0.42),
-                    );
-                    create_compact_button(
-                        grid,
-                        UiButtonAction::CycleDistanceUnit,
-                        "📏 Distance: Auto km / mi",
-                        Color::srgba(0.06, 0.16, 0.24, 0.90),
-                        Color::srgb(0.50, 0.92, 1.0),
-                    );
-                    spawn_sci_fi_toggle_row(
-                        grid,
-                        "👁️ Scale Bar",
-                        UiButtonAction::TogglePublicationScaleBar,
-                        Color::srgb(0.72, 0.88, 1.0),
-                    );
-                    spawn_sci_fi_toggle_row(
-                        grid,
-                        "⚡ Auto-Quality",
-                        UiButtonAction::ToggleAutoQualityGovernor,
-                        Color::srgb(0.48, 0.95, 0.62),
-                    );
-                    create_compact_button(
-                        grid,
-                        UiButtonAction::CycleKeymapProfile,
-                        "⌨️ Keymap Preset",
-                        Color::srgba(0.14, 0.12, 0.22, 0.90),
-                        Color::srgb(0.80, 0.72, 1.0),
-                    );
-                    create_compact_button(
-                        grid,
-                        UiButtonAction::CycleProbeMissionPreset,
-                        "🛰️ Probe Mission Plan",
-                        Color::srgba(0.06, 0.16, 0.26, 0.90),
-                        Color::srgb(0.45, 0.92, 1.0),
-                    );
-                    create_compact_button(
-                        grid,
-                        UiButtonAction::CycleSpacecraftFailureMode,
-                        "🛠️ Probe Wear Mode",
-                        Color::srgba(0.22, 0.14, 0.05, 0.90),
-                        Color::srgb(1.0, 0.78, 0.40),
-                    );
-                    create_compact_button(
-                        grid,
-                        UiButtonAction::ToggleCrashViewerPanel,
-                        "🩺 Crash Reports & Safe Mode",
-                        Color::srgba(0.22, 0.10, 0.08, 0.90),
-                        Color::srgb(1.0, 0.68, 0.55),
-                    );
-                    create_compact_button(
-                        grid,
-                        UiButtonAction::RunScientificValidationSuite,
-                        "🧪 Run Validation Suite",
-                        Color::srgba(0.06, 0.20, 0.18, 0.90),
-                        Color::srgb(0.45, 0.96, 0.80),
-                    );
+                    spawn_settings_display_and_audio_controls(grid);
+                    spawn_settings_simulation_controls(grid);
                 });
         });
+}
+
+fn spawn_settings_display_and_audio_controls(grid: &mut ChildSpawnerCommands) {
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleTemperatureUnit,
+        "🌡️ Temp: K / °C / °F",
+        Color::srgba(0.20, 0.10, 0.06, 0.90),
+        Color::srgb(1.0, 0.72, 0.42),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleDistanceUnit,
+        "📏 Distance: Auto km / mi",
+        Color::srgba(0.06, 0.16, 0.24, 0.90),
+        Color::srgb(0.50, 0.92, 1.0),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::ToggleBorderlessFullscreen,
+        "🖥️ Display: Window / Full",
+        Color::srgba(0.08, 0.14, 0.26, 0.90),
+        Color::srgb(0.62, 0.88, 1.0),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleUiScale,
+        "🔎 UI Scale: 85–130%",
+        Color::srgba(0.08, 0.16, 0.24, 0.90),
+        Color::srgb(0.55, 0.94, 0.92),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleAudioMasterVolume,
+        "🔊 Master Volume",
+        Color::srgba(0.10, 0.16, 0.28, 0.90),
+        Color::srgb(0.58, 0.88, 1.0),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleAudioAmbientVolume,
+        "🌌 Ambient Volume",
+        Color::srgba(0.08, 0.14, 0.24, 0.90),
+        Color::srgb(0.54, 0.84, 1.0),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleAudioSfxVolume,
+        "💥 SFX & UI Volume",
+        Color::srgba(0.14, 0.12, 0.22, 0.90),
+        Color::srgb(0.84, 0.72, 1.0),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleAudioSonificationVolume,
+        "📡 Sonification Vol",
+        Color::srgba(0.06, 0.18, 0.20, 0.90),
+        Color::srgb(0.45, 0.95, 0.84),
+    );
+}
+
+fn spawn_settings_simulation_controls(grid: &mut ChildSpawnerCommands) {
+    spawn_sci_fi_toggle_row(
+        grid,
+        "🏠 Title on Launch",
+        UiButtonAction::ToggleShowTitleOnLaunch,
+        Color::srgb(0.75, 0.88, 1.0),
+    );
+    spawn_sci_fi_toggle_row(
+        grid,
+        "🎨 Colorblind Palette",
+        UiButtonAction::ToggleColorblindPalette,
+        Color::srgb(0.95, 0.82, 0.45),
+    );
+    spawn_sci_fi_toggle_row(
+        grid,
+        "👁️ Scale Bar",
+        UiButtonAction::TogglePublicationScaleBar,
+        Color::srgb(0.72, 0.88, 1.0),
+    );
+    spawn_sci_fi_toggle_row(
+        grid,
+        "⚡ Auto-Quality",
+        UiButtonAction::ToggleAutoQualityGovernor,
+        Color::srgb(0.48, 0.95, 0.62),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleKeymapProfile,
+        "⌨️ Keymap Preset",
+        Color::srgba(0.14, 0.12, 0.22, 0.90),
+        Color::srgb(0.80, 0.72, 1.0),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleProbeMissionPreset,
+        "🛰️ Probe Mission Plan",
+        Color::srgba(0.06, 0.16, 0.26, 0.90),
+        Color::srgb(0.45, 0.92, 1.0),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::CycleSpacecraftFailureMode,
+        "🛠️ Probe Wear Mode",
+        Color::srgba(0.22, 0.14, 0.05, 0.90),
+        Color::srgb(1.0, 0.78, 0.40),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::ToggleCrashViewerPanel,
+        "🩺 Crash Reports & Safe Mode",
+        Color::srgba(0.22, 0.10, 0.08, 0.90),
+        Color::srgb(1.0, 0.68, 0.55),
+    );
+    create_compact_button(
+        grid,
+        UiButtonAction::RunScientificValidationSuite,
+        "🧪 Run Validation Suite",
+        Color::srgba(0.06, 0.20, 0.18, 0.90),
+        Color::srgb(0.45, 0.96, 0.80),
+    );
 }
 
 /// Synchronizes the Settings panel visibility and live configuration readout.
@@ -278,6 +359,8 @@ pub fn update_settings_panel_ui(
     bookmarks: Option<Res<CameraBookmarksState>>,
     planner: Option<Res<ProbeMissionPlannerState>>,
     failure_cfg: Option<Res<crate::simulation::probes::SpacecraftFailureSettings>>,
+    audio_state: Option<Res<crate::game::audio::CosmicAudioState>>,
+    mixer: Option<Res<crate::game::ui::user_settings_io::AudioMixerSettings>>,
     mut root_q: Query<&mut Node, With<SettingsPanelRoot>>,
     mut summary_q: Query<&mut Text, With<SettingsPanelSummaryText>>,
 ) {
@@ -320,12 +403,37 @@ pub fn update_settings_panel_ui(
     let wear_mode = failure_cfg
         .as_deref()
         .map_or("Realistic Wear", |f| f.mode.label());
+    let display_mode = if settings.borderless_fullscreen {
+        "Borderless Fullscreen"
+    } else {
+        "Windowed"
+    };
+    let master_pct = (audio_state.as_deref().map_or(0.35, |a| a.master_volume) * 100.0).round();
+    let mix = mixer.as_deref().copied().unwrap_or_default();
+    let title_launch = if settings.show_title_screen_on_launch {
+        "ON"
+    } else {
+        "OFF"
+    };
+    let cb_mode = if settings.colorblind_safe_overlays {
+        "Colorblind-Safe"
+    } else {
+        "Standard"
+    };
 
     let summary = format!(
-        "• Temperature Scale: {}\n• Scale Bar Units: {} ({})\n• Auto-Quality Governor: {}\n• Keymap Preset: {}\n• Default Probe Mission: {}\n• Probe Wear & Failures: {}",
+        "• Units: {} | Scale Bar: {} ({})\n• Display: {} | UI Scale: {:.0}% | Palette: {}\n• Audio: Master {:.0}% · Amb {:.0}% · SFX {:.0}% · Sonify {:.0}%\n• Title Screen on Launch: {} | Auto-Quality: {} | Keymap: {}\n• Probe Mission: {} | Wear: {}",
         settings.temperature_unit.label(),
         dist_label,
         bar_state,
+        display_mode,
+        settings.ui_scale * 100.0,
+        cb_mode,
+        master_pct,
+        mix.ambient_volume * 100.0,
+        mix.sfx_volume * 100.0,
+        mix.sonification_volume * 100.0,
+        title_launch,
         auto_qual,
         keymap,
         probe_plan,

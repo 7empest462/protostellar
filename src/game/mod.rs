@@ -47,6 +47,7 @@ fn init_game_resources(app: &mut App) {
         .init_resource::<crate::rendering::capture::PublicationCaptureSettings>()
         .init_resource::<crate::game::ui::crash_viewer::CrashViewerPanelState>()
         .init_resource::<crate::game::ui::settings_panel::UserDisplaySettings>()
+        .init_resource::<crate::game::ui::user_settings_io::AudioMixerSettings>()
         .init_resource::<crate::game::ui::neighborhood_panel::NeighborhoodPanelState>()
         .init_resource::<crate::game::ui::catalog_panel::CatalogPanelState>()
         .init_resource::<crate::game::ui::sliders::LiveSlidersPanelState>()
@@ -71,6 +72,8 @@ impl Plugin for GamePlugin {
                     crate::game::ui::command_palette::spawn_command_palette_and_transition_overlay,
                     setup_cosmic_audio_assets,
                     crate::game::ui::crash_viewer::apply_safe_mode_launch_options_system,
+                    crate::game::ui::user_settings_io::load_persisted_user_settings_on_startup_system
+                        .after(crate::game::ui::crash_viewer::apply_safe_mode_launch_options_system),
                 ),
             )
             .add_systems(
@@ -136,6 +139,8 @@ impl Plugin for GamePlugin {
                     crate::game::ui::crash_viewer::update_crash_viewer_panel_ui
                         .after(handle_ui_button_interactions),
                     crate::game::ui::settings_panel::update_settings_panel_ui
+                        .after(handle_ui_button_interactions),
+                    crate::game::ui::user_settings_io::sync_and_persist_user_settings_system
                         .after(handle_ui_button_interactions),
                     crate::game::ui::neighborhood_panel::update_neighborhood_panel_ui
                         .after(handle_ui_button_interactions),

@@ -381,7 +381,7 @@ pub fn handle_run_scientific_validation_system(
         let dir = ev
             .output_dir_override
             .clone()
-            .unwrap_or_else(|| PathBuf::from("exports/validation"));
+            .unwrap_or_else(|| crate::utils::app_paths::exports_dir().join("validation"));
         match report.write_report_to_dir(&dir) {
             Ok((json_path, md_path)) => {
                 if let Some(ref mut t) = toast {

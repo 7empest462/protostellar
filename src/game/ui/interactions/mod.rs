@@ -112,6 +112,7 @@ pub struct UiCampaignParams<'w> {
         Option<MessageWriter<'w, crate::simulation::validation::RunScientificValidationEvent>>,
     pub title_screen: Option<ResMut<'w, crate::game::ui::title_screen::TitleScreenState>>,
     pub command_palette: Option<ResMut<'w, crate::game::ui::command_palette::CommandPaletteState>>,
+    pub audio_mixer: Option<ResMut<'w, crate::game::ui::user_settings_io::AudioMixerSettings>>,
 }
 
 /// Simulation resources bundle for UI action handlers.
@@ -771,16 +772,19 @@ fn play_ui_click_cue(
     commands: &mut Commands,
     audio_state: Option<&crate::game::audio::CosmicAudioState>,
     audio_handles: Option<&crate::game::audio::CosmicAudioHandles>,
+    sfx_gain: f32,
 ) {
     if let (Some(state), Some(handles)) = (audio_state, audio_handles)
         && state.enabled
         && let Some(ref cue) = handles.ui_click_cue
     {
-        let vol = (state.master_volume * 0.25).clamp(0.0, 1.0);
-        commands.spawn((
-            AudioPlayer::new(cue.clone()),
-            PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(vol)),
-        ));
+        let vol = (state.master_volume * sfx_gain * 0.25).clamp(0.0, 1.0);
+        if vol > 1e-4 {
+            commands.spawn((
+                AudioPlayer::new(cue.clone()),
+                PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(vol)),
+            ));
+        }
     }
 }
 
@@ -819,26 +823,14 @@ fn handle_overlay_shortcuts(
     }
 }
 
-/// Handles interactive clicks, tab navigation, and hover highlights on all on-screen HUD buttons.
-pub fn handle_ui_button_interactions(
-    mut widgets: UiButtonWidgets,
-    mut activated_buttons: Option<ResMut<crate::game::ui::widgets::ActivatedHudButtons>>,
-    mouse_buttons: Option<Res<ButtonInput<MouseButton>>>,
-    mut core: UiCoreState,
-    mut sim: UiSimulationContext,
-    mut selected_query: SelectedWorldQuery,
-    mut camera_query: Query<&mut PanOrbitCamera>,
-    mut ser: UiSerializationWriters,
-    mut commands: Commands,
-    mut quasi_star_query: Query<&mut BlackHoleStarState>,
-    mut sat_diff_query: Query<
-        (Option<&SatelliteOf>, Option<&mut InternalDifferentiation>),
-        Without<PanOrbitCamera>,
-    >,
-    mut optional: UiOptionalState,
-    mut campaign: UiCampaignParams,
-) {
-    let star_mass = sim.disk_params.central_star_mass;
+/// Updates hover/press button visuals and collects all HUD button actions triggered this frame.
+fn collect_button_activations_and_update_visuals(
+    widgets: &mut UiButtonWidgets,
+    activated_buttons: &mut Option<ResMut<crate::game::ui::widgets::ActivatedHudButtons>>,
+    mouse_buttons: Option<&ButtonInput<MouseButton>>,
+    hud_visibility: &HudVisibilityState,
+    commands: &mut Commands,
+) -> Vec<(Entity, UiButtonAction)> {
     let mut actions_to_dispatch = Vec::new();
 
     for (ent, action, mut bg_color, mut border_color, opt_base, opt_hovered, pressed) in
@@ -847,52 +839,40 @@ pub fn handle_ui_button_interactions(
         let is_hovered = opt_hovered.is_some_and(bevy::picking::hover::Hovered::get);
 
         if pressed {
-            let target_bg = BackgroundColor(Color::srgba(0.2, 0.5, 0.9, 0.95));
-            let target_border = BorderColor::all(Color::srgb(1.0, 1.0, 1.0));
-            if *bg_color != target_bg {
-                *bg_color = target_bg;
-            }
-            if *border_color != target_border {
-                *border_color = target_border;
-            }
+            bg_color.set_if_neq(BackgroundColor(Color::srgba(0.2, 0.5, 0.9, 0.95)));
+            border_color.set_if_neq(BorderColor::all(Color::srgb(1.0, 1.0, 1.0)));
             if activated_buttons.is_none() {
                 actions_to_dispatch.push((ent, *action));
             }
-        } else {
-            let is_active_selectable = match action {
-                UiButtonAction::SelectInspectorTab(tab) => {
-                    *tab == core.hud_visibility.active_inspector_tab
-                }
-                UiButtonAction::SelectControlsTab(tab) => {
-                    *tab == core.hud_visibility.active_controls_tab
-                }
-                _ => false,
-            };
-            if is_hovered || !is_active_selectable {
-                handle_hover_interaction(
-                    is_hovered,
-                    action,
-                    &mut border_color,
-                    opt_base,
-                    &mut widgets.tooltip_query,
-                );
-            }
+            continue;
+        }
 
-            if !is_hovered && !is_active_selectable {
-                if let Some(base) = opt_base {
-                    let target_bg = BackgroundColor(base.bg);
-                    let target_border = BorderColor::all(base.border.with_alpha(0.88));
-                    bg_color.set_if_neq(target_bg);
-                    border_color.set_if_neq(target_border);
-                } else {
-                    let target_border = BorderColor::all(Color::srgba(0.3, 0.5, 0.8, 0.6));
-                    border_color.set_if_neq(target_border);
-                }
+        let is_active_selectable = match action {
+            UiButtonAction::SelectInspectorTab(tab) => *tab == hud_visibility.active_inspector_tab,
+            UiButtonAction::SelectControlsTab(tab) => *tab == hud_visibility.active_controls_tab,
+            _ => false,
+        };
+        if is_hovered || !is_active_selectable {
+            handle_hover_interaction(
+                is_hovered,
+                action,
+                &mut border_color,
+                opt_base,
+                &mut widgets.tooltip_query,
+            );
+        }
+
+        if !is_hovered && !is_active_selectable {
+            if let Some(base) = opt_base {
+                bg_color.set_if_neq(BackgroundColor(base.bg));
+                border_color.set_if_neq(BorderColor::all(base.border.with_alpha(0.88)));
+            } else {
+                border_color.set_if_neq(BorderColor::all(Color::srgba(0.3, 0.5, 0.8, 0.6)));
             }
         }
     }
 
-    if let Some(ref mut activated) = activated_buttons {
+    if let Some(activated) = activated_buttons.as_mut() {
         for ent in activated.0.drain(..) {
             if let Ok((_, action, ..)) = widgets.buttons.get(ent) {
                 actions_to_dispatch.push((ent, *action));
@@ -913,6 +893,36 @@ pub fn handle_ui_button_interactions(
         }
     }
 
+    actions_to_dispatch
+}
+
+/// Handles interactive clicks, tab navigation, and hover highlights on all on-screen HUD buttons.
+pub fn handle_ui_button_interactions(
+    mut widgets: UiButtonWidgets,
+    mut activated_buttons: Option<ResMut<crate::game::ui::widgets::ActivatedHudButtons>>,
+    mouse_buttons: Option<Res<ButtonInput<MouseButton>>>,
+    mut core: UiCoreState,
+    mut sim: UiSimulationContext,
+    mut selected_query: SelectedWorldQuery,
+    mut camera_query: Query<&mut PanOrbitCamera>,
+    mut ser: UiSerializationWriters,
+    mut commands: Commands,
+    mut quasi_star_query: Query<&mut BlackHoleStarState>,
+    mut sat_diff_query: Query<
+        (Option<&SatelliteOf>, Option<&mut InternalDifferentiation>),
+        Without<PanOrbitCamera>,
+    >,
+    mut optional: UiOptionalState,
+    mut campaign: UiCampaignParams,
+) {
+    let mut actions_to_dispatch = collect_button_activations_and_update_visuals(
+        &mut widgets,
+        &mut activated_buttons,
+        mouse_buttons.as_deref(),
+        &core.hud_visibility,
+        &mut commands,
+    );
+
     if let Some(ref mut palette) = campaign.command_palette
         && let Some(action) = palette.pending_action.take()
     {
@@ -921,7 +931,16 @@ pub fn handle_ui_button_interactions(
 
     let dispatched_any = !actions_to_dispatch.is_empty();
     for (_ent, action) in actions_to_dispatch {
-        if handle_overlay_shortcuts(action, &mut campaign, &mut core.toast, &mut sim) {
+        if handle_overlay_shortcuts(action, &mut campaign, &mut core.toast, &mut sim)
+            || crate::game::ui::user_settings_io::handle_display_and_mixer_settings(
+                action,
+                campaign.display_settings.as_deref_mut(),
+                campaign.title_screen.as_deref_mut(),
+                campaign.audio_mixer.as_deref_mut(),
+                optional.audio_state.as_deref_mut(),
+                &mut core.toast,
+            )
+        {
             continue;
         }
         if science_drawers::handle_science_drawer_button_action(
@@ -947,13 +966,17 @@ pub fn handle_ui_button_interactions(
             &mut sat_diff_query,
         );
     }
-    let _ = star_mass;
 
     if dispatched_any {
+        let sfx_gain = campaign
+            .audio_mixer
+            .as_deref()
+            .map_or(1.0, |m| m.sfx_volume);
         play_ui_click_cue(
             &mut commands,
             optional.audio_state.as_deref(),
             optional.audio_handles.as_deref(),
+            sfx_gain,
         );
     }
 }

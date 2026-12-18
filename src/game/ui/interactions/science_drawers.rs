@@ -805,9 +805,8 @@ fn handle_crash_viewer_button_action(
             if let Some(ref mut cv) = campaign.crash_viewer {
                 cv.is_open = !cv.is_open;
                 if cv.is_open {
-                    cv.refresh_from_dir(std::path::Path::new(
-                        crate::utils::crash_report::CRASH_REPORTS_DIR,
-                    ));
+                    let dir = crate::utils::app_paths::crash_reports_dir();
+                    cv.refresh_from_dir(&dir);
                 }
                 core.toast.message = if cv.is_open {
                     format!(
@@ -824,9 +823,8 @@ fn handle_crash_viewer_button_action(
         }
         UiButtonAction::CrashViewerRefresh => {
             if let Some(ref mut cv) = campaign.crash_viewer {
-                cv.refresh_from_dir(std::path::Path::new(
-                    crate::utils::crash_report::CRASH_REPORTS_DIR,
-                ));
+                let dir = crate::utils::app_paths::crash_reports_dir();
+                cv.refresh_from_dir(&dir);
                 core.toast.message =
                     format!("🔄 Scanned crash_reports/: {} report(s)", cv.reports.len());
                 core.toast.timer = 2.0;

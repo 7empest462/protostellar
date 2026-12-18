@@ -47,6 +47,7 @@ pub mod trophies_panel;
 pub mod tutorial;
 pub mod types;
 pub mod update;
+pub mod user_settings_io;
 pub mod visibility;
 pub mod widget_sync;
 pub mod widgets;

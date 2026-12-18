@@ -242,6 +242,7 @@ pub fn update_live_gw_chirp_audio_system(
     sim_time: Option<Res<SimTime>>,
     time_warp: Option<Res<TimeWarp>>,
     audio_state: Res<CosmicAudioState>,
+    mixer: Option<Res<crate::game::ui::user_settings_io::AudioMixerSettings>>,
     handles: Res<CosmicAudioHandles>,
     mut chirp_state: ResMut<GwChirpSynthState>,
     mut audio_assets: Option<ResMut<Assets<AudioSource>>>,
@@ -312,7 +313,8 @@ pub fn update_live_gw_chirp_audio_system(
             let handle = assets.add(AudioSource {
                 bytes: Arc::from(wav.into_boxed_slice()),
             });
-            let vol = (audio_state.master_volume * 0.88).clamp(0.0, 1.0);
+            let sonify_gain = mixer.as_deref().map_or(1.0, |m| m.sonification_volume);
+            let vol = (audio_state.master_volume * sonify_gain * 0.88).clamp(0.0, 1.0);
             commands.spawn((
                 AudioPlayer::new(handle),
                 PlaybackSettings::DESPAWN.with_volume(Volume::Linear(vol)),
@@ -332,8 +334,9 @@ pub fn update_live_gw_chirp_audio_system(
     let should_play_loop =
         !is_paused && audio_state.enabled && chirp_state.active && chirp_state.strain_norm > 0.02;
     let target_speed = (chirp_state.audible_freq_hz / GW_LOOP_BASE_FREQ_HZ).clamp(0.45, 5.5);
+    let sonify_gain = mixer.as_deref().map_or(1.0, |m| m.sonification_volume);
     let target_vol = if should_play_loop {
-        (audio_state.master_volume * 0.42 * chirp_state.strain_norm).clamp(0.0, 0.85)
+        (audio_state.master_volume * sonify_gain * 0.42 * chirp_state.strain_norm).clamp(0.0, 0.85)
     } else {
         0.0
     };

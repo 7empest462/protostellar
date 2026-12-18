@@ -253,7 +253,8 @@ pub fn apply_safe_mode_launch_options_system(
     }
 
     if opts.open_crash_viewer {
-        viewer.refresh_from_dir(Path::new(CRASH_REPORTS_DIR));
+        let dir = crate::utils::app_paths::crash_reports_dir();
+        viewer.refresh_from_dir(&dir);
         viewer.is_open = true;
     }
 

@@ -608,6 +608,30 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
             "[Cmd/Ctrl+K]: Open the Quick Command Palette to search and jump to any tool, panel, or scenario."
         }
         UiButtonAction::OpenTitleScreen => "Return to the live-backdrop Main Menu / Title Screen.",
+        UiButtonAction::ToggleBorderlessFullscreen => {
+            "Switch between Windowed and Borderless Fullscreen display mode (saved to settings.json)."
+        }
+        UiButtonAction::CycleUiScale => {
+            "Cycle HUD interface scale between 85%, 100%, 115%, and 130% (saved to settings.json)."
+        }
+        UiButtonAction::CycleAudioMasterVolume => {
+            "Cycle Master audio volume between 0%, 25%, 50%, 75%, and 100%."
+        }
+        UiButtonAction::CycleAudioAmbientVolume => {
+            "Cycle Space Drone & Planetary Surface Ambient audio volume (0%–100%)."
+        }
+        UiButtonAction::CycleAudioSfxVolume => {
+            "Cycle Cosmic Event SFX & UI Click feedback volume (0%–100%)."
+        }
+        UiButtonAction::CycleAudioSonificationVolume => {
+            "Cycle Gravitational-Wave Chirp & Astrophysical Sonification volume (0%–100%)."
+        }
+        UiButtonAction::ToggleShowTitleOnLaunch => {
+            "Toggle whether the live-backdrop Title Screen appears automatically on launch."
+        }
+        UiButtonAction::ToggleColorblindPalette => {
+            "Toggle colorblind-friendly high-contrast overlay palettes for Habitable Zone & Telemetry."
+        }
         _ => return civilization_and_probe_tooltip(action),
     })
 }

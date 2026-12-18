@@ -817,7 +817,7 @@ pub fn handle_export_probe_mission_report_system(
         let dir = ev
             .output_dir_override
             .clone()
-            .unwrap_or_else(|| PathBuf::from("exports/missions"));
+            .unwrap_or_else(|| crate::utils::app_paths::exports_dir().join("missions"));
 
         match export_probe_mission_report(&dir, probe, target_name) {
             Ok((json_path, csv_path)) => {

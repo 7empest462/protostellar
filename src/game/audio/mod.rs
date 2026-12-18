@@ -413,7 +413,11 @@ pub fn update_cosmic_audio_system(
     input: AudioInputParams,
     scene: AudioSceneParams,
     player_state: Option<Res<PlayerInteractionState>>,
-    (sim_time, time_warp): (Option<Res<SimTime>>, Option<Res<TimeWarp>>),
+    (sim_time, time_warp, mixer): (
+        Option<Res<SimTime>>,
+        Option<Res<TimeWarp>>,
+        Option<Res<crate::game::ui::user_settings_io::AudioMixerSettings>>,
+    ),
     mut sinks: AmbientAudioSinks,
     mut events: CosmicAudioEventReaders,
     mut last_cue_time: Local<f32>,
@@ -422,6 +426,7 @@ pub fn update_cosmic_audio_system(
 ) {
     handle_audio_mute_toggle(&mut audio_state, &mut toast, &input);
 
+    let mix = mixer.as_deref().copied().unwrap_or_default();
     let visual_time = sim_time.as_deref().map_or(0.0, |st| st.visual_time_secs);
     let warp_pitch = compute_time_warp_pitch_factor(time_warp.as_deref());
     let enabled = audio_state.enabled;
@@ -442,6 +447,7 @@ pub fn update_cosmic_audio_system(
             &mut commands,
             &handles,
             &audio_state,
+            mix.ambient_volume,
             SurfaceAmbienceProfile::default(),
             &mut sinks,
         );
@@ -449,6 +455,7 @@ pub fn update_cosmic_audio_system(
             &mut commands,
             &handles,
             &audio_state,
+            mix.sfx_volume,
             &mut events,
             visual_time,
             &mut last_cue_time,
@@ -478,6 +485,7 @@ pub fn update_cosmic_audio_system(
         &mut commands,
         &handles,
         &audio_state,
+        mix.ambient_volume,
         surface_profile,
         &mut sinks,
     );
@@ -485,6 +493,7 @@ pub fn update_cosmic_audio_system(
         &mut commands,
         &handles,
         &audio_state,
+        mix.sfx_volume,
         &mut events,
         visual_time,
         &mut last_cue_time,

@@ -298,9 +298,9 @@ impl SimulationTelemetryHistory {
         let target_path = if let Some(p) = custom_path {
             p.to_path_buf()
         } else {
-            let export_dir = Path::new("exports");
+            let export_dir = crate::utils::app_paths::exports_dir();
             if !export_dir.exists() {
-                let _ = fs::create_dir_all(export_dir);
+                let _ = fs::create_dir_all(&export_dir);
             }
             let sanitized_name = self.tracked_name.replace([' ', '/', '\\', '#'], "_");
             let epoch = self.last_sample_yr as u64;

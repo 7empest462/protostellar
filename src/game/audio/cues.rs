@@ -92,6 +92,7 @@ pub(crate) fn sync_ambient_and_surface_sinks(
     commands: &mut Commands,
     handles: &CosmicAudioHandles,
     audio_state: &CosmicAudioState,
+    ambient_gain: f32,
     surface: SurfaceAmbienceProfile,
     sinks: &mut AmbientAudioSinks,
 ) {
@@ -111,6 +112,7 @@ pub(crate) fn sync_ambient_and_surface_sinks(
                 sink.set_speed(target_speed);
             }
             let linear_vol = (audio_state.master_volume
+                * ambient_gain
                 * (0.30 + 0.55 * audio_state.strain_or_flux + 0.25 * audio_state.proximity_boost)
                 * duck)
                 .clamp(0.0, 1.0);
@@ -123,8 +125,9 @@ pub(crate) fn sync_ambient_and_surface_sinks(
     }
 
     let surface_warp = 1.0 + (audio_state.time_warp_pitch - 1.0) * 0.45;
-    let wind_play = audio_state.enabled && surface.active && surface.wind_gain > 0.01;
-    let wind_vol = (audio_state.master_volume * surface.wind_gain).clamp(0.0, 1.0);
+    let wind_play =
+        audio_state.enabled && ambient_gain > 1e-3 && surface.active && surface.wind_gain > 0.01;
+    let wind_vol = (audio_state.master_volume * ambient_gain * surface.wind_gain).clamp(0.0, 1.0);
     let wind_speed = (surface.wind_pitch * surface_warp).clamp(0.55, 1.85);
     sync_surface_loop_channel::<SurfaceWindPlayer>(
         commands,
@@ -135,8 +138,9 @@ pub(crate) fn sync_ambient_and_surface_sinks(
         wind_speed,
     );
 
-    let ocean_play = audio_state.enabled && surface.active && surface.ocean_gain > 0.01;
-    let ocean_vol = (audio_state.master_volume * surface.ocean_gain).clamp(0.0, 1.0);
+    let ocean_play =
+        audio_state.enabled && ambient_gain > 1e-3 && surface.active && surface.ocean_gain > 0.01;
+    let ocean_vol = (audio_state.master_volume * ambient_gain * surface.ocean_gain).clamp(0.0, 1.0);
     let ocean_speed = (surface.ocean_pitch * surface_warp).clamp(0.60, 1.65);
     sync_surface_loop_channel::<SurfaceOceanPlayer>(
         commands,
@@ -205,6 +209,7 @@ pub(crate) fn dispatch_cosmic_audio_cues(
     commands: &mut Commands,
     handles: &CosmicAudioHandles,
     audio_state: &CosmicAudioState,
+    sfx_gain: f32,
     events: &mut CosmicAudioEventReaders,
     visual_time: f32,
     last_cue_time: &mut f32,
@@ -262,12 +267,12 @@ pub(crate) fn dispatch_cosmic_audio_cues(
     let has_civ_milestone = drain_any(&mut events.crisis_civ_events.2);
     let has_countermeasure = drain_any(&mut events.crisis_civ_events.3);
 
-    if !audio_state.enabled {
+    if !audio_state.enabled || sfx_gain <= 1e-3 {
         return;
     }
 
     if has_new_blowout && let Some(ref cue) = handles.blowout_cue {
-        let vol = (audio_state.master_volume * 0.95).clamp(0.0, 1.0);
+        let vol = (audio_state.master_volume * sfx_gain * 0.95).clamp(0.0, 1.0);
         commands.spawn((
             AudioPlayer::new(cue.clone()),
             PlaybackSettings::DESPAWN.with_volume(Volume::Linear(vol)),
@@ -314,7 +319,10 @@ pub(crate) fn dispatch_cosmic_audio_cues(
     };
 
     if let Some((cue, scale, speed)) = selected {
-        let vol = (audio_state.master_volume * scale * (1.0 + 0.2 * audio_state.proximity_boost))
+        let vol = (audio_state.master_volume
+            * sfx_gain
+            * scale
+            * (1.0 + 0.2 * audio_state.proximity_boost))
             .clamp(0.0, 1.0);
         commands.spawn((
             AudioPlayer::new(cue.clone()),

@@ -483,7 +483,7 @@ pub fn handle_publication_capture_events_system(
         let out_dir = ev
             .output_dir_override
             .clone()
-            .unwrap_or_else(|| PathBuf::from("exports/captures"));
+            .unwrap_or_else(|| crate::utils::app_paths::exports_dir().join("captures"));
 
         match write_publication_capture_bundle(&out_dir, &meta) {
             Ok((json_path, svg_path)) => {

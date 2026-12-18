@@ -777,6 +777,15 @@ pub enum UiButtonAction {
     SelectControlsTab(ControlsDrawerTab),
     ToggleCommandPalette,
     OpenTitleScreen,
+    // Display, UI Scale, Audio Mixer & Accessibility Settings (Road to 1.0 Stage 2)
+    ToggleBorderlessFullscreen,
+    CycleUiScale,
+    CycleAudioMasterVolume,
+    CycleAudioAmbientVolume,
+    CycleAudioSfxVolume,
+    CycleAudioSonificationVolume,
+    ToggleShowTitleOnLaunch,
+    ToggleColorblindPalette,
     // Live Benchmarks, Auto-Quality Governor & Publication Capture (M27)
     ToggleAutoQualityGovernor,
     CapturePublicationFrame,
