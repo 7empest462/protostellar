@@ -202,6 +202,7 @@ pub fn handle_planet_builder_click_spawn(
     ui_interaction_query: crate::rendering::camera_picking::UiInteractionStateQuery,
     ui_nodes_query: crate::rendering::camera_picking::UiPickingNodesQuery,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
+    mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
 ) {
     if !builder_state.is_open || !builder_state.click_to_spawn_mode {
         return;
@@ -243,6 +244,9 @@ pub fn handle_planet_builder_click_spawn(
                     let hit = ray.origin + *ray.direction * t;
                     let hit_sim = origin.to_sim(hit);
                     let spawn_coords = DVec3::new(hit_sim.x, star_pos.y, hit_sim.z);
+                    if let Some(ref mut undo) = undo_history {
+                        undo.request_system_checkpoint("Planet Builder Spawn");
+                    }
                     crate::game::ui::spawn_custom_builder_world_relative(
                         &mut commands,
                         &builder_state,

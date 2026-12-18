@@ -1,6 +1,6 @@
 //! Compact Settings & Display Units drawer (Temperature K/°C/°F, Distance Auto km/mi, Quality, Keymap).
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,18 @@ impl UserDisplaySettings {
 }
 
 static ACTIVE_TEMPERATURE_UNIT: AtomicU8 = AtomicU8::new(0);
+static COLORBLIND_SAFE_OVERLAYS: AtomicBool = AtomicBool::new(false);
+
+/// Updates whether 3D diagnostic overlays use the Okabe-Ito colorblind-safe palette.
+pub fn set_colorblind_safe_overlays(enabled: bool) {
+    COLORBLIND_SAFE_OVERLAYS.store(enabled, Ordering::Relaxed);
+}
+
+/// Returns `true` when 3D diagnostic overlays should use the Okabe-Ito colorblind-safe palette.
+#[must_use]
+pub fn is_colorblind_safe_overlays_enabled() -> bool {
+    COLORBLIND_SAFE_OVERLAYS.load(Ordering::Relaxed)
+}
 
 /// Updates the active global HUD temperature unit (`0 = K`, `1 = °C`, `2 = °F`).
 pub fn set_active_temperature_unit(unit: TemperatureUnit) {

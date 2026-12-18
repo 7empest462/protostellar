@@ -320,20 +320,27 @@ fn sync_civilization_materials(
     focus_pos: Vec3,
     elapsed: f32,
 ) {
-    if let Some(mut m) = tech_mats.get_mut(&assets.habitat_mat) {
-        m.uniforms.star_pos_and_time = star_pos.extend(elapsed);
-    }
-    if let Some(mut m) = tech_mats.get_mut(&assets.mirror_mat) {
-        m.uniforms.star_pos_and_time = star_pos.extend(elapsed);
+    let next_star_time = star_pos.extend(elapsed);
+    for handle in [&assets.habitat_mat, &assets.mirror_mat] {
+        if tech_mats
+            .get(handle)
+            .is_some_and(|m| m.uniforms.star_pos_and_time != next_star_time)
+            && let Some(mut m) = tech_mats.get_mut(handle)
+        {
+            m.uniforms.star_pos_and_time = next_star_time;
+        }
     }
     let to_star = (star_pos - focus_pos).normalize_or(Vec3::NEG_X);
-    if let Some(mut s) = shield_mats.get_mut(&assets.shield_passive_mat) {
-        s.uniforms.params.x = elapsed;
-        s.uniforms.star_dir_and_pulse = to_star.extend(s.uniforms.star_dir_and_pulse.w);
-    }
-    if let Some(mut s) = shield_mats.get_mut(&assets.shield_overdrive_mat) {
-        s.uniforms.params.x = elapsed;
-        s.uniforms.star_dir_and_pulse = to_star.extend(s.uniforms.star_dir_and_pulse.w);
+    for handle in [&assets.shield_passive_mat, &assets.shield_overdrive_mat] {
+        let needs_update = shield_mats.get(handle).is_some_and(|s| {
+            let next_dir = to_star.extend(s.uniforms.star_dir_and_pulse.w);
+            (s.uniforms.params.x - elapsed).abs() > 1e-6
+                || s.uniforms.star_dir_and_pulse != next_dir
+        });
+        if needs_update && let Some(mut s) = shield_mats.get_mut(handle) {
+            s.uniforms.params.x = elapsed;
+            s.uniforms.star_dir_and_pulse = to_star.extend(s.uniforms.star_dir_and_pulse.w);
+        }
     }
 }
 

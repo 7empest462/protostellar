@@ -523,50 +523,39 @@ pub fn apply_surface_sculpt_preset(
     preset: SurfaceSculptPreset,
 ) {
     let next_rev = grid.paint_revision.wrapping_add(1).max(1);
-    match preset {
-        SurfaceSculptPreset::OceanWorld => {
-            for cell in &mut grid.cells {
+    if preset == SurfaceSculptPreset::ReseedTerrain {
+        *grid = PlanetarySurfaceGrid::seed_from_world(seed, 288.0, 0.55);
+    }
+    for cell in &mut grid.cells {
+        cell.paint_mask = 1.0;
+        match preset {
+            SurfaceSculptPreset::OceanWorld => {
                 cell.elevation_km = (cell.elevation_km - 1.4).max(-6.0);
                 cell.water_depth_km = (cell.water_depth_km + 2.8).min(8.0);
                 cell.ice_thickness_km = 0.0;
                 cell.magma_heat = 0.0;
                 cell.temperature_k = cell.temperature_k.clamp(278.0, 315.0);
-                cell.paint_mask = 1.0;
             }
-        }
-        SurfaceSculptPreset::DryDesert => {
-            for cell in &mut grid.cells {
+            SurfaceSculptPreset::DryDesert => {
                 cell.water_depth_km = 0.0;
                 cell.ice_thickness_km = 0.0;
                 cell.magma_heat = 0.0;
                 cell.elevation_km = (cell.elevation_km + 0.8).clamp(-1.0, 12.0);
                 cell.temperature_k = cell.temperature_k.clamp(310.0, 385.0);
-                cell.paint_mask = 1.0;
             }
-        }
-        SurfaceSculptPreset::Snowball => {
-            for cell in &mut grid.cells {
+            SurfaceSculptPreset::Snowball => {
                 cell.magma_heat = 0.0;
                 cell.water_depth_km = 0.0;
                 cell.ice_thickness_km = (cell.ice_thickness_km + 2.2).min(5.0);
                 cell.temperature_k = 190.0;
-                cell.paint_mask = 1.0;
             }
-        }
-        SurfaceSculptPreset::MagmaWorld => {
-            for cell in &mut grid.cells {
+            SurfaceSculptPreset::MagmaWorld => {
                 cell.water_depth_km = 0.0;
                 cell.ice_thickness_km = 0.0;
                 cell.magma_heat = 1.0;
                 cell.temperature_k = 1650.0;
-                cell.paint_mask = 1.0;
             }
-        }
-        SurfaceSculptPreset::ReseedTerrain => {
-            *grid = PlanetarySurfaceGrid::seed_from_world(seed, 288.0, 0.55);
-            for cell in &mut grid.cells {
-                cell.paint_mask = 1.0;
-            }
+            SurfaceSculptPreset::ReseedTerrain => {}
         }
     }
     grid.paint_revision = next_rev;
@@ -620,6 +609,7 @@ fn format_painter_header_and_stats<'a>(
 pub fn handle_surface_painter_interaction_system(
     mut panel: ResMut<SurfacePainterPanelState>,
     mut brush_state: ResMut<SurfaceBrushState>,
+    mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
     mouse: Res<ButtonInput<MouseButton>>,
     player_state: Res<PlayerInteractionState>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -679,11 +669,20 @@ pub fn handle_surface_painter_interaction_system(
                     && !matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant)
                     && !body.body_type.is_star_or_remnant()
                 {
+                    let before = grid.clone();
                     let seed = target
                         .to_bits()
                         .wrapping_add(brush_state.stroke_counter as u64 * 131);
                     brush_state.stroke_counter = brush_state.stroke_counter.wrapping_add(1);
                     apply_surface_sculpt_preset(&mut grid, seed, btn.0);
+                    if let Some(ref mut undo) = undo_history {
+                        undo.push_surface_grid_edit(
+                            body.name.clone(),
+                            format!("Sculpt {:?} on {}", btn.0, body.name),
+                            &before,
+                            &grid,
+                        );
+                    }
                     let ocean = grid.ocean_coverage_frac();
                     let ice = grid.ice_coverage_frac();
                     let mean_t = grid.mean_temperature_k();

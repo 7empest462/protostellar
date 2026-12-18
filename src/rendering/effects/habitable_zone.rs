@@ -86,12 +86,14 @@ pub fn draw_circumstellar_habitable_zone_and_frost_lines(
 
     // 4. Inner Scorching / Volatile Sublimation Line (0.20 sqrt(L) AU)
     let r_soot = 0.20 * scale;
+    let cb_safe = crate::game::ui::settings_panel::is_colorblind_safe_overlays_enabled();
+    let soot_color = if cb_safe {
+        Color::srgba(0.90, 0.62, 0.00, 0.28)
+    } else {
+        Color::srgba(1.00, 0.40, 0.15, 0.22)
+    };
     gizmos
-        .circle(
-            Isometry3d::new(star_pos, ring_rot),
-            r_soot,
-            Color::srgba(1.00, 0.40, 0.15, 0.22),
-        )
+        .circle(Isometry3d::new(star_pos, ring_rot), r_soot, soot_color)
         .resolution(128);
 }
 
@@ -101,15 +103,28 @@ fn draw_conservative_habitable_zone(
     ring_rot: Quat,
     scale: f32,
 ) {
-    // Stepped concentric high-res rings forming a translucent observatory annular band
-    let steps = [
-        (0.95, Color::srgba(0.20, 0.90, 0.45, 0.26)),
-        (1.07, Color::srgba(0.22, 0.94, 0.50, 0.22)),
-        (1.20, Color::srgba(0.25, 0.98, 0.55, 0.26)),
-        (1.35, Color::srgba(0.20, 0.92, 0.52, 0.22)),
-        (1.50, Color::srgba(0.15, 0.86, 0.58, 0.20)),
-        (1.67, Color::srgba(0.10, 0.80, 0.62, 0.24)),
-    ];
+    let cb_safe = crate::game::ui::settings_panel::is_colorblind_safe_overlays_enabled();
+    // Stepped concentric high-res rings forming a translucent observatory annular band.
+    // In Colorblind-Safe mode, swaps red/green pairs to Okabe-Ito sky-blue (#56B4E9).
+    let steps = if cb_safe {
+        [
+            (0.95, Color::srgba(0.34, 0.71, 0.91, 0.28)),
+            (1.07, Color::srgba(0.34, 0.74, 0.94, 0.24)),
+            (1.20, Color::srgba(0.38, 0.78, 0.96, 0.28)),
+            (1.35, Color::srgba(0.32, 0.72, 0.92, 0.24)),
+            (1.50, Color::srgba(0.26, 0.66, 0.88, 0.22)),
+            (1.67, Color::srgba(0.20, 0.60, 0.85, 0.26)),
+        ]
+    } else {
+        [
+            (0.95, Color::srgba(0.20, 0.90, 0.45, 0.26)),
+            (1.07, Color::srgba(0.22, 0.94, 0.50, 0.22)),
+            (1.20, Color::srgba(0.25, 0.98, 0.55, 0.26)),
+            (1.35, Color::srgba(0.20, 0.92, 0.52, 0.22)),
+            (1.50, Color::srgba(0.15, 0.86, 0.58, 0.20)),
+            (1.67, Color::srgba(0.10, 0.80, 0.62, 0.24)),
+        ]
+    };
 
     for (fraction, color) in steps {
         let r = fraction * scale;

@@ -393,11 +393,13 @@ fn register_phase2_simulation_systems(app: &mut App) {
             crate::simulation::terraforming::update_surface_laser_system
                 .after(update_thermodynamics),
             crate::simulation::accretion::handle_fragment_body_events_system
-                .after(step_physics_simulation),
+                .after(step_physics_simulation)
+                .after(crate::simulation::undo_history::capture_sandbox_undo_checkpoint_system),
             crate::simulation::physics::handle_orbit_shape_nudge_events_system
                 .before(step_physics_simulation),
             crate::simulation::scenarios::handle_spawn_catalog_object_events_system
-                .before(step_physics_simulation),
+                .before(step_physics_simulation)
+                .after(crate::simulation::undo_history::capture_sandbox_undo_checkpoint_system),
             crate::simulation::scenarios::handle_apply_ephemeris_preset_events_system
                 .before(step_physics_simulation),
         ),
@@ -421,14 +423,20 @@ fn reset_phase2_resources_on_scenario_load_system(
     mut orbit_shaper: Option<ResMut<crate::simulation::physics::orbit_shaper::OrbitShaperState>>,
     mut surface_laser: Option<ResMut<crate::simulation::terraforming::laser::SurfaceLaserState>>,
     mut galaxy_map: Option<ResMut<crate::simulation::campaign::GalaxyCampaignMap>>,
+    mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
 ) {
     let last_scenario = load_events.read().last().map(|ev| ev.0);
-    let any_load_or_import = last_scenario.is_some()
-        || load_save_events.read().next().is_some()
-        || import_seed_events.read().next().is_some()
-        || paste_seed_events.read().next().is_some();
+    let loaded_save = load_save_events.read().next().is_some();
+    let imported_seed = import_seed_events.read().next().is_some();
+    let pasted_seed = paste_seed_events.read().next().is_some();
+    let any_load_or_import = last_scenario.is_some() || loaded_save || imported_seed || pasted_seed;
     if !any_load_or_import {
         return;
+    }
+    if (last_scenario.is_some() || loaded_save || pasted_seed)
+        && let Some(ref mut undo) = undo_history
+    {
+        undo.clear();
     }
     if let Some(ref mut net) = civ_net {
         net.clear();

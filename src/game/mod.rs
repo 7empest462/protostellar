@@ -84,7 +84,8 @@ impl Plugin for GamePlugin {
                     monitor_phase_transitions,
                     handle_time_control_input,
                     handle_player_tools.before(crate::rendering::camera::update_pan_orbit_camera),
-                    handle_planet_builder_click_spawn,
+                    handle_planet_builder_click_spawn
+                        .before(crate::simulation::undo_history::capture_sandbox_undo_checkpoint_system),
                     handle_slingshot_input,
                     ui::interstellar_controls::handle_megastructure_and_interstellar_buttons
                         .before(handle_ui_button_interactions),
@@ -94,7 +95,8 @@ impl Plugin for GamePlugin {
                         .before(crate::rendering::camera::update_pan_orbit_camera),
                     crate::game::ui::command_palette::update_scenario_transition_fade_system,
                     handle_ui_button_interactions
-                        .before(crate::rendering::camera::update_pan_orbit_camera),
+                        .before(crate::rendering::camera::update_pan_orbit_camera)
+                        .before(crate::simulation::undo_history::capture_sandbox_undo_checkpoint_system),
                     update_quick_body_selector_bar.after(handle_ui_button_interactions),
                     update_quick_bar_highlights.after(update_quick_body_selector_bar),
                 ),

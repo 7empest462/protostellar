@@ -297,3 +297,35 @@ fn test_stage3_first_launch_onboarding_reactive_steps_and_replay() {
         .single(app.world())
         .unwrap();
 }
+
+#[test]
+fn test_audit_colorblind_overlay_flag_and_photo_mode_capture_hides_restore_pill() {
+    use protostellar::game::ui::settings_panel::{
+        is_colorblind_safe_overlays_enabled, set_colorblind_safe_overlays,
+    };
+    use protostellar::game::ui::user_settings_io::handle_display_and_mixer_settings;
+
+    // 1. Toggling Colorblind Palette updates both UserDisplaySettings and the global overlay flag.
+    set_colorblind_safe_overlays(false);
+    let mut ds = UserDisplaySettings::default();
+    let mut toast = NotificationToast::default();
+    assert!(!is_colorblind_safe_overlays_enabled());
+    assert!(handle_display_and_mixer_settings(
+        UiButtonAction::ToggleColorblindPalette,
+        Some(&mut ds),
+        None,
+        None,
+        None,
+        &mut toast,
+    ));
+    assert!(ds.colorblind_safe_overlays);
+    assert!(is_colorblind_safe_overlays_enabled());
+    set_colorblind_safe_overlays(false);
+
+    // 2. Requesting a clean PNG capture hides PhotoModeBarRoot & CinemaRestorePill during capture_hide_frames.
+    let mut photo = PhotoModeState::default();
+    assert_eq!(photo.capture_hide_frames, 0);
+    photo.request_clean_png_capture();
+    assert!(photo.capture_hide_frames >= 2);
+    assert!(photo.pending_png_capture);
+}

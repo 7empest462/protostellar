@@ -244,12 +244,13 @@ pub fn sync_quasar_beams(
         With<QuasarBeamRoot>,
     >,
     mut part_query: Query<(&mut Transform, &QuasarBeamPart), Without<QuasarBeamRoot>>,
+    mut active_targets: Local<Vec<Entity>>,
 ) {
     let Some(assets) = visual_assets else {
         return;
     };
 
-    let mut active_targets = Vec::new();
+    active_targets.clear();
     for (target_entity, pos, body, mass, radius, opt_qs, opt_spin, opt_tf) in quasi_query.iter() {
         let is_quasi = opt_qs.is_some()
             || body.body_type == BodyType::QuasiStar
@@ -424,12 +425,13 @@ pub fn sync_pulsar_beams(
         With<PulsarBeamRoot>,
     >,
     mut part_query: Query<(&mut Transform, &PulsarBeamPart), Without<PulsarBeamRoot>>,
+    mut active_targets: Local<Vec<Entity>>,
 ) {
     let Some(assets) = visual_assets else {
         return;
     };
     let elapsed = sim_time.as_deref().map_or(0.0, |st| st.visual_time_secs);
-    let mut active_targets = Vec::new();
+    active_targets.clear();
 
     for (target_entity, pos, body, radius, opt_spin, opt_em, opt_tf) in pulsar_query.iter() {
         if body.body_type != BodyType::Pulsar && !body.name.contains("Pulsar") {
@@ -560,13 +562,14 @@ pub fn sync_magnetar_structures(
         With<MagnetarStructureRoot>,
     >,
     _part_query: Query<(&mut Transform, &MagnetarStructurePart), Without<MagnetarStructureRoot>>,
+    mut active_targets: Local<Vec<Entity>>,
 ) {
     let Some(assets) = visual_assets else {
         return;
     };
     let elapsed = sim_time.as_deref().map_or(0.0, |st| st.visual_time_secs);
     let spin_rate = 1.2;
-    let mut active_targets = Vec::new();
+    active_targets.clear();
 
     for (target_entity, pos, body, opt_em, opt_spin) in magnetar_query.iter() {
         let is_magnetar = body.body_type == BodyType::Magnetar

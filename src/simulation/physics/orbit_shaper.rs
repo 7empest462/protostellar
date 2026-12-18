@@ -295,13 +295,24 @@ pub fn draw_orbit_shaper_handles_system(
     let active_a = shaper
         .as_deref()
         .is_some_and(|s| s.active_drag == Some((target, OrbitHandleKind::Apoapsis)));
+    let cb_safe = crate::game::ui::settings_panel::is_colorblind_safe_overlays_enabled();
+    let q_idle_color = if cb_safe {
+        Color::srgba(0.34, 0.71, 0.91, 0.95) // Okabe-Ito sky blue
+    } else {
+        Color::srgba(0.30, 1.0, 0.55, 0.92)
+    };
+    let a_idle_color = if cb_safe {
+        Color::srgba(0.90, 0.56, 0.00, 0.95) // Okabe-Ito orange
+    } else {
+        Color::srgba(1.0, 0.35, 0.85, 0.92)
+    };
     gizmos.sphere(
         Isometry3d::from_translation(q_pt),
         handle_r * if active_q { 1.35 } else { 1.0 },
         if active_q {
             Color::srgba(1.0, 0.90, 0.30, 1.0)
         } else {
-            Color::srgba(0.30, 1.0, 0.55, 0.92)
+            q_idle_color
         },
     );
     gizmos.sphere(
@@ -310,7 +321,7 @@ pub fn draw_orbit_shaper_handles_system(
         if active_a {
             Color::srgba(1.0, 0.90, 0.30, 1.0)
         } else {
-            Color::srgba(1.0, 0.35, 0.85, 0.92)
+            a_idle_color
         },
     );
     gizmos.line(q_pt, a_pt, Color::srgba(0.75, 0.85, 1.0, 0.30));

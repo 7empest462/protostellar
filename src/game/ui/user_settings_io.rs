@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::game::audio::CosmicAudioState;
 use crate::game::diagnostics::LivePerformanceBenchmark;
 use crate::game::ui::settings_panel::{
-    TemperatureUnit, UserDisplaySettings, set_active_temperature_unit,
+    TemperatureUnit, UserDisplaySettings, set_active_temperature_unit, set_colorblind_safe_overlays,
 };
 use crate::game::ui::title_screen::TitleScreenState;
 use crate::rendering::camera_bookmarks::{CameraBookmarksState, KeymapProfile};
@@ -224,6 +224,7 @@ impl PersistableSettingsParams<'_> {
         self.display.colorblind_safe_overlays = loaded.colorblind_safe_overlays;
         self.display.onboarding_completed = loaded.onboarding_completed;
         set_active_temperature_unit(loaded.temperature_unit);
+        set_colorblind_safe_overlays(loaded.colorblind_safe_overlays);
 
         if let Some(ref mut mixer) = self.mixer {
             mixer.ambient_volume = loaded.ambient_volume.clamp(0.0, 1.0);
@@ -406,6 +407,7 @@ pub fn handle_display_and_mixer_settings(
         UiButtonAction::ToggleColorblindPalette => {
             if let Some(ds) = display_settings {
                 ds.colorblind_safe_overlays = !ds.colorblind_safe_overlays;
+                set_colorblind_safe_overlays(ds.colorblind_safe_overlays);
                 toast.message = format!(
                     "🎨 Overlay Palette: {}",
                     if ds.colorblind_safe_overlays {

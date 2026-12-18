@@ -36,6 +36,7 @@ pub fn update_hud_visibility(
         Option<Res<QuickBarState>>,
         Option<Res<CosmicEventLog>>,
         Option<Res<crate::game::ui::title_screen::TitleScreenState>>,
+        Option<Res<crate::game::ui::photo_mode::PhotoModeState>>,
     ),
     mut panel_nodes: ParamSet<(
         Query<(&mut Node, &HudPanelElement)>,
@@ -59,14 +60,21 @@ pub fn update_hud_visibility(
         With<HudButton>,
     >,
 ) {
-    let (opt_config, opt_audio, opt_quick_bar, opt_event_log, opt_title_screen) = opt_misc;
-    let hide_hud = hud_visibility.is_full_screen_clean
-        || opt_title_screen.as_deref().is_some_and(|ts| ts.visible);
+    let (opt_config, opt_audio, opt_quick_bar, opt_event_log, opt_title_screen, opt_photo_mode) =
+        opt_misc;
+    let title_visible = opt_title_screen.as_deref().is_some_and(|ts| ts.visible);
+    let hide_hud = hud_visibility.is_full_screen_clean || title_visible;
+    let show_cinema_pill = hud_visibility.is_full_screen_clean
+        && !title_visible
+        && opt_photo_mode
+            .as_deref()
+            .is_none_or(|pm| pm.capture_hide_frames == 0);
 
     update_panel_nodes(
         &mut panel_nodes.p0(),
         &hud_visibility,
         hide_hud,
+        show_cinema_pill,
         &builder_state,
         &telemetry_state,
         opt_hr_state.as_deref(),
@@ -155,10 +163,15 @@ fn update_inspector_tab_highlights(
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Syncs top-level HUD panel display flags from visibility and drawer states"
+)]
 fn update_panel_nodes(
     panels_query: &mut Query<(&mut Node, &HudPanelElement)>,
     hud_visibility: &HudVisibilityState,
     hide_hud: bool,
+    show_cinema_pill: bool,
     builder_state: &PlanetBuilderState,
     telemetry_state: &TelemetryPanelState,
     hr_state: Option<&HrDiagramPanelState>,
@@ -234,7 +247,7 @@ fn update_panel_nodes(
                 quick_bar_state.is_some_and(|qb| qb.show_filter)
                     && !hud_visibility.is_full_screen_clean,
             ),
-            HudPanelElement::CinemaRestorePill => flex_or_none(hud_visibility.is_full_screen_clean),
+            HudPanelElement::CinemaRestorePill => flex_or_none(show_cinema_pill),
             HudPanelElement::EventFeedPanel => flex_or_none(
                 !hud_visibility.event_feed_minimized && !hud_visibility.is_full_screen_clean,
             ),
