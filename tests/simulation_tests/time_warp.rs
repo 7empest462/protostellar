@@ -384,3 +384,93 @@ fn test_time_warp_hour_presets_and_visual_clock() {
     assert_eq!(st_sample.decompose_calendar_clock(), (2, 3, 5, 14, 27, 49));
     assert_eq!(st_sample.format_visual_clock(), "2y 03m 05d | 14h 27m 49s");
 }
+
+#[test]
+fn test_extreme_1m_warp_keeps_all_solar_system_planets_bound() {
+    use protostellar::simulation::scenarios::{LoadScenarioEvent, ScenarioPreset};
+    use protostellar::utils::constants::G_ASTRO;
+
+    let mut app = super::create_simulation_test_app();
+    app.world_mut()
+        .resource_mut::<Messages<LoadScenarioEvent>>()
+        .write(LoadScenarioEvent(ScenarioPreset::SolarNebulaMmsn));
+    app.update();
+
+    // Record initial orbital radii of all major planets in the Solar Nebula preset
+    let mut initial_r = std::collections::BTreeMap::new();
+    {
+        let mut q = app
+            .world_mut()
+            .query::<(&CelestialBody, &SimPosition, Option<&SatelliteOf>)>();
+        for (body, pos, sat) in q.iter(app.world()) {
+            if sat.is_none()
+                && !body.name.contains("Theia")
+                && matches!(
+                    body.body_type,
+                    BodyType::TerrestrialPlanet | BodyType::GasGiant | BodyType::IceGiant
+                )
+            {
+                initial_r.insert(body.name.clone(), pos.0.length());
+            }
+        }
+    }
+    assert!(
+        initial_r.len() >= 7,
+        "SolarNebulaMmsn preset must spawn at least 7 major planets, got {}",
+        initial_r.len()
+    );
+
+    // Run at maximum 1M [8] warp for 200 deterministic 16ms frames
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(16),
+    ));
+    {
+        let mut tw = app.world_mut().resource_mut::<TimeWarp>();
+        tw.is_paused = false;
+        tw.is_reversed = false;
+        tw.multiplier = TimeWarp::MAX_SPEED;
+    }
+    for _ in 0..200 {
+        app.update();
+    }
+
+    let elapsed = app.world().resource::<SimTime>().elapsed_years;
+    assert!(
+        elapsed > 500.0,
+        "1M warp over 200 frames should advance >500 yr, got {elapsed:.1} yr"
+    );
+
+    // Every single major planet must remain tightly bound around the Sun (not flung out!)
+    let mut survivors = 0usize;
+    {
+        let mut q = app
+            .world_mut()
+            .query::<(&CelestialBody, &SimPosition, &SimVelocity, &Mass)>();
+        for (body, pos, vel, mass) in q.iter(app.world()) {
+            if let Some(&r0) = initial_r.get(&body.name) {
+                survivors += 1;
+                let r = pos.0.length();
+                let mu = G_ASTRO * (1.0 + mass.0);
+                let energy = 0.5 * vel.0.length_squared() - mu / r;
+                assert!(
+                    energy < 0.0,
+                    "{} became unbound at 1M warp after {elapsed:.0} yr (r={r:.2} AU, E={energy:.4})",
+                    body.name
+                );
+                let a = -mu / (2.0 * energy);
+                let max_r = (r0 * 1.8).max(45.0);
+                assert!(
+                    (a - r0).abs() / r0 < 0.25 && r < max_r,
+                    "{} drifted/ejected at 1M warp after {elapsed:.0} yr: r0={r0:.2} AU -> a={a:.2} AU, r={r:.2} AU",
+                    body.name
+                );
+            }
+        }
+    }
+    assert_eq!(
+        survivors,
+        initial_r.len(),
+        "All {} major planets must survive 100,000 yr at 1M warp",
+        initial_r.len()
+    );
+}

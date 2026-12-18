@@ -457,19 +457,59 @@ pub fn sync_satellite_velocities_to_parents(
 pub fn apply_pert_kick(
     body: &mut PhysicsBodyEntry,
     half_dt: f64,
-    _star_pos: DVec3,
-    _star_mass: f64,
+    star_pos: DVec3,
+    star_mass: f64,
     is_bound: bool,
 ) {
     if body.satellite.is_some() {
         return;
     }
-    if !is_bound {
+    if !is_bound || star_mass <= 1e-12 || body.body_type.is_star_or_remnant() {
         body.vel += body.acc * half_dt;
         return;
     }
 
-    body.vel += body.acc * half_dt;
+    // Gauss phase-averaging guard for extreme time warp (Wisdom-Holman step-size resonance):
+    // When a single substep (`sub_dt = 2 * |half_dt|`) exceeds half of a bound planet's Keplerian
+    // orbital period (`phase_frac > 0.5`, e.g. 10k–1M warp), applying instantaneous planet-planet
+    // accelerations over `half_dt` aliases conjunction forces and injects spurious Δv that flings
+    // planets out of the system. Substeps with `phase_frac <= 0.5` remain 100% unmodified symplectic.
+    let r = (body.pos - star_pos).length();
+    let mu = G_ASTRO * (star_mass + body.mass.max(0.0));
+    let sub_dt_abs = 2.0 * half_dt.abs();
+    let mut effective_half_dt = half_dt;
+    let mut is_aliased_warp = false;
+    if r > 1e-6 && mu > 1e-12 {
+        let specific_energy = 0.5 * body.vel.length_squared() - mu / r;
+        if specific_energy < -1e-9 {
+            let a = (-mu / (2.0 * specific_energy)).clamp(1e-4, 50_000.0);
+            let t_orb = 2.0 * std::f64::consts::PI * (a * a * a / mu).sqrt();
+            let phase_frac = sub_dt_abs / t_orb.max(1e-9);
+            if phase_frac > 0.5 {
+                is_aliased_warp = true;
+                let attenuation = if phase_frac >= 1.0 {
+                    0.0
+                } else {
+                    let u = (phase_frac - 0.5) / 0.5;
+                    1.0 - u * u * (3.0 - 2.0 * u)
+                };
+                effective_half_dt = half_dt * attenuation;
+            }
+        }
+    }
+
+    let dv = body.acc * effective_half_dt;
+    if is_aliased_warp && r > 1e-6 && mu > 1e-12 {
+        let v_circ = (mu / r).sqrt();
+        let max_dv = 0.02 * v_circ;
+        let dv_len = dv.length();
+        if dv_len > max_dv && dv_len.is_finite() {
+            body.vel += dv * (max_dv / dv_len);
+            return;
+        }
+    }
+
+    body.vel += dv;
 }
 
 pub fn apply_velocity_kick_and_limits(
