@@ -336,8 +336,10 @@ pub fn update_title_screen_system(
         match action {
             TitleScreenAction::ContinueLastSave => {
                 if let Some(slot) = title_screen.latest_save_slot.clone() {
+                    let filename =
+                        crate::simulation::serialization::resolve_save_path_for_read(&slot);
                     if let Some(ref mut writer) = load_events {
-                        writer.write(LoadSystemEvent { filename: slot });
+                        writer.write(LoadSystemEvent { filename });
                     }
                     title_screen.dismiss();
                 } else if let Some(ref mut t) = toast {
