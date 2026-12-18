@@ -35,6 +35,11 @@ pub struct PlanetaryShieldVisual {
     pub host: Entity,
 }
 
+/// Outer heliostat orbital shell radius multiplier (`vis_r * 2.08`) so free-flying orbital mirrors
+/// remain strictly outside the Space Elevator's GEO counterweight tip (`~1.78 * vis_r`) at all
+/// orbital phases and planetary obliquities.
+pub const ORBITAL_MIRROR_ORBIT_RADIUS_MULT: f32 = 2.08;
+
 /// Orbital solar mirror array focusing or shielding thermal flux around a terraformed world.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct OrbitalMirrorVisual {
@@ -294,7 +299,7 @@ fn collect_civilization_visual_targets(
                 ent,
                 Transform::from_translation(center)
                     .with_rotation(rot)
-                    .with_scale(Vec3::splat(vis_r * 1.54)),
+                    .with_scale(Vec3::splat(vis_r * ORBITAL_MIRROR_ORBIT_RADIUS_MULT)),
             );
         }
     }

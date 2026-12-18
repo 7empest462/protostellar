@@ -588,6 +588,9 @@ pub fn build_orbital_habitat_ring_mesh() -> Mesh {
 #[must_use]
 pub fn build_orbital_mirror_array_mesh() -> Mesh {
     const SATS: usize = 8;
+    // Local dimensions are scaled relative to the outer 2.08 R_planet mirror shell so each
+    // heliostat keeps crisp proportions while clearing the Space Elevator counterweight (~1.78 R).
+    const SAT_SCALE: f32 = 0.74;
     let mut b = TechMeshBuilder::with_capacity(SATS * 150, SATS * 120);
 
     let mirror_gold = [1.0, 0.0, 1.0, 1.0];
@@ -610,40 +613,41 @@ pub fn build_orbital_mirror_array_mesh() -> Mesh {
             tan,
             mirror_up,
             mirror_n,
-            0.092,
-            0.010,
+            0.092 * SAT_SCALE,
+            0.010 * SAT_SCALE,
             mirror_gold,
             back_dark,
             rim_metal,
         );
 
         // Rear gimbal actuator pod + 4 X-frame stabilization struts
-        let pod_center = p0 - mirror_n * 0.048;
+        let pod_center = p0 - mirror_n * (0.048 * SAT_SCALE);
         b.push_oriented_box(
             pod_center,
             tan,
             mirror_up,
             mirror_n,
-            Vec3::new(0.022, 0.018, 0.018),
+            Vec3::new(0.022, 0.018, 0.018) * SAT_SCALE,
             Vec2::ONE,
             BoxColors::uniform(truss_dark),
         );
         for sx in [-1.0_f32, 1.0] {
             for sy in [-1.0_f32, 1.0] {
-                let anchor = p0 - mirror_n * 0.008 + (tan * sx + mirror_up * sy) * 0.052;
-                b.push_truss_bar(pod_center, anchor, 0.0045, mirror_n, truss_dark);
+                let anchor = p0 - mirror_n * (0.008 * SAT_SCALE)
+                    + (tan * sx + mirror_up * sy) * (0.052 * SAT_SCALE);
+                b.push_truss_bar(pod_center, anchor, 0.0045 * SAT_SCALE, mirror_n, truss_dark);
             }
         }
 
         // Dorsal attitude thruster pod + cyan alignment LED
-        let top_beacon = p0 + Vec3::Y * 0.102;
-        b.push_truss_bar(pod_center, top_beacon, 0.0035, tan, truss_dark);
+        let top_beacon = p0 + Vec3::Y * (0.102 * SAT_SCALE);
+        b.push_truss_bar(pod_center, top_beacon, 0.0035 * SAT_SCALE, tan, truss_dark);
         b.push_oriented_box(
             top_beacon,
             tan,
             Vec3::Y,
             rad_in,
-            Vec3::new(0.008, 0.007, 0.008),
+            Vec3::new(0.008, 0.007, 0.008) * SAT_SCALE,
             Vec2::ONE,
             BoxColors::uniform(beacon),
         );

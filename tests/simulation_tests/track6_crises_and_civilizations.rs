@@ -675,19 +675,33 @@ fn test_planetary_megastructures_hug_true_scale_host_and_mirrors_fly_freely() {
         ring_tf.scale.x,
         r_earth * 1.26
     );
+    let expected_mirror_scale =
+        r_earth * protostellar::rendering::effects::civilizations::ORBITAL_MIRROR_ORBIT_RADIUS_MULT;
     assert!(
-        (mirror_tf.scale.x - r_earth * 1.54).abs() < 1e-8 && mirror_tf.scale.x < 0.02,
-        "Orbital mirror array scale ({}) must equal 1.54 * R_earth without 0.02 AU floor",
-        mirror_tf.scale.x
+        (mirror_tf.scale.x - expected_mirror_scale).abs() < 1e-8 && mirror_tf.scale.x < 0.02,
+        "Orbital mirror array scale ({}) must equal {} * R_earth without 0.02 AU floor",
+        mirror_tf.scale.x,
+        protostellar::rendering::effects::civilizations::ORBITAL_MIRROR_ORBIT_RADIUS_MULT
     );
 
-    // Free-flying JWST heliostats: no connecting bridge vertices near inter-satellite midpoints
+    // Free-flying JWST heliostats: no connecting bridge vertices near inter-satellite midpoints,
+    // and every mirror vertex must strictly clear the Space Elevator GEO counterweight (~1.78 R).
     let mirror_mesh = generate_orbital_mirror_array_mesh();
     let Some(VertexAttributeValues::Float32x3(positions)) =
         mirror_mesh.attribute(Mesh::ATTRIBUTE_POSITION)
     else {
         panic!("OrbitalMirrorArray missing Float32x3 positions");
     };
+    let min_mirror_radial_mult = positions
+        .iter()
+        .map(|p| Vec3::from_array(*p).length())
+        .fold(f32::INFINITY, f32::min)
+        * protostellar::rendering::effects::civilizations::ORBITAL_MIRROR_ORBIT_RADIUS_MULT;
+    let max_elevator_tip_mult = 1.014_f32 + 0.72 * (0.96 + 0.082 + 0.02);
+    assert!(
+        min_mirror_radial_mult > max_elevator_tip_mult + 0.08,
+        "Innermost orbital mirror vertex ({min_mirror_radial_mult:.3} R) must clear the space elevator counterweight ({max_elevator_tip_mult:.3} R)"
+    );
     let mid_angle = std::f32::consts::PI / 8.0; // midpoint between sat 0 (0) and sat 1 (pi/4)
     let mid_pt = Vec3::new(mid_angle.cos(), 0.0, mid_angle.sin());
     let has_bridge_vertex = positions
