@@ -675,3 +675,113 @@ fn test_planet_pipeline_specialization_permutations() {
         );
     }
 }
+
+/// Strips `//` line comments and `/* ... */` block comments from WGSL/WESL source
+/// so delimiter and portability scans never trigger on documentation comments.
+fn strip_wgsl_comments(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    let mut block_depth = 0usize;
+    while i < bytes.len() {
+        if block_depth > 0 {
+            if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                block_depth += 1;
+                i += 2;
+            } else if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                block_depth -= 1;
+                i += 2;
+            } else {
+                if bytes[i] == b'\n' {
+                    out.push('\n');
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            block_depth = 1;
+            i += 2;
+            continue;
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+#[test]
+fn test_stage4_all_shaders_cross_backend_portability_guardrails() {
+    let shader_dir = std::path::Path::new("assets/shaders");
+    let entries = std::fs::read_dir(shader_dir).expect("assets/shaders directory must exist");
+    let mut checked = 0usize;
+
+    for entry in entries {
+        let path = entry.expect("valid dir entry").path();
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            continue;
+        };
+        if ext != "wesl" && ext != "wgsl" {
+            continue;
+        }
+        checked += 1;
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("Shader {} must be valid UTF-8: {e}", path.display()));
+        assert!(
+            !raw.trim().is_empty(),
+            "Shader {} must not be empty",
+            path.display()
+        );
+
+        let code = strip_wgsl_comments(&raw);
+        let (mut braces, mut parens, mut brackets) = (0i32, 0i32, 0i32);
+        for ch in code.chars() {
+            match ch {
+                '{' => braces += 1,
+                '}' => braces -= 1,
+                '(' => parens += 1,
+                ')' => parens -= 1,
+                '[' => brackets += 1,
+                ']' => brackets -= 1,
+                _ => {}
+            }
+            assert!(
+                braces >= 0 && parens >= 0 && brackets >= 0,
+                "Unbalanced closing delimiter in {}",
+                path.display()
+            );
+        }
+        assert_eq!(
+            (braces, parens, brackets),
+            (0, 0, 0),
+            "Unbalanced delimiters in {}",
+            path.display()
+        );
+
+        // Metal / DX12 / Vulkan portability hazards
+        assert!(
+            !code.contains("pow(-"),
+            "Shader {} contains negative-base pow(-...) which is undefined on Metal/DX12/Vulkan",
+            path.display()
+        );
+        assert!(
+            code.contains("@vertex")
+                || code.contains("@fragment")
+                || code.contains("@compute")
+                || code.contains("fn "),
+            "Shader {} must declare at least one entry point or function",
+            path.display()
+        );
+    }
+
+    assert!(
+        checked >= 20,
+        "Expected at least 20 shaders under assets/shaders/, found {checked}"
+    );
+}

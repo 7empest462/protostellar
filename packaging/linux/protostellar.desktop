@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Protostellar
+Comment=Scientifically accurate solar system formation and astrophysics simulator
+Exec=protostellar
+Terminal=false
+Categories=Education;Science;Simulation;Game;
+Keywords=astronomy;astrophysics;solar system;planets;gravity;simulation;

@@ -1,6 +1,12 @@
-# PROTOSTELLAR 🪐✨
+# PROTOSTELLAR 🪐✨ `v1.0.0`
 
-**Protostellar** is a high-performance, visually stunning Solar System and Exoplanet Formation Simulator built in Rust using [Bevy 0.20.1](https://bevyengine.org/) and `wgpu 30`. It combines rigorous astrophysical equations of motion with real-time procedural GPU shaders (17 WESL material pipelines + 6 raw `wgpu` compute/instanced WGSL pipelines) and a double-precision (`f64`) floating render origin for **True 1:1 physical proportions** across all zoom levels, allowing you to witness 100,000+ particles organically coalesce into stars, rocky worlds, ringed gas giants, relativistic remnants, living biospheres, and spacefaring civilizations over millions of simulated years.
+**Protostellar** is a high-performance, scientifically grounded Solar System & Exoplanet Formation Simulator built in Rust with [Bevy 0.20.1](https://bevyengine.org/) and `wgpu 30`. It combines rigorous astrophysical equations of motion with real-time procedural GPU shaders (18 WESL material pipelines + 7 raw `wgpu` compute/instanced WGSL pipelines) and a double-precision (`f64`) floating render origin for **True 1:1 physical proportions** across all zoom levels — from sub-kilometer surface rovers to 100,000+ particle protostellar disks and colliding spiral galaxies.
+
+### ✨ Highlights in `v1.0.0`
+- **Live-Backdrop Title Screen & Tabbed Controls**: Launches into an orbiting 3D Solar Nebula menu (`Continue`, `New Sandbox`, `Campaign`, `Scenarios`, `Settings`, `Quit`, or `--skip-menu`), with a compact 5-tab `CONTROLS & VIEWS` drawer and **`Cmd/Ctrl+K` Quick Command Palette**.
+- **Desktop App Foundations**: Native OS app-data paths (`~/Library/Application Support/Protostellar`, `%APPDATA%\Protostellar`, `$XDG_DATA_HOME/protostellar`), bundle-safe asset resolution, persistent `settings.json`, **4-channel Audio Mixer** (Master/Ambient/SFX/Sonification), Borderless Fullscreen, UI Scale (`85%–130%`), and Colorblind Palette toggle.
+- **Sandbox Polish**: 25-step **Undo / Redo (`Cmd/Ctrl+Z` / `Cmd/Ctrl+Shift+Z`)** across Surface Painter strokes, Live Sliders, Orbit Shaper, Laser, Detonate & Catalog Spawns; collapsible **Cinema / Photo Mode Bar** (`FOV 25°–85°`, HDR Bloom presets, HUD-free PNG capture); and a 5-step reactive **First-Launch Quick Start** checklist.
+- **Cross-Platform Packaging & CI**: Automated GitHub Actions CI + release builds for macOS (`.app` & `.dmg`), Windows (`.zip`), and Linux (`.tar.gz`).
 
 ---
 
@@ -742,9 +748,9 @@ protostellar/
 
 ---
 
-## 🧪 Automated Test Suite (896 Tests)
+## 🧪 Automated Test Suite (1,024 Tests)
 
-Protostellar enforces rigorous physical and visual validity through **896 comprehensive automated tests** (`771` in `simulation_tests`, `52` in `e2e_audit_suite`, `50` in `e2e_gmc_tests`, `9` in `challenge_m1_tests`, `7` in `pop3_retention_tests`, and `7` in `subsystem_audit_fixes_tests`):
+Protostellar enforces rigorous physical, UI, and shader validity through **1,024 comprehensive automated tests** (`896` in `simulation_tests`, `52` in `e2e_audit_suite`, `50` in `e2e_gmc_tests`, `9` in `challenge_m1_tests`, `7` in `pop3_retention_tests`, `7` in `subsystem_audit_fixes_tests`, and `3` unit tests in `lib`):
 
 - **Milestones 5–11 & Planetary Physics Hardening**: Verifies 12-species `ElementalComposition` mass conservation and preferential photoevaporation, Alpha Centauri AB + Proxima multi-star habitability, tidal subsurface ocean biospheres, ballistic Hohmann/gravity-assist probes, autonomous `ColonyArk` expansion, interactive Shkadov Thruster acceleration, `DyingSunExodus` Red Giant ascent + `SolarTwilight` campaign victory/serialization, post-ignition asteroid belt & captured moonlet nucleation, and 150-year `100x`-warp survival of all 8 canonical Solar System moons.
 
@@ -784,7 +790,7 @@ Protostellar enforces rigorous physical and visual validity through **896 compre
 
 To run all automated tests:
 ```bash
-cargo test --test simulation_tests
+cargo test -- --quiet
 ```
 
 ---
@@ -803,6 +809,14 @@ git clone git@github.com:7empest462/protostellar.git
 cd protostellar
 cargo run --release
 ```
+
+Pass `--skip-menu` to jump straight into the live sandbox without the title screen.
+
+### Packaging a Native macOS `.app` & `.dmg`
+```bash
+./scripts/package_macos.sh
+```
+This builds `dist/Protostellar.app` (with bundled `assets/` and `Info.plist`) and `dist/Protostellar-macos-arm64.dmg`. Tagging a release (`git tag v1.0.0 && git push --tags`) automatically builds macOS, Windows, and Linux packages via `.github/workflows/release.yml`.
 
 > **Note:** Always compile with `--release`! Protostellar's numerical integrators, GPU compute pipeline, and 100,000-particle swarms are heavily optimized for release builds, running locked at 120+ FPS on Apple Silicon M-series chips and modern dedicated GPUs.
 
