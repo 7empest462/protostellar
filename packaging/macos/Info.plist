@@ -8,6 +8,8 @@
     <string>Protostellar</string>
     <key>CFBundleExecutable</key>
     <string>protostellar</string>
+    <key>CFBundleIconFile</key>
+    <string>Protostellar</string>
     <key>CFBundleIdentifier</key>
     <string>dev.protostellar.app</string>
     <key>CFBundleInfoDictionaryVersion</key>

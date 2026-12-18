@@ -9,8 +9,10 @@ DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/Protostellar.app"
 DMG_PATH="$DIST_DIR/Protostellar-macos-${ARCH}.dmg"
 
-echo "Building Protostellar release binary (${ARCH})..."
-cargo build --release
+if [[ "${1:-}" != "--skip-build" ]]; then
+    echo "Building Protostellar release binary (${ARCH})..."
+    cargo build --release
+fi
 
 echo "Assembling ${APP_DIR}..."
 rm -rf "$APP_DIR" "$DMG_PATH"
@@ -19,6 +21,9 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$ROOT_DIR/target/release/protostellar" "$APP_DIR/Contents/MacOS/protostellar"
 chmod +x "$APP_DIR/Contents/MacOS/protostellar"
 cp "$ROOT_DIR/packaging/macos/Info.plist" "$APP_DIR/Contents/Info.plist"
+if [[ -f "$ROOT_DIR/packaging/macos/Protostellar.icns" ]]; then
+    cp "$ROOT_DIR/packaging/macos/Protostellar.icns" "$APP_DIR/Contents/Resources/Protostellar.icns"
+fi
 cp -R "$ROOT_DIR/assets" "$APP_DIR/Contents/Resources/assets"
 
 # Ad-hoc sign so macOS Gatekeeper / Apple Silicon allows local execution cleanly.
