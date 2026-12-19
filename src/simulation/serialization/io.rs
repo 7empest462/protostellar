@@ -36,6 +36,10 @@ pub struct SaveSlotEntry {
 
 const SAVE_FILE_EXTENSIONS: [&str; 3] = ["json", "postcard", "bin"];
 
+fn portable_path_string(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 fn matching_save_extension(path_str: &str) -> Option<&'static str> {
     let ext = Path::new(path_str).extension()?.to_str()?;
     SAVE_FILE_EXTENSIONS
@@ -90,10 +94,7 @@ pub fn resolve_save_path_for_write(slot_or_file: &str) -> String {
     let trimmed = slot_or_file.trim();
     let ext = matching_save_extension(trimmed).unwrap_or("json");
     let sanitized = sanitize_save_slot_name(trimmed);
-    crate::utils::app_paths::saves_dir()
-        .join(format!("{sanitized}.{ext}"))
-        .to_string_lossy()
-        .into_owned()
+    portable_path_string(&crate::utils::app_paths::saves_dir().join(format!("{sanitized}.{ext}")))
 }
 
 /// Resolves a slot name or filename for loading, preferring exact existing files then `saves/<stem>.{json,postcard,bin}`.
@@ -106,7 +107,7 @@ pub fn resolve_save_path_for_read(slot_or_file: &str) -> String {
     if !trimmed.is_empty() {
         let direct_in_saves = saves_root.join(trimmed);
         if direct_in_saves.is_file() {
-            return direct_in_saves.to_string_lossy().into_owned();
+            return portable_path_string(&direct_in_saves);
         }
         if Path::new(trimmed).is_file() {
             return trimmed.to_string();
@@ -122,14 +123,11 @@ pub fn resolve_save_path_for_read(slot_or_file: &str) -> String {
                 dir.join(format!("{stem}.{ext}"))
             };
             if candidate.is_file() {
-                return candidate.to_string_lossy().into_owned();
+                return portable_path_string(&candidate);
             }
         }
     }
-    saves_root
-        .join(format!("{stem}.json"))
-        .to_string_lossy()
-        .into_owned()
+    portable_path_string(&saves_root.join(format!("{stem}.json")))
 }
 
 fn format_tag_for_path(path: &Path) -> &'static str {
@@ -161,7 +159,7 @@ fn read_save_slot_entry(path: &Path) -> Option<SaveSlotEntry> {
         return None;
     }
     let stem = path.file_stem().and_then(|s| s.to_str())?;
-    let file_path = path.to_string_lossy().into_owned();
+    let file_path = portable_path_string(path);
     let data = load_system_from_file(&file_path).ok()?;
     Some(SaveSlotEntry {
         slot_name: stem.to_string(),
@@ -298,14 +296,11 @@ pub fn normalize_save_path(filename: &str) -> String {
     let trimmed = filename.trim();
     let saves_root = crate::utils::app_paths::saves_dir();
     if trimmed.is_empty() {
-        saves_root
-            .join("quicksave.json")
-            .to_string_lossy()
-            .into_owned()
+        portable_path_string(&saves_root.join("quicksave.json"))
     } else if trimmed.contains('/') || trimmed.contains('\\') {
         trimmed.to_string()
     } else {
-        saves_root.join(trimmed).to_string_lossy().into_owned()
+        portable_path_string(&saves_root.join(trimmed))
     }
 }
 
