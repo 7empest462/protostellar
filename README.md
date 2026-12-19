@@ -809,8 +809,8 @@ When a release is published, download the package for your platform from
 | Linux (x86_64) | `.tar.gz` | Extract the archive and run `./Protostellar-linux-x86_64/protostellar`. |
 
 These are portable packages, not installers or automatic updaters. The Linux build
-needs a Vulkan-capable graphics driver and the system audio, udev, and desktop
-windowing runtime libraries (Wayland or X11) provided by your distribution.
+needs a Vulkan-capable graphics driver and the system audio, udev, windowing
+(Wayland or X11), and fontconfig runtime libraries provided by your distribution.
 
 The macOS package is currently ad-hoc signed and not notarized by Apple, so Gatekeeper
 may show a first-launch warning. A Developer ID signature and notarization are needed
@@ -821,7 +821,7 @@ for a warning-free download experience.
 - **GPU**: Hardware support for Metal (macOS Apple Silicon / Intel), Vulkan (Linux / Windows), or DirectX 12.
 - **macOS source builds**: Xcode Command Line Tools.
 - **Windows source builds**: Rust's MSVC toolchain and Visual Studio Build Tools with the C++ workload.
-- **Debian/Ubuntu source builds**: `build-essential`, `pkg-config`, `libasound2-dev`, `libudev-dev`, `libwayland-dev`, and `libxkbcommon-dev`.
+- **Debian/Ubuntu source builds**: `build-essential`, `pkg-config`, `libasound2-dev`, `libfontconfig1-dev`, `libudev-dev`, `libwayland-dev`, and `libxkbcommon-dev`.
 
 ### Building & Running
 Clone the repository and run in optimized release mode:
