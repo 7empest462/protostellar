@@ -50,7 +50,7 @@
 3. [🌌 Sandbox Scenario Library](#-sandbox-scenario-library)
 4. [⌨️ Master Controls & Shortcuts Reference Card](#️-master-controls--shortcuts-reference-card)
 5. [🏗️ Project Architecture](#️-project-architecture)
-6. [🧪 Automated Test Suite (896 Tests)](#-automated-test-suite-896-tests)
+6. [🧪 Automated Test Suite](#-automated-test-suite)
 7. [⚡ Getting Started](#-getting-started)
 8. [📜 License](#-license)
 
@@ -748,9 +748,9 @@ protostellar/
 
 ---
 
-## 🧪 Automated Test Suite (1,024 Tests)
+## 🧪 Automated Test Suite
 
-Protostellar enforces rigorous physical, UI, and shader validity through **1,024 comprehensive automated tests** (`896` in `simulation_tests`, `52` in `e2e_audit_suite`, `50` in `e2e_gmc_tests`, `9` in `challenge_m1_tests`, `7` in `pop3_retention_tests`, `7` in `subsystem_audit_fixes_tests`, and `3` unit tests in `lib`):
+Protostellar enforces rigorous physical, UI, and shader validity through **1,027 comprehensive automated tests** (`899` in `simulation_tests`, `52` in `e2e_audit_suite`, `50` in `e2e_gmc_tests`, `9` in `challenge_m1_tests`, `7` in `pop3_retention_tests`, `7` in `subsystem_audit_fixes_tests`, and `3` unit tests in `lib`):
 
 - **Milestones 5–11 & Planetary Physics Hardening**: Verifies 12-species `ElementalComposition` mass conservation and preferential photoevaporation, Alpha Centauri AB + Proxima multi-star habitability, tidal subsurface ocean biospheres, ballistic Hohmann/gravity-assist probes, autonomous `ColonyArk` expansion, interactive Shkadov Thruster acceleration, `DyingSunExodus` Red Giant ascent + `SolarTwilight` campaign victory/serialization, post-ignition asteroid belt & captured moonlet nucleation, and 150-year `100x`-warp survival of all 8 canonical Solar System moons.
 
@@ -797,15 +797,37 @@ cargo test -- --quiet
 
 ## ⚡ Getting Started
 
+### Downloading a Release
+
+When a release is published, download the package for your platform from
+[GitHub Releases](https://github.com/7empest462/protostellar/releases/latest):
+
+| Platform | Package | How to start |
+| :--- | :--- | :--- |
+| macOS Apple Silicon (arm64) | `.dmg` | Open the disk image and drag `Protostellar.app` to Applications. |
+| Windows (x86_64) | `.zip` | Extract the archive and run `protostellar.exe`. |
+| Linux (x86_64) | `.tar.gz` | Extract the archive and run `./Protostellar-linux-x86_64/protostellar`. |
+
+These are portable packages, not installers or automatic updaters. The Linux build
+needs a Vulkan-capable graphics driver and the system audio, udev, and desktop
+windowing runtime libraries (Wayland or X11) provided by your distribution.
+
+The macOS package is currently ad-hoc signed and not notarized by Apple, so Gatekeeper
+may show a first-launch warning. A Developer ID signature and notarization are needed
+for a warning-free download experience.
+
 ### Prerequisites
 - **Rust Toolchain**: Stable Rust 1.85+ installed via [rustup.rs](https://rustup.rs/) (Bevy 0.20.1 & `wgpu 30`).
 - **GPU**: Hardware support for Metal (macOS Apple Silicon / Intel), Vulkan (Linux / Windows), or DirectX 12.
+- **macOS source builds**: Xcode Command Line Tools.
+- **Windows source builds**: Rust's MSVC toolchain and Visual Studio Build Tools with the C++ workload.
+- **Debian/Ubuntu source builds**: `build-essential`, `pkg-config`, `libasound2-dev`, `libudev-dev`, `libwayland-dev`, and `libxkbcommon-dev`.
 
 ### Building & Running
 Clone the repository and run in optimized release mode:
 
 ```bash
-git clone git@github.com:7empest462/protostellar.git
+git clone https://github.com/7empest462/protostellar.git
 cd protostellar
 cargo run --release
 ```
@@ -816,7 +838,10 @@ Pass `--skip-menu` to jump straight into the live sandbox without the title scre
 ```bash
 ./scripts/package_macos.sh
 ```
-This builds `dist/Protostellar.app` (with bundled `assets/` and `Info.plist`) and `dist/Protostellar-macos-arm64.dmg`. Tagging a release (`git tag v1.0.0 && git push --tags`) automatically builds macOS, Windows, and Linux packages via `.github/workflows/release.yml`.
+This builds `dist/Protostellar.app` (with bundled `assets/` and `Info.plist`) and a
+DMG named for the build machine's architecture. Pushing a version tag (for example,
+`git tag v1.0.0 && git push origin v1.0.0`) starts the macOS, Windows, and Linux
+release builds in `.github/workflows/release.yml`.
 
 > **Note:** Always compile with `--release`! Protostellar's numerical integrators, GPU compute pipeline, and 100,000-particle swarms are heavily optimized for release builds, running locked at 120+ FPS on Apple Silicon M-series chips and modern dedicated GPUs.
 

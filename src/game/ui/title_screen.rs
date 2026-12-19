@@ -199,7 +199,10 @@ pub fn spawn_title_screen_overlay(mut commands: Commands) {
                 );
 
                 card.spawn((
-                    Text::new("v1.0-rc1  ·  N-BODY · CLIMATE · BIOSPHERES · CIVILIZATIONS"),
+                    Text::new(format!(
+                        "v{}  ·  N-BODY · CLIMATE · BIOSPHERES · CIVILIZATIONS",
+                        env!("CARGO_PKG_VERSION")
+                    )),
                     TextFont {
                         font: font.clone(),
                         font_size: FontSize::Px(9.0),

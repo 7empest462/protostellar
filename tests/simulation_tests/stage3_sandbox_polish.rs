@@ -329,3 +329,92 @@ fn test_audit_colorblind_overlay_flag_and_photo_mode_capture_hides_restore_pill(
     assert!(photo.capture_hide_frames >= 2);
     assert!(photo.pending_png_capture);
 }
+
+#[test]
+fn test_ux_item1_smart_disabled_buttons_and_prerequisite_tooltips() {
+    use bevy::picking::hover::Hovered;
+    use protostellar::game::ui::button_availability::{
+        ButtonAvailabilityContext, disabled_reason_for_action,
+        sync_button_availability_visuals_system,
+    };
+    use protostellar::game::ui::{HudActionTooltipText, HudButton, QuickBarButtonBaseColor};
+
+    // 1. Pure prerequisite matrix checks
+    let star_ctx =
+        ButtonAvailabilityContext::from_state(Some(BodyType::YellowDwarf), false, false, false);
+    assert!(
+        disabled_reason_for_action(UiButtonAction::ToggleSurfacePainterPanel, &star_ctx).is_some()
+    );
+    assert!(disabled_reason_for_action(UiButtonAction::FragmentSelectedBody, &star_ctx).is_some());
+    assert!(
+        disabled_reason_for_action(UiButtonAction::ExportProbeMissionReport, &star_ctx).is_some()
+    );
+    assert!(
+        disabled_reason_for_action(UiButtonAction::ToggleLiveSlidersPanel, &star_ctx).is_none()
+    );
+
+    let giant_ctx =
+        ButtonAvailabilityContext::from_state(Some(BodyType::GasGiant), true, true, false);
+    assert!(
+        disabled_reason_for_action(UiButtonAction::ToggleSurfacePainterPanel, &giant_ctx).is_some()
+    );
+    assert!(disabled_reason_for_action(UiButtonAction::FragmentSelectedBody, &giant_ctx).is_none());
+    assert!(
+        disabled_reason_for_action(UiButtonAction::ExportProbeMissionReport, &giant_ctx).is_none()
+    );
+    assert!(disabled_reason_for_action(UiButtonAction::SandboxUndo, &giant_ctx).is_none());
+    assert!(disabled_reason_for_action(UiButtonAction::SandboxRedo, &giant_ctx).is_some());
+
+    let rocky_ctx =
+        ButtonAvailabilityContext::from_state(Some(BodyType::TerrestrialPlanet), true, true, true);
+    assert!(
+        disabled_reason_for_action(UiButtonAction::ToggleSurfacePainterPanel, &rocky_ctx).is_none()
+    );
+    assert!(
+        disabled_reason_for_action(UiButtonAction::ToggleOrbitShaperHandles, &rocky_ctx).is_none()
+    );
+
+    // 2. Live ECS test: dimmed styling + 🔒 prerequisite tooltip when hovering a disabled button
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<PlayerInteractionState>()
+        .add_systems(Update, sync_button_availability_visuals_system);
+
+    let btn = app
+        .world_mut()
+        .spawn((
+            HudButton,
+            UiButtonAction::ExportProbeMissionReport,
+            BackgroundColor(Color::srgba(0.1, 0.2, 0.3, 0.92)),
+            BorderColor::all(Color::srgba(0.4, 0.8, 1.0, 0.90)),
+            QuickBarButtonBaseColor {
+                bg: Color::srgba(0.1, 0.2, 0.3, 0.92),
+                border: Color::srgba(0.4, 0.8, 1.0, 0.90),
+            },
+            Hovered(true),
+        ))
+        .id();
+    let tip = app
+        .world_mut()
+        .spawn((Text::new(""), HudActionTooltipText))
+        .id();
+
+    app.update();
+
+    let bg = app
+        .world()
+        .get::<BackgroundColor>(btn)
+        .unwrap()
+        .0
+        .to_srgba();
+    assert!(
+        bg.alpha < 0.4,
+        "Disabled button background must dim below 0.4 alpha, got {}",
+        bg.alpha
+    );
+    let tip_text = &app.world().get::<Text>(tip).unwrap().0;
+    assert!(
+        tip_text.starts_with("🔒") && tip_text.contains("Probe"),
+        "Hovered disabled button must display 🔒 prerequisite tooltip, got: {tip_text}"
+    );
+}

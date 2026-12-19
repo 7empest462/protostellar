@@ -5,6 +5,7 @@ pub mod body_filters;
 pub mod builder_panel;
 pub mod builder_spawner;
 pub mod builder_state;
+pub mod button_availability;
 pub mod buttons;
 pub mod campaign_panel;
 pub mod catalog_panel;

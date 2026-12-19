@@ -183,6 +183,7 @@ impl Plugin for GamePlugin {
                     crate::game::ui::photo_mode::sync_photo_mode_camera_and_bar_system
                         .after(crate::rendering::post_processing::update_adaptive_exposure_and_bloom),
                     crate::game::ui::onboarding::update_first_launch_onboarding_system,
+                    crate::game::ui::button_availability::sync_button_availability_visuals_system,
                 )
                     .after(handle_ui_button_interactions),
             );
