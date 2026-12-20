@@ -364,6 +364,13 @@ fn spawn_settings_simulation_controls(grid: &mut ChildSpawnerCommands) {
         Color::srgba(0.06, 0.16, 0.24, 0.90),
         Color::srgb(0.48, 0.92, 1.0),
     );
+    create_compact_button(
+        grid,
+        UiButtonAction::ResetWindowLayout,
+        "↺ Reset Window Layout",
+        Color::srgba(0.08, 0.16, 0.26, 0.90),
+        Color::srgb(0.55, 0.92, 1.0),
+    );
 }
 
 /// Synchronizes the Settings panel visibility and live configuration readout.

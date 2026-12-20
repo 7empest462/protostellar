@@ -278,3 +278,33 @@ fn spawn_time_direction_button(speed_row: &mut ChildSpawnerCommands) {
             ));
         });
 }
+
+/// Spawns the always-visible top-bar `Search [⌘K]` pill opening the Command Palette.
+pub(crate) fn spawn_command_search_pill(col: &mut ChildSpawnerCommands) {
+    col.spawn((
+        HudButton,
+        UiButtonAction::ToggleCommandPalette,
+        Node {
+            padding: UiRect::axes(Val::Px(7.0), Val::Px(2.5)),
+            margin: UiRect::all(Val::Px(1.5)),
+            display: Display::Flex,
+            border: UiRect::all(Val::Px(1.0)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.04, 0.12, 0.22, 0.88)),
+        BorderColor::all(Color::srgba(0.38, 0.82, 1.0, 0.72)),
+    ))
+    .with_children(|pill| {
+        pill.spawn((
+            Text::new("🔍 Search [⌘K]"),
+            TextFont {
+                font_size: FontSize::Px(10.5),
+                ..default()
+            },
+            TextColor(Color::srgb(0.76, 0.94, 1.0)),
+            Pickable::IGNORE,
+        ));
+    });
+}

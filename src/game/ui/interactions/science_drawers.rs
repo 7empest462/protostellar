@@ -585,6 +585,14 @@ fn handle_qol_and_tutorial_button_action(
             }
             true
         }
+        UiButtonAction::ResetWindowLayout => {
+            if let Some(ref mut wd) = campaign.window_drag {
+                wd.reset_all_requested = true;
+            }
+            core.toast.message = "↺ Reset all floating windows to default positions".to_string();
+            core.toast.timer = 2.0;
+            true
+        }
         UiButtonAction::ExitActiveTool => {
             if let Some(exited) = crate::game::ui::active_tool_banner::disarm_active_sandbox_tool(
                 campaign.surface_laser.as_deref_mut(),

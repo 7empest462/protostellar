@@ -779,3 +779,51 @@ fn test_ux5_offscreen_target_indicator_placement_and_distance() {
     assert_eq!(format_offscreen_distance_au(1.42), "1.42 AU");
     assert_eq!(format_offscreen_distance_au(15000.0), "15.0k AU");
 }
+
+#[test]
+fn test_ux6_reset_window_layout_and_command_palette_search_pill() {
+    use protostellar::game::ui::command_palette::filter_command_palette_entries;
+    use protostellar::game::ui::window_frame::{DraggableWindowRoot, reset_window_to_default};
+
+    // 1. reset_window_to_default snaps a dragged drawer back to its captured anchor
+    let default_node = Node {
+        left: Val::Px(24.0),
+        top: Val::Px(88.0),
+        right: Val::Auto,
+        margin: UiRect::all(Val::Px(4.0)),
+        ..default()
+    };
+    let anchor = DraggableWindowRoot::from_node(&default_node);
+    let mut moved = default_node.clone();
+    moved.left = Val::Px(640.0);
+    moved.top = Val::Px(320.0);
+    moved.right = Val::Px(12.0);
+    moved.margin = UiRect::ZERO;
+    reset_window_to_default(&anchor, &mut moved);
+    assert_eq!(moved.left, Val::Px(24.0));
+    assert_eq!(moved.top, Val::Px(88.0));
+    assert_eq!(moved.right, Val::Auto);
+    assert_eq!(moved.margin, UiRect::all(Val::Px(4.0)));
+
+    // 2. Command palette includes Reset Window Layout
+    let matches = filter_command_palette_entries("reset floating window");
+    assert!(
+        matches
+            .iter()
+            .any(|e| e.action == UiButtonAction::ResetWindowLayout),
+        "Command palette must include ResetWindowLayout action"
+    );
+
+    // 3. Top-bar HUD spawns a visible ToggleCommandPalette search pill
+    let mut app = build_track3_hud_app();
+    app.update();
+    let mut q = app.world_mut().query::<&UiButtonAction>();
+    let search_buttons = q
+        .iter(app.world())
+        .filter(|a| **a == UiButtonAction::ToggleCommandPalette)
+        .count();
+    assert!(
+        search_buttons >= 2,
+        "Expected both top-bar Search [⌘K] pill and Controls header button, found {search_buttons}"
+    );
+}

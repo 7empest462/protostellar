@@ -118,6 +118,7 @@ pub struct UiCampaignParams<'w> {
     pub redo_events: Option<MessageWriter<'w, crate::simulation::undo_history::SandboxRedoEvent>>,
     pub photo_mode: Option<ResMut<'w, crate::game::ui::photo_mode::PhotoModeState>>,
     pub onboarding: Option<ResMut<'w, crate::game::ui::onboarding::FirstLaunchOnboardingState>>,
+    pub window_drag: Option<ResMut<'w, crate::game::ui::window_frame::WindowDragState>>,
 }
 
 /// Simulation resources bundle for UI action handlers.

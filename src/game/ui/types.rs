@@ -776,6 +776,7 @@ pub enum UiButtonAction {
     SelectInspectorTab(InspectorTab),
     SelectControlsTab(ControlsDrawerTab),
     ToggleCommandPalette,
+    ResetWindowLayout,
     OpenTitleScreen,
     // Display, UI Scale, Audio Mixer & Accessibility Settings (Road to 1.0 Stage 2)
     ToggleBorderlessFullscreen,

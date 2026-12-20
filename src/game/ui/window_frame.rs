@@ -46,6 +46,7 @@ pub struct WindowDragState {
     pub active_window: Option<Entity>,
     pub grab_offset_logical: Vec2,
     pub top_z: i32,
+    pub reset_all_requested: bool,
 }
 
 impl Default for WindowDragState {
@@ -54,8 +55,17 @@ impl Default for WindowDragState {
             active_window: None,
             grab_offset_logical: Vec2::ZERO,
             top_z: 72,
+            reset_all_requested: false,
         }
     }
+}
+
+/// Restores a draggable drawer `Node` to its initial docked anchor.
+pub fn reset_window_to_default(root: &DraggableWindowRoot, node: &mut Node) {
+    node.left = root.default_left;
+    node.top = root.default_top;
+    node.right = root.default_right;
+    node.margin = root.default_margin;
 }
 
 impl WindowDragState {
@@ -231,6 +241,50 @@ fn find_draggable_ancestor(
     None
 }
 
+/// Updates subtle hover and active-drag highlight colors on draggable drawer title bars.
+#[allow(
+    clippy::type_complexity,
+    reason = "Queries title-bar geometry and optional background/border style components"
+)]
+fn update_title_bar_hover_styles(
+    cursor: Option<Vec2>,
+    active_window: Option<Entity>,
+    parents: &Query<&ChildOf>,
+    title_bars: &mut Query<
+        (
+            Entity,
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&mut BackgroundColor>,
+            Option<&mut BorderColor>,
+        ),
+        With<DraggableWindowTitleBar>,
+    >,
+) {
+    for (bar_ent, computed, gtf, opt_bg, opt_border) in title_bars {
+        let hovered = cursor.is_some_and(|c| logical_rect_contains(c, computed, gtf));
+        let active_bar = active_window.is_some_and(|w| has_ancestor(bar_ent, w, parents));
+        if let Some(mut bg) = opt_bg {
+            bg.0 = if active_bar {
+                Color::srgba(0.14, 0.28, 0.46, 0.96)
+            } else if hovered {
+                Color::srgba(0.10, 0.22, 0.38, 0.94)
+            } else {
+                Color::srgba(0.06, 0.14, 0.26, 0.88)
+            };
+        }
+        if let Some(mut border) = opt_border {
+            *border = BorderColor::all(if active_bar {
+                Color::srgba(1.0, 0.82, 0.35, 0.85)
+            } else if hovered {
+                Color::srgba(0.48, 0.88, 1.0, 0.80)
+            } else {
+                Color::srgba(0.32, 0.70, 0.96, 0.45)
+            });
+        }
+    }
+}
+
 /// Handles grabbing, dragging, z-order raising, title-bar hover feedback, and dock-resetting
 /// for all [`DraggableWindowRoot`] drawers across the HUD.
 #[allow(
@@ -266,37 +320,21 @@ pub fn handle_draggable_windows_system(
         Without<DraggableWindowTitleBar>,
     >,
 ) {
+    if drag_state.reset_all_requested {
+        drag_state.reset_all_requested = false;
+        drag_state.active_window = None;
+        for (root_anchor, mut node, _, _, _) in &mut win_roots {
+            reset_window_to_default(root_anchor, &mut node);
+        }
+    }
+
     let Ok(window) = windows.single() else {
         return;
     };
     let viewport = Vec2::new(window.width(), window.height());
     let cursor = window.cursor_position();
 
-    // Update subtle hover / active-drag highlight on visible title bars.
-    for (bar_ent, computed, gtf, opt_bg, opt_border) in &mut title_bars {
-        let hovered = cursor.is_some_and(|c| logical_rect_contains(c, computed, gtf));
-        let active_bar = drag_state
-            .active_window
-            .is_some_and(|w| has_ancestor(bar_ent, w, &parents));
-        if let Some(mut bg) = opt_bg {
-            bg.0 = if active_bar {
-                Color::srgba(0.14, 0.28, 0.46, 0.96)
-            } else if hovered {
-                Color::srgba(0.10, 0.22, 0.38, 0.94)
-            } else {
-                Color::srgba(0.06, 0.14, 0.26, 0.88)
-            };
-        }
-        if let Some(mut border) = opt_border {
-            *border = BorderColor::all(if active_bar {
-                Color::srgba(1.0, 0.82, 0.35, 0.85)
-            } else if hovered {
-                Color::srgba(0.48, 0.88, 1.0, 0.80)
-            } else {
-                Color::srgba(0.32, 0.70, 0.96, 0.45)
-            });
-        }
-    }
+    update_title_bar_hover_styles(cursor, drag_state.active_window, &parents, &mut title_bars);
 
     if !mouse.pressed(MouseButton::Left) {
         drag_state.active_window = None;

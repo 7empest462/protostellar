@@ -840,6 +840,7 @@ pub(crate) fn spawn_simulation_metrics_column(right_row: &mut ChildSpawnerComman
                 ..default()
             })
             .with_children(|top_pills| {
+                super::docks::spawn_command_search_pill(top_pills);
                 spawn_cinema_mode_pill(top_pills);
                 spawn_audio_mute_badge(top_pills);
                 spawn_top_right_pill(top_pills);

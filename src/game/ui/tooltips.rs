@@ -607,6 +607,9 @@ fn chrome_saves_and_inspector_tooltip(action: &UiButtonAction) -> Option<&'stati
         UiButtonAction::ToggleCommandPalette => {
             "[Cmd/Ctrl+K]: Open the Quick Command Palette to search and jump to any tool, panel, or scenario."
         }
+        UiButtonAction::ResetWindowLayout => {
+            "Snap all draggable floating drawers back to their clean default HUD positions."
+        }
         UiButtonAction::OpenTitleScreen => "Return to the live-backdrop Main Menu / Title Screen.",
         UiButtonAction::ToggleBorderlessFullscreen => {
             "Switch between Windowed and Borderless Fullscreen display mode (saved to settings.json)."

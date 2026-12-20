@@ -235,6 +235,11 @@ pub const COMMAND_PALETTE_ENTRIES: &[CommandPaletteEntry] = &[
         category: "System",
         action: UiButtonAction::TimeToggleDirection,
     },
+    CommandPaletteEntry {
+        label: "Reset Floating Window Layout",
+        category: "System",
+        action: UiButtonAction::ResetWindowLayout,
+    },
 ];
 
 /// Filters `COMMAND_PALETTE_ENTRIES` by case-insensitive substring match on label or category.
