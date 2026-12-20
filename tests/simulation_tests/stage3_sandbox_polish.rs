@@ -638,3 +638,108 @@ fn test_ux_item3_inspector_status_pills_classification_and_ui_sync() {
     assert!(labels.iter().any(|s| s.contains("Thriving Biosphere")));
     assert!(labels.iter().any(|s| s.contains("Liquid Ocean")));
 }
+
+#[test]
+fn test_terraforming_physical_limits_temperature_sync_and_domed_outer_colonies() {
+    use protostellar::simulation::biology::{
+        ColonizationStrategy, PlanetaryExpansionDirective, WorldExpansionDirective,
+        is_world_terraformable, progress_world_terraforming_directives_system,
+    };
+    use protostellar::simulation::components::{
+        Mass, PlanetaryClimate, Temperature, VolatileInventory,
+    };
+    use protostellar::utils::constants::EARTH_MASS_SOLAR;
+
+    // 1. Physical terraformability bounds
+    assert!(is_world_terraformable(0.11 * EARTH_MASS_SOLAR, 210.0)); // Mars-like: terraformable
+    assert!(is_world_terraformable(0.81 * EARTH_MASS_SOLAR, 310.0)); // Venus-like: terraformable
+    assert!(!is_world_terraformable(0.06 * EARTH_MASS_SOLAR, 85.0)); // Outer frozen embryo (71 AU): NOT terraformable
+    assert!(!is_world_terraformable(0.02 * EARTH_MASS_SOLAR, 260.0)); // Tiny airless moon: NOT terraformable
+
+    // 2. Live ECS test: Terraformable Mars warms BOTH Temperature and PlanetaryClimate,
+    //    while frozen 71 AU embryo automatically converts to DomedOutpost without faking 288 K.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<SimTime>()
+        .init_resource::<TimeWarp>()
+        .add_message::<protostellar::simulation::biology::ColonyFoundedEvent>()
+        .add_systems(Update, progress_world_terraforming_directives_system);
+
+    app.world_mut().resource_mut::<SimTime>().current_dt_yr = 25.0;
+    app.world_mut().resource_mut::<TimeWarp>().is_paused = false;
+
+    let mars = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Mars".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            Mass(0.11 * EARTH_MASS_SOLAR),
+            Temperature(210.0),
+            PlanetaryClimate {
+                surface_temperature_k: 210.0,
+                equilibrium_temperature_k: 210.0,
+                ..default()
+            },
+            VolatileInventory::default(),
+            PlanetaryExpansionDirective {
+                directive: WorldExpansionDirective::TerraformThenColonize,
+                ..default()
+            },
+        ))
+        .id();
+
+    let frozen_embryo = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Titan Embryo".to_string(),
+                body_type: BodyType::Protoplanet,
+            },
+            Mass(0.06 * EARTH_MASS_SOLAR),
+            Temperature(85.0),
+            PlanetaryClimate {
+                surface_temperature_k: 85.0,
+                equilibrium_temperature_k: 85.0,
+                ..default()
+            },
+            VolatileInventory::default(),
+            PlanetaryExpansionDirective {
+                directive: WorldExpansionDirective::TerraformThenColonize,
+                ..default()
+            },
+        ))
+        .id();
+
+    app.update();
+
+    // Mars warmed in BOTH Temperature and PlanetaryClimate!
+    let mars_temp = app.world().get::<Temperature>(mars).unwrap().0;
+    let mars_clim = app
+        .world()
+        .get::<PlanetaryClimate>(mars)
+        .unwrap()
+        .surface_temperature_k;
+    assert!(
+        mars_temp > 235.0,
+        "Terraformer must warm Mars Temperature.0, got {mars_temp:.1} K"
+    );
+    assert!(
+        (mars_temp - f64::from(mars_clim)).abs() < 1e-3,
+        "Temperature.0 ({mars_temp}) and PlanetaryClimate ({mars_clim}) must stay synchronized"
+    );
+
+    // Frozen 71 AU embryo stayed frozen (85 K) and routed to DomedOutpost!
+    let embryo_temp = app.world().get::<Temperature>(frozen_embryo).unwrap().0;
+    let embryo_dir = app
+        .world()
+        .get::<PlanetaryExpansionDirective>(frozen_embryo)
+        .unwrap();
+    assert!((embryo_temp - 85.0).abs() < 1e-3);
+    assert_eq!(embryo_dir.strategy, ColonizationStrategy::DomedOutpost);
+    assert_eq!(
+        embryo_dir.directive,
+        WorldExpansionDirective::PriorityColony
+    );
+}

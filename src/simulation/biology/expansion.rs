@@ -160,6 +160,16 @@ pub struct PlanetaryExpansionDirective {
     pub terraformer_dispatched: bool,
 }
 
+/// Returns `true` if a world has enough gravity (`>= 0.05 M_earth`) and stellar insolation
+/// (`115 K <= T_eq <= 450 K`) for atmospheric processors & orbital mirrors/sunshades to sustain
+/// an open-air temperate biosphere. Outer frozen moons/embryos (`T_eq < 115 K`) and tiny airless
+/// bodies cannot be open-air terraformed and instead establish pressurized Domed Colonies.
+#[must_use]
+pub fn is_world_terraformable(mass_solar: f64, equilibrium_temp_k: f32) -> bool {
+    let min_mass = 0.05 * crate::utils::constants::EARTH_MASS_SOLAR;
+    mass_solar >= min_mass && (115.0..=450.0).contains(&equilibrium_temp_k)
+}
+
 /// Establishes a new off-world colony when a `ColonyArk` arrives at its destination world.
 #[allow(
     clippy::too_many_arguments,
@@ -186,13 +196,15 @@ pub fn establish_colony_from_ark(
         .or_else(|| policy.map(|p| p.strategy))
         .unwrap_or_default();
 
-    let is_open_habitable = opt_existing_bio
-        .is_some_and(|b| b.biomass_coverage_frac > 0.05 || b.habitability_score > 0.45)
-        || (has_liquid_water && (240.0..=345.0).contains(&surface_temp_k))
-        || opt_directive.is_some_and(|d| {
-            d.directive == WorldExpansionDirective::TerraformThenColonize
-                && d.terraforming_progress >= 0.95
-        });
+    let temp_open_habitable = (245.0..=345.0).contains(&surface_temp_k);
+    let is_open_habitable = temp_open_habitable
+        && (opt_existing_bio
+            .is_some_and(|b| b.biomass_coverage_frac > 0.05 || b.habitability_score > 0.45)
+            || has_liquid_water
+            || opt_directive.is_some_and(|d| {
+                d.directive == WorldExpansionDirective::TerraformThenColonize
+                    && d.terraforming_progress >= 0.95
+            }));
     let is_domed = match strategy {
         ColonizationStrategy::DomedOutpost => true,
         ColonizationStrategy::TerraformFirst | ColonizationStrategy::AdaptiveAuto => {
@@ -270,7 +282,9 @@ pub fn establish_colony_from_ark(
 type TerraformingDirectiveWorldItem<'a> = (
     Entity,
     &'a CelestialBody,
+    &'a Mass,
     &'a mut PlanetaryExpansionDirective,
+    Option<&'a mut Temperature>,
     Option<&'a mut PlanetaryClimate>,
     Option<&'a mut VolatileInventory>,
     Option<&'a mut BiosphereState>,
@@ -305,12 +319,34 @@ pub fn progress_world_terraforming_directives_system(
     }
     let elapsed_years = sim_time.as_deref().map_or(0.0, |st| st.elapsed_years);
 
-    for (entity, body, mut dir, opt_climate, opt_vol, opt_bio, opt_civ) in worlds_q.iter_mut() {
+    for (entity, body, mass, mut dir, mut opt_temp, opt_climate, opt_vol, opt_bio, opt_civ) in
+        worlds_q.iter_mut()
+    {
         if opt_civ.is_some() {
             dir.ark_dispatched = true;
             continue;
         }
         if dir.directive != WorldExpansionDirective::TerraformThenColonize {
+            continue;
+        }
+
+        // Check physical terraformability: outer frozen moons/embryos (< 115 K eq) or tiny
+        // low-gravity bodies (< 0.05 M_earth) cannot sustain open-air atmospheres and are
+        // automatically routed to Pressurized Domed Outposts instead of faking 288 K climate.
+        let eq_temp_k = opt_climate.as_deref().map_or_else(
+            || opt_temp.as_deref().map_or(288.0, |t| t.0 as f32),
+            |c| {
+                if c.equilibrium_temperature_k > 1.0 {
+                    c.equilibrium_temperature_k
+                } else {
+                    c.surface_temperature_k
+                }
+            },
+        );
+        if !is_world_terraformable(mass.0, eq_temp_k) {
+            dir.strategy = ColonizationStrategy::DomedOutpost;
+            dir.directive = WorldExpansionDirective::PriorityColony;
+            dir.terraforming_progress = 0.0;
             continue;
         }
 
@@ -330,12 +366,25 @@ pub fn progress_world_terraforming_directives_system(
         dir.terraforming_progress = (dir.terraforming_progress + step).clamp(0.0, 1.0);
         let prog = dir.terraforming_progress;
 
-        // Smoothly engineer planetary climate, pressure, oceans, and flora toward Earth-like habitability
+        // Smoothly engineer planetary climate, actual Temperature, pressure, oceans, and flora
+        // toward Earth-like habitability (warming cold Mars-like worlds, cooling hot Venus-like worlds).
+        let mut next_surface_temp_k: Option<f32> = None;
         if let Some(mut climate) = opt_climate {
             let target_t = 288.0_f32;
-            climate.surface_temperature_k +=
-                (target_t - climate.surface_temperature_k) * (step * 2.5).min(1.0);
-            climate.greenhouse_delta_k = climate.greenhouse_delta_k.max(18.0 * prog);
+            let blend = (step * 2.5).min(1.0);
+            climate.surface_temperature_k += (target_t - climate.surface_temperature_k) * blend;
+            let desired_gh = (target_t - climate.equilibrium_temperature_k).clamp(-40.0, 180.0);
+            climate.greenhouse_delta_k += (desired_gh - climate.greenhouse_delta_k) * blend;
+            climate.albedo += (0.30 - climate.albedo) * blend;
+            next_surface_temp_k = Some(climate.surface_temperature_k);
+        }
+        if let Some(ref mut temp_comp) = opt_temp {
+            if let Some(t_k) = next_surface_temp_k {
+                temp_comp.0 = f64::from(t_k);
+            } else {
+                let blend = f64::from((step * 2.5).min(1.0));
+                temp_comp.0 += (288.0 - temp_comp.0) * blend;
+            }
         }
         if let Some(mut vol) = opt_vol {
             let target_bar = 1.0_f32;

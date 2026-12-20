@@ -2145,11 +2145,67 @@ fn evaluate_multilayer_clouds_and_shadows(
     return out_res;
 }
 
+/// Evaluates compact, distinct pressurized geodesic habitat dome clusters on frozen,
+/// scorching, or airless colony worlds (instead of open-air global urban sprawl).
+fn evaluate_domed_colony_hubs(
+    p_surf: vec3<f32>,
+    norm: vec3<f32>,
+    to_star: vec3<f32>,
+    tech_level: f32,
+) -> vec3<f32> {
+    if (tech_level <= 0.005) {
+        return vec3<f32>(0.0);
+    }
+
+    // Domes glow brightly at night and remain subtly visible as sunlit glass rims at twilight/day.
+    let sun_dot = dot(norm, to_star);
+    let night_boost = mix(0.22, 1.0, 1.0 - smoothstep(-0.18, 0.12, sun_dot));
+
+    let hub_count = clamp(i32(3.0 + tech_level * 6.0), 3, 10);
+    let warm_interior = vec3<f32>(1.00, 0.78, 0.42);
+    let bio_emerald = vec3<f32>(0.42, 0.96, 0.72);
+    let glass_rim = vec3<f32>(0.55, 0.92, 1.00);
+
+    var dome_em = vec3<f32>(0.0);
+    let golden_angle = 2.39996323;
+
+    for (var i: i32 = 0; i < 10; i = i + 1) {
+        if (i >= hub_count) {
+            break;
+        }
+        let fi = f32(i);
+        // Distribute pressurized dome hubs across low-to-mid latitudes using a deterministic Fibonacci spiral
+        let y = ((fi + 0.5) / 10.0) * 1.16 - 0.58;
+        let r_lat = sqrt(max(0.0, 1.0 - y * y));
+        let theta = fi * golden_angle + 0.7;
+        let hub_dir = vec3<f32>(cos(theta) * r_lat, y, sin(theta) * r_lat);
+
+        let cos_d = clamp(dot(p_surf, hub_dir), -1.0, 1.0);
+        let ang_d = acos(cos_d);
+        let dome_r = 0.042 + 0.014 * fract(fi * 0.6180339);
+
+        if (ang_d < dome_r * 2.4) {
+            // Warm pressurized habitat core inside the dome
+            let core = smoothstep(dome_r * 0.92, dome_r * 0.18, ang_d);
+            // Crisp glowing geodesic glass rim encircling the dome perimeter
+            let rim_delta = (ang_d - dome_r * 0.90) / (dome_r * 0.16);
+            let rim = exp(-rim_delta * rim_delta);
+            // Subtle internal structural geodesic lattice modulation
+            let lattice = 0.80 + 0.20 * sin(p_surf.x * 160.0) * sin(p_surf.z * 160.0);
+            let hub_tint = mix(warm_interior, bio_emerald, 0.25 * fract(fi * 0.37));
+            dome_em += (hub_tint * core * 1.65 * lattice + glass_rim * rim * 1.45);
+        }
+    }
+
+    let tech_scale = clamp(tech_level * 1.15, 0.35, 1.45);
+    return dome_em * night_boost * tech_scale;
+}
+
 /// Evaluates NASA "Black Marble" night-side civilization illumination:
 /// - Coastal & lowland metropolitan cores with multi-scale urban density
 /// - Spiderweb highway & rail filaments linking adjacent urban hubs
 /// - Offshore fishing fleets & coastal shipping lanes on ocean worlds
-/// - Compact pressurized dome hubs on arid, airless, or icy colony worlds
+/// - Compact pressurized geodesic dome hubs on arid, airless, scorching, or icy colony worlds
 /// - Color temperature progression from sodium-amber (2200 K) -> warm-white -> cool LED/cyan
 fn evaluate_civilization_night_lights(
     p_surf: vec3<f32>,
@@ -2166,6 +2222,10 @@ fn evaluate_civilization_night_lights(
 ) -> vec3<f32> {
     if (tech_level <= 0.005) {
         return vec3<f32>(0.0);
+    }
+
+    if (is_domed_world) {
+        return evaluate_domed_colony_hubs(p_surf, norm, to_star, tech_level);
     }
 
     // Smoothly fade in just past the dusk terminator
@@ -4562,8 +4622,10 @@ fn fragment(
         }
 
 
-            // Dynamic NASA "Black Marble" civilization city lights, highway webs & maritime fleets
+            // Dynamic NASA "Black Marble" civilization city lights on open-air habitable worlds,
+            // or compact pressurized geodesic habitat domes on frozen/scorching/airless colonies.
             let tech_level = planet.civilization_params.x;
+            let is_harsh_domed = temp < 245.0 || temp > 345.0 || pressure_bar < 0.15 || !has_oceans;
             civ_lights_evaluated = true;
             let city_emissive = evaluate_civilization_night_lights(
                 p_surf,
@@ -4576,7 +4638,7 @@ fn fragment(
                 ice_frac,
                 tech_level,
                 has_oceans,
-                false,
+                is_harsh_domed,
             );
 
             // 3-Layer Dynamic Clouds (Cumulus, Frontal/Coriolis Cyclones, Ice Cirrus) + 3D Ray-Cast Ground & Ocean Shadows

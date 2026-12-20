@@ -841,6 +841,7 @@ fn update_body_thermodynamics(
             );
             climate.equilibrium_temperature_k = eq as f32;
             surface_temp = f64::from(climate.surface_temperature_k).max(20.0);
+            p_temp.0 = surface_temp;
         }
         let (ocean_frac, atm_pressure) = opt_vol.as_deref().map_or((0.0, 0.0), |v| {
             (v.ocean_coverage_frac, v.atmospheric_pressure_bar)

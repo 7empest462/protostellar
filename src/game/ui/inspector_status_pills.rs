@@ -42,6 +42,7 @@ pub struct WorldStatusPillInput {
     pub pressure_bar: f32,
     pub biomass_frac: f32,
     pub kardashev_level: f32,
+    pub is_domed_colony: bool,
     pub is_tidally_locked: bool,
     pub tidal_flux_w_m2: f64,
     pub atmo_loss_m_earth_per_myr: f64,
@@ -60,6 +61,7 @@ impl Default for WorldStatusPillInput {
             pressure_bar: 0.0,
             biomass_frac: 0.0,
             kardashev_level: 0.0,
+            is_domed_colony: false,
             is_tidally_locked: false,
             tidal_flux_w_m2: 0.0,
             atmo_loss_m_earth_per_myr: 0.0,
@@ -150,7 +152,14 @@ pub fn compute_world_status_pills(input: &WorldStatusPillInput) -> Vec<StatusPil
     }
 
     // 3. Civilizations & Biospheres
-    if input.kardashev_level >= 0.70 {
+    if input.is_domed_colony {
+        push(
+            "🏙️ Domed Colony",
+            Color::srgba(0.06, 0.16, 0.26, 0.92),
+            Color::srgb(0.48, 0.90, 1.0),
+            Color::srgb(0.82, 0.96, 1.0),
+        );
+    } else if input.kardashev_level >= 0.70 {
         push(
             "🏛️ Spacefaring Civ",
             Color::srgba(0.24, 0.18, 0.05, 0.92),
@@ -368,6 +377,7 @@ pub fn update_inspector_status_pills_system(
             pressure_bar: opt_vol.map_or(0.0, |v| v.atmospheric_pressure_bar),
             biomass_frac: opt_bio.map_or(0.0, |b| b.biomass_coverage_frac),
             kardashev_level: opt_civ.map_or(0.0, |c| c.kardashev_level),
+            is_domed_colony: opt_civ.is_some_and(|c| c.is_domed_colony),
             is_tidally_locked: opt_tide.is_some_and(|t| t.is_tidally_locked),
             tidal_flux_w_m2: opt_tide.map_or(0.0, |t| t.tidal_heating_flux_w_m2),
             atmo_loss_m_earth_per_myr: opt_esc.map_or(0.0, |e| e.total_loss_rate_m_earth_per_myr),
