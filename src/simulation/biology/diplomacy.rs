@@ -299,21 +299,35 @@ fn evaluate_diplomacy_and_trade(
     mineral_deltas: &mut [f64],
     stability_deltas: &mut [f32],
 ) {
+    let mut prev_trust_map: rustc_hash::FxHashMap<(&str, &str), f32> =
+        rustc_hash::FxHashMap::with_capacity_and_hasher(
+            network.relations.len(),
+            rustc_hash::FxBuildHasher,
+        );
+    for r in &network.relations {
+        let key = if r.world_a <= r.world_b {
+            (r.world_a.as_str(), r.world_b.as_str())
+        } else {
+            (r.world_b.as_str(), r.world_a.as_str())
+        };
+        prev_trust_map.insert(key, r.trust);
+    }
+
     network.trade_corridors.clear();
     let mut next_relations = Vec::new();
+    let mut outbound_exports = vec![0.0_f64; snapshots.len()];
+    let mut pending_transfers: Vec<(usize, usize, f64)> = Vec::new();
     let mut treaties = 0u32;
     let mut wars = 0u32;
 
     for (i, wa) in snapshots.iter().enumerate() {
         for (j, wb) in snapshots.iter().enumerate().skip(i + 1) {
-            let prev_trust = network
-                .relations
-                .iter()
-                .find(|r| {
-                    (r.world_a == wa.name && r.world_b == wb.name)
-                        || (r.world_a == wb.name && r.world_b == wa.name)
-                })
-                .map_or(0.25, |r| r.trust);
+            let key = if wa.name <= wb.name {
+                (wa.name.as_str(), wb.name.as_str())
+            } else {
+                (wb.name.as_str(), wa.name.as_str())
+            };
+            let prev_trust = prev_trust_map.get(&key).copied().unwrap_or(0.25);
 
             let scarce = wa.minerals < 8.0
                 || wb.minerals < 8.0
@@ -358,12 +372,10 @@ fn evaluate_diplomacy_and_trade(
                 let donor_minerals = snapshots.get(donor).map_or(0.0, |w| w.minerals.max(0.0));
                 let transferred = (flow * dt_eff).min(donor_minerals * 0.25);
                 if transferred > 0.0 {
-                    if let Some(d) = mineral_deltas.get_mut(donor) {
-                        *d -= transferred;
+                    if let Some(exp) = outbound_exports.get_mut(donor) {
+                        *exp += transferred;
                     }
-                    if let Some(r) = mineral_deltas.get_mut(recip) {
-                        *r += transferred;
-                    }
+                    pending_transfers.push((donor, recip, transferred));
                 }
                 if let Some(sa) = stability_deltas.get_mut(i) {
                     *sa += 0.005 * (dt_eff as f32);
@@ -396,6 +408,24 @@ fn evaluate_diplomacy_and_trade(
                 relation,
                 trust,
             });
+        }
+    }
+
+    // Scale outbound mineral transfers per donor so a world with >4 partners never exports >100% of reserves.
+    for (donor, recip, amt) in pending_transfers {
+        let total_out = outbound_exports.get(donor).copied().unwrap_or(0.0);
+        let max_out = snapshots.get(donor).map_or(0.0, |w| w.minerals.max(0.0));
+        let scale = if total_out > max_out && total_out > 1e-9 {
+            max_out / total_out
+        } else {
+            1.0
+        };
+        let actual = amt * scale;
+        if let Some(d) = mineral_deltas.get_mut(donor) {
+            *d -= actual;
+        }
+        if let Some(r) = mineral_deltas.get_mut(recip) {
+            *r += actual;
         }
     }
 

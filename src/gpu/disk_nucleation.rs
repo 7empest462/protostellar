@@ -609,6 +609,10 @@ pub fn step_gpu_disk_nucleation_render_world(
     );
     engine.last_promotion_sim_yr = last_yr;
 
+    if uniforms.enable_promotion == 0 && uniforms.coagulate_enabled == 0 {
+        return;
+    }
+
     dispatch_nucleation_passes(device, &render_queue, &mut engine, &orbit_engine, &uniforms);
     let _ = render_device.poll(wgpu::PollType::Poll);
 }

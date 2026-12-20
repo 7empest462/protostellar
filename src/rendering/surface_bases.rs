@@ -459,9 +459,13 @@ pub fn sync_surface_colony_bases(
         .as_deref()
         .map_or_else(|| time.elapsed_secs(), |st| st.visual_time_secs);
     for (beacon, mat_handle) in beacons_query.iter() {
-        if let Some(mut mat) = materials.get_mut(&mat_handle.0) {
-            let pulse = 0.35 + 0.65 * (elapsed_secs * 3.4 + beacon.phase_offset).sin().max(0.0);
-            mat.emissive = LinearRgba::new(4.5 * pulse, 1.15 * pulse, 0.35 * pulse, 1.0);
+        let pulse = 0.35 + 0.65 * (elapsed_secs * 3.4 + beacon.phase_offset).sin().max(0.0);
+        let next_emissive = LinearRgba::new(4.5 * pulse, 1.15 * pulse, 0.35 * pulse, 1.0);
+        if let Some(mat) = materials.get(&mat_handle.0)
+            && (mat.emissive.red - next_emissive.red).abs() > 0.01
+            && let Some(mut mat_mut) = materials.get_mut(&mat_handle.0)
+        {
+            mat_mut.emissive = next_emissive;
         }
     }
 }

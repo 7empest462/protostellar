@@ -205,9 +205,13 @@ pub fn update_neighbor_sky_star_system(
         if *vis != Visibility::Visible {
             *vis = Visibility::Visible;
         }
-        if let Some(mut m) = materials.get_mut(&mat.0) {
-            let c = sky_star_color(look.hotness) * (look.brightness * 4.0);
-            m.base_color = Color::linear_rgb(c.x, c.y, c.z);
+        let c = sky_star_color(look.hotness) * (look.brightness * 4.0);
+        let next_col = Color::linear_rgb(c.x, c.y, c.z);
+        if let Some(m) = materials.get(&mat.0)
+            && m.base_color != next_col
+            && let Some(mut m_mut) = materials.get_mut(&mat.0)
+        {
+            m_mut.base_color = next_col;
         }
     }
 }

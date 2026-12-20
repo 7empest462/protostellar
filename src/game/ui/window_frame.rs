@@ -265,22 +265,24 @@ fn update_title_bar_hover_styles(
         let hovered = cursor.is_some_and(|c| logical_rect_contains(c, computed, gtf));
         let active_bar = active_window.is_some_and(|w| has_ancestor(bar_ent, w, parents));
         if let Some(mut bg) = opt_bg {
-            bg.0 = if active_bar {
+            let next_bg = BackgroundColor(if active_bar {
                 Color::srgba(0.14, 0.28, 0.46, 0.96)
             } else if hovered {
                 Color::srgba(0.10, 0.22, 0.38, 0.94)
             } else {
                 Color::srgba(0.06, 0.14, 0.26, 0.88)
-            };
+            });
+            bg.set_if_neq(next_bg);
         }
         if let Some(mut border) = opt_border {
-            *border = BorderColor::all(if active_bar {
+            let next_border = BorderColor::all(if active_bar {
                 Color::srgba(1.0, 0.82, 0.35, 0.85)
             } else if hovered {
                 Color::srgba(0.48, 0.88, 1.0, 0.80)
             } else {
                 Color::srgba(0.32, 0.70, 0.96, 0.45)
             });
+            border.set_if_neq(next_border);
         }
     }
 }

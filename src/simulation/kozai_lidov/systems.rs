@@ -31,6 +31,7 @@ pub fn detect_hierarchical_triples(
     >,
     existing_state_query: Query<&KozaiLidovState>,
     mut candidates_buf: Local<Vec<(Entity, f64, f64, DVec3, DVec3)>>,
+    mut last_scan_counts: Local<Option<(usize, usize)>>,
 ) {
     if time_warp
         .as_deref()
@@ -47,6 +48,15 @@ pub fn detect_hierarchical_triples(
         return;
     }
 
+    let body_count = all_bodies_query.iter().count();
+    let perturber_count = all_bodies_query
+        .iter()
+        .filter(|(_, _, _, mass, _)| mass.0 >= 1e-5)
+        .count();
+    if *last_scan_counts == Some((body_count, perturber_count)) {
+        return;
+    }
+
     let has_uninitialized_inner = all_bodies_query.iter().any(|(ent, _, _, _, body)| {
         !body.body_type.is_star_or_remnant()
             && existing_state_query
@@ -54,6 +64,7 @@ pub fn detect_hierarchical_triples(
                 .map_or(true, |s| s.perturber_entity.is_none())
     });
     if !has_uninitialized_inner {
+        *last_scan_counts = Some((body_count, perturber_count));
         return;
     }
 
@@ -70,6 +81,7 @@ pub fn detect_hierarchical_triples(
     );
 
     if candidates_buf.is_empty() {
+        *last_scan_counts = Some((body_count, perturber_count));
         return;
     }
 
@@ -143,6 +155,7 @@ pub fn detect_hierarchical_triples(
             }
         }
     }
+    *last_scan_counts = Some((body_count, perturber_count));
 }
 
 /// System that updates Kozai-Lidov secular states, calculates maximum eccentricity forecasts,

@@ -43,6 +43,9 @@ pub fn is_canonical_named_body(name: &str) -> bool {
         return false;
     }
     crate::utils::math::contains_any_ignore_ascii_case(name, CANONICAL_KEYS)
+        || crate::simulation::scenarios::REAL_WORLD_CATALOG
+            .iter()
+            .any(|spec| spec.name.eq_ignore_ascii_case(name))
 }
 
 /// Updates the name of a merged primary celestial body according to physical classification regimes,

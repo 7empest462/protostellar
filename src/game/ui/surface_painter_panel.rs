@@ -761,28 +761,23 @@ pub fn handle_3d_globe_painting_system(
     if !panel.globe_paint_mode && !shift_held {
         return;
     }
-    let Ok(window) = windows.single() else {
+    let (Ok(window), Some(target), Ok((camera, cam_gtf))) = (
+        windows.single(),
+        player_state.selected_entity,
+        camera_q.single(),
+    ) else {
         return;
     };
-    let Some(cursor) = window.cursor_position() else {
-        return;
-    };
-    // Don't paint through the Surface Painter drawer itself.
-    if panel_rect_q
-        .iter()
-        .any(|(comp, gtf)| logical_rect_contains(cursor, comp, gtf))
-    {
-        return;
-    }
-    let Some(target) = player_state.selected_entity else {
-        return;
-    };
-    let (Ok((camera, cam_gtf)), Ok((body, pos, rad, opt_mat))) =
-        (camera_q.single(), targets.get(target))
+    let (Some(cursor), Ok((body, pos, rad, opt_mat))) =
+        (window.cursor_position(), targets.get(target))
     else {
         return;
     };
-    if matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant)
+    // Don't paint through the Surface Painter drawer itself or onto non-solid bodies.
+    if panel_rect_q
+        .iter()
+        .any(|(comp, gtf)| logical_rect_contains(cursor, comp, gtf))
+        || matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant)
         || body.body_type.is_star_or_remnant()
     {
         return;
@@ -790,8 +785,11 @@ pub fn handle_3d_globe_painting_system(
     let Ok(ray) = camera.viewport_to_world(cam_gtf, cursor) else {
         return;
     };
-    let render_origin = origin.as_deref().copied().unwrap_or_default();
-    let center = render_origin.to_render(pos.0);
+    let center = origin
+        .as_deref()
+        .copied()
+        .unwrap_or_default()
+        .to_render(pos.0);
     let vis_r = sim_cfg.calc_visual_radius_for_type(rad.0, body.body_type);
     let Some(hit_norm) = ray_sphere_hit_normal(ray.origin, *ray.direction, center, vis_r) else {
         return;
@@ -815,57 +813,34 @@ pub fn handle_3d_globe_painting_system(
 }
 
 fn style_toggle_button(
-    bg: &mut BackgroundColor,
-    border: &mut BorderColor,
+    bg: &mut Mut<'_, BackgroundColor>,
+    border: &mut Mut<'_, BorderColor>,
     active: bool,
-    active_bg: Color,
-    idle_bg: Color,
-    active_border: Color,
-    idle_border: Color,
+    on: (Color, Color),
+    off: (Color, Color),
 ) {
-    bg.0 = if active { active_bg } else { idle_bg };
-    *border = BorderColor::all(if active { active_border } else { idle_border });
+    let (next_bg, next_bd) = if active { on } else { off };
+    bg.set_if_neq(BackgroundColor(next_bg));
+    border.set_if_neq(BorderColor::all(next_bd));
 }
 
-type PainterModeBtnQuery<'w, 's> = Query<
+type PainterToggleBtnQuery<'w, 's> = Query<
     'w,
     's,
     (
-        &'static SurfaceBrushModeButton,
+        Option<&'static SurfaceBrushModeButton>,
+        Option<&'static SurfaceBrushSizeButton>,
+        Option<&'static SurfaceGlobePaintToggleButton>,
         &'static mut BackgroundColor,
         &'static mut BorderColor,
     ),
     (
+        Or<(
+            With<SurfaceBrushModeButton>,
+            With<SurfaceBrushSizeButton>,
+            With<SurfaceGlobePaintToggleButton>,
+        )>,
         Without<SurfacePainterMapCell>,
-        Without<SurfaceBrushSizeButton>,
-        Without<SurfaceGlobePaintToggleButton>,
-    ),
->;
-
-type PainterSizeBtnQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static SurfaceBrushSizeButton,
-        &'static mut BackgroundColor,
-        &'static mut BorderColor,
-    ),
-    (
-        Without<SurfacePainterMapCell>,
-        Without<SurfaceBrushModeButton>,
-        Without<SurfaceGlobePaintToggleButton>,
-    ),
->;
-
-type PainterGlobeBtnQuery<'w, 's> = Query<
-    'w,
-    's,
-    (&'static mut BackgroundColor, &'static mut BorderColor),
-    (
-        With<SurfaceGlobePaintToggleButton>,
-        Without<SurfacePainterMapCell>,
-        Without<SurfaceBrushModeButton>,
-        Without<SurfaceBrushSizeButton>,
     ),
 >;
 
@@ -903,14 +878,13 @@ pub fn update_surface_painter_panel_ui(
             Without<SurfaceGlobePaintToggleButton>,
         ),
     >,
-    mut mode_btn_q: PainterModeBtnQuery<'_, '_>,
-    mut size_btn_q: PainterSizeBtnQuery<'_, '_>,
-    mut globe_btn_q: PainterGlobeBtnQuery<'_, '_>,
+    mut toggle_btn_q: PainterToggleBtnQuery<'_, '_>,
     worlds: Query<(
         &CelestialBody,
         Option<&PlanetarySurfaceGrid>,
         Option<&VolatileInventory>,
     )>,
+    mut last_map_cache: Local<Option<(Option<Entity>, u64, bool)>>,
 ) {
     let target_disp = if panel.is_open {
         Display::Flex
@@ -926,38 +900,45 @@ pub fn update_surface_painter_panel_ui(
         return;
     }
 
-    for (btn, mut bg, mut border) in &mut mode_btn_q {
-        style_toggle_button(
-            &mut bg,
-            &mut border,
-            btn.0 == brush_state.active_brush,
-            Color::srgba(0.14, 0.30, 0.46, 0.98),
-            Color::srgba(0.05, 0.10, 0.18, 0.92),
-            Color::srgb(1.0, 0.85, 0.35),
-            Color::srgba(0.35, 0.72, 0.92, 0.50),
-        );
-    }
-    for (btn, mut bg, mut border) in &mut size_btn_q {
-        style_toggle_button(
-            &mut bg,
-            &mut border,
-            btn.0 == brush_state.brush_radius_cells,
-            Color::srgba(0.14, 0.28, 0.44, 0.98),
-            Color::srgba(0.06, 0.10, 0.18, 0.90),
-            Color::srgb(1.0, 0.85, 0.35),
-            Color::srgba(0.42, 0.72, 0.95, 0.45),
-        );
-    }
-    for (mut bg, mut border) in &mut globe_btn_q {
-        style_toggle_button(
-            &mut bg,
-            &mut border,
-            panel.globe_paint_mode,
-            Color::srgba(0.10, 0.34, 0.24, 0.98),
-            Color::srgba(0.06, 0.12, 0.18, 0.90),
-            Color::srgb(0.45, 1.0, 0.72),
-            Color::srgba(0.35, 0.78, 0.70, 0.50),
-        );
+    let on = (
+        Color::srgba(0.14, 0.30, 0.46, 0.98),
+        Color::srgb(1.0, 0.85, 0.35),
+    );
+    let off = (
+        Color::srgba(0.05, 0.10, 0.18, 0.92),
+        Color::srgba(0.35, 0.72, 0.92, 0.50),
+    );
+    let globe_on = (
+        Color::srgba(0.10, 0.34, 0.24, 0.98),
+        Color::srgb(0.45, 1.0, 0.72),
+    );
+    let globe_off = (off.0, Color::srgba(0.35, 0.78, 0.70, 0.50));
+    for (mode, size, globe, mut bg, mut border) in &mut toggle_btn_q {
+        if let Some(m) = mode {
+            style_toggle_button(
+                &mut bg,
+                &mut border,
+                m.0 == brush_state.active_brush,
+                on,
+                off,
+            );
+        } else if let Some(s) = size {
+            style_toggle_button(
+                &mut bg,
+                &mut border,
+                s.0 == brush_state.brush_radius_cells,
+                on,
+                off,
+            );
+        } else if globe.is_some() {
+            style_toggle_button(
+                &mut bg,
+                &mut border,
+                panel.globe_paint_mode,
+                globe_on,
+                globe_off,
+            );
+        }
     }
 
     let selected_full = player_state
@@ -967,10 +948,10 @@ pub fn update_surface_painter_panel_ui(
         opt_v.is_some_and(|v| v.atmospheric_pressure_bar >= 0.05 || v.ocean_coverage_frac >= 0.01)
             || opt_g.is_some_and(|g| g.ocean_coverage_frac() >= 0.01)
     });
-    let selected = selected_full.map(|(b, g, _)| (b, g));
-    let (title, stats, opt_grid) =
-        format_painter_header_and_stats(selected, brush_state.active_brush);
-
+    let (title, stats, opt_grid) = format_painter_header_and_stats(
+        selected_full.map(|(b, g, _)| (b, g)),
+        brush_state.active_brush,
+    );
     for mut t in &mut hdr_q {
         if t.0 != title {
             t.0.clone_from(&title);
@@ -981,15 +962,21 @@ pub fn update_surface_painter_panel_ui(
             t.0.clone_from(&stats);
         }
     }
-    if let Some(grid) = opt_grid {
-        for (cell_idx, mut bg) in &mut cell_q {
-            if let Some(cell) = grid.cells.get(cell_idx.0) {
-                bg.0 = surface_cell_biome_color_for_world(cell, has_atmo_or_ocean);
-            }
-        }
-    } else {
-        for (_, mut bg) in &mut cell_q {
-            bg.0 = Color::srgb(0.05, 0.08, 0.14);
-        }
+    let cache_key = (
+        player_state.selected_entity,
+        opt_grid.map_or(u64::MAX, |g| g.paint_revision),
+        has_atmo_or_ocean,
+    );
+    if *last_map_cache == Some(cache_key) {
+        return;
+    }
+    *last_map_cache = Some(cache_key);
+    for (cell_idx, mut bg) in &mut cell_q {
+        let color = opt_grid
+            .and_then(|g| g.cells.get(cell_idx.0))
+            .map_or(Color::srgb(0.05, 0.08, 0.14), |cell| {
+                surface_cell_biome_color_for_world(cell, has_atmo_or_ocean)
+            });
+        bg.set_if_neq(BackgroundColor(color));
     }
 }

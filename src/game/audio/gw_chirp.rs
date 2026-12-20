@@ -221,13 +221,45 @@ pub fn advance_gw_chirp_state(
             let p = state.phase_rad + (idx as f32) * 0.65;
             *sample = p.sin() * decay;
         }
-    } else {
+    } else if state.active || state.live_f_gw_hz != 0.0 || state.strain_norm != 0.0 {
         state.active = false;
         state.live_f_gw_hz = 0.0;
         state.strain_norm = 0.0;
         state.inspiral_progress = 0.0;
         state.waveform_samples = [0.0; 16];
     }
+}
+
+fn find_dominant_gw_binary(
+    binaries_query: &Query<(
+        &CelestialBody,
+        &Mass,
+        &RelativisticState,
+        Option<&KerrBlackHole>,
+    )>,
+) -> (Option<(f64, f64, f64, bool)>, f64) {
+    let mut dominant: Option<(f64, f64, f64, bool)> = None;
+    let mut best_lum = 0.0_f64;
+    let mut best_spin = 0.0_f64;
+    for (body, _mass, rel, opt_kerr) in binaries_query.iter() {
+        if !body.body_type.is_remnant() {
+            continue;
+        }
+        if rel.gw_frequency_hz > 1e-5
+            && (rel.gw_luminosity_watts >= 1.0e20 || rel.is_coalescing)
+            && rel.gw_luminosity_watts >= best_lum
+        {
+            best_lum = rel.gw_luminosity_watts;
+            best_spin = opt_kerr.map_or(0.0, |k| k.spin_param.abs());
+            dominant = Some((
+                rel.gw_frequency_hz,
+                rel.gw_strain,
+                rel.inspiral_timescale_yr,
+                rel.is_coalescing,
+            ));
+        }
+    }
+    (dominant, best_spin)
 }
 
 /// Live ECS system driving the real-time Gravitational-Wave Chirp loop pitch/gain and
@@ -264,27 +296,7 @@ pub fn update_live_gw_chirp_audio_system(
     }
 
     // 1. Find the loudest inspiraling compact binary in the scene
-    let mut dominant: Option<(f64, f64, f64, bool)> = None;
-    let mut best_lum = 0.0_f64;
-    let mut best_spin = 0.0_f64;
-    for (body, _mass, rel, opt_kerr) in binaries_query.iter() {
-        if !body.body_type.is_remnant() {
-            continue;
-        }
-        if rel.gw_frequency_hz > 1e-5
-            && (rel.gw_luminosity_watts >= 1.0e20 || rel.is_coalescing)
-            && rel.gw_luminosity_watts >= best_lum
-        {
-            best_lum = rel.gw_luminosity_watts;
-            best_spin = opt_kerr.map_or(0.0, |k| k.spin_param.abs());
-            dominant = Some((
-                rel.gw_frequency_hz,
-                rel.gw_strain,
-                rel.inspiral_timescale_yr,
-                rel.is_coalescing,
-            ));
-        }
-    }
+    let (dominant, best_spin) = find_dominant_gw_binary(&binaries_query);
 
     // 2. Consume coalescence events and fire dynamic chirp + ringdown burst
     for ev in merger_events.read() {
@@ -355,9 +367,16 @@ pub fn update_live_gw_chirp_audio_system(
         }
         kept_player = true;
         if let Some(mut sink) = opt_sink {
-            sink.unmute();
-            sink.set_volume(Volume::Linear(target_vol));
-            sink.set_speed(target_speed);
+            if sink.is_muted() {
+                sink.unmute();
+            }
+            let next_vol = Volume::Linear(target_vol);
+            if (sink.volume().to_linear() - target_vol).abs() > 0.005 {
+                sink.set_volume(next_vol);
+            }
+            if (sink.speed() - target_speed).abs() > 0.01 {
+                sink.set_speed(target_speed);
+            }
         }
     }
 

@@ -207,3 +207,32 @@ impl GravitationalWaveMergerEvent {
         matches!(self.merger_kind, CompactMergerKind::BinaryWhiteDwarfTypeIa)
     }
 }
+
+/// Kinematic context for an orbiting body relative to its gravitational primary.
+#[derive(Debug, Clone, Copy)]
+pub struct RelativisticHostContext {
+    pub host_entity: Entity,
+    pub host_mass: f64,
+    pub host_pos: DVec3,
+    pub host_vel: DVec3,
+    pub host_radius: f64,
+    pub host_body_type: BodyType,
+    pub is_host_remnant: bool,
+    pub kerr_spin: Option<(f64, DVec3)>,
+    pub rel_pos: DVec3,
+    pub rel_vel: DVec3,
+    pub semi_major_axis: f64,
+    pub eccentricity: f64,
+    pub orbital_period_years: f64,
+}
+
+/// Primary host properties tuple: `(Entity, pos, vel, mass, radius, body_type, kerr_spin)`.
+pub type PrimaryHostContextTuple = (
+    Entity,
+    DVec3,
+    DVec3,
+    f64,
+    f64,
+    BodyType,
+    Option<(f64, DVec3)>,
+);

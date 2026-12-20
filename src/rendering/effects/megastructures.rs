@@ -186,8 +186,13 @@ pub fn sync_dyson_swarm_visuals(
         commands.insert_resource(created.clone());
         created
     };
-    if let Some(mut mat) = tech_mats.get_mut(&assets.collector_mat) {
-        mat.uniforms.star_pos_and_time = primary_star_center.extend(elapsed);
+    if let Some(mat) = tech_mats.get(&assets.collector_mat) {
+        let next = primary_star_center.extend(elapsed);
+        if mat.uniforms.star_pos_and_time != next
+            && let Some(mut mat_mut) = tech_mats.get_mut(&assets.collector_mat)
+        {
+            mat_mut.uniforms.star_pos_and_time = next;
+        }
     }
 
     let mut existing_rings: FxHashSet<(Entity, usize)> = FxHashSet::default();
@@ -304,8 +309,13 @@ pub fn sync_shkadov_stellar_engine_visuals(
         created
     };
 
-    if let Some(mut mat) = tech_mats.get_mut(&assets.engine_mat) {
-        mat.uniforms.star_pos_and_time = primary_star_center.extend(elapsed);
+    if let Some(mat) = tech_mats.get(&assets.engine_mat) {
+        let next = primary_star_center.extend(elapsed);
+        if mat.uniforms.star_pos_and_time != next
+            && let Some(mut mat_mut) = tech_mats.get_mut(&assets.engine_mat)
+        {
+            mat_mut.uniforms.star_pos_and_time = next;
+        }
     }
     let mut existing: FxHashSet<Entity> = FxHashSet::default();
     for (ent, eng, mut tf) in engine_query.iter_mut() {

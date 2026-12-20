@@ -545,7 +545,14 @@ fn borrow_scratch_material<'a>(
     let was_some = scratch_mat.is_some();
     let m = scratch_mat.get_or_insert_with(|| existing.clone());
     if was_some {
-        m.clone_from(existing);
+        // Copy only uniforms & the 6 scalar StandardMaterial fields instead of cloning ~20 image Handles.
+        m.extension.uniforms = existing.extension.uniforms.clone();
+        m.base.base_color = existing.base.base_color;
+        m.base.emissive = existing.base.emissive;
+        m.base.perceptual_roughness = existing.base.perceptual_roughness;
+        m.base.metallic = existing.base.metallic;
+        m.base.alpha_mode = existing.base.alpha_mode;
+        m.base.unlit = existing.base.unlit;
     }
     m
 }
@@ -673,7 +680,13 @@ fn sync_single_body_material(
     if !planet_material_state_eq(next_mat, existing)
         && let Some(mut mat) = materials.get_mut(&mat_handle.0)
     {
-        mat.clone_from(next_mat);
+        mat.extension.uniforms = next_mat.extension.uniforms.clone();
+        mat.base.base_color = next_mat.base.base_color;
+        mat.base.emissive = next_mat.base.emissive;
+        mat.base.perceptual_roughness = next_mat.base.perceptual_roughness;
+        mat.base.metallic = next_mat.base.metallic;
+        mat.base.alpha_mode = next_mat.base.alpha_mode;
+        mat.base.unlit = next_mat.base.unlit;
     }
 }
 

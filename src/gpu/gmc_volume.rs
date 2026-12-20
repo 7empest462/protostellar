@@ -27,6 +27,8 @@ pub struct GmcVolumePackPipeline {
     last_packed_epoch: u64,
     last_packed_elapsed: f64,
     last_volume_id: Option<AssetId<Image>>,
+    cached_bind_groups: [Option<wgpu::BindGroup>; 2],
+    cached_volume_id: Option<AssetId<Image>>,
 }
 
 /// Extracts [`GmcLiveVolumeHandle`] from the Main World into the Render World.
@@ -116,6 +118,8 @@ fn create_gmc_volume_pack_pipeline(device: &wgpu::Device) -> GmcVolumePackPipeli
         last_packed_epoch: u64::MAX,
         last_packed_elapsed: f64::NAN,
         last_volume_id: None,
+        cached_bind_groups: [None, None],
+        cached_volume_id: None,
     }
 }
 
@@ -167,28 +171,52 @@ pub fn pack_gmc_live_volume_texture(
         return;
     };
 
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("GMC Volume Pack Bind Group"),
-        layout: &pack_state.bind_group_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: density_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: velocity_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: engine.temperature_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::TextureView(&gpu_image.texture_view),
-            },
-        ],
-    });
+    if pack_state.cached_volume_id != Some(volume.0) {
+        pack_state.cached_bind_groups = [None, None];
+        pack_state.cached_volume_id = Some(volume.0);
+    }
+    let ping_idx = engine.ping_pong_idx.min(1);
+    let bind_group = if let Some(existing) = pack_state
+        .cached_bind_groups
+        .get(ping_idx)
+        .and_then(Option::as_ref)
+    {
+        existing
+    } else {
+        let created = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("GMC Volume Pack Bind Group"),
+            layout: &pack_state.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: density_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: velocity_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: engine.temperature_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&gpu_image.texture_view),
+                },
+            ],
+        });
+        if let Some(slot) = pack_state.cached_bind_groups.get_mut(ping_idx) {
+            *slot = Some(created);
+        }
+        let Some(stored) = pack_state
+            .cached_bind_groups
+            .get(ping_idx)
+            .and_then(Option::as_ref)
+        else {
+            return;
+        };
+        stored
+    };
 
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("GMC Live Volume Pack Encoder"),
@@ -199,7 +227,7 @@ pub fn pack_gmc_live_volume_texture(
             timestamp_writes: None,
         });
         pass.set_pipeline(&pack_state.pipeline);
-        pass.set_bind_group(0, &bind_group, &[]);
+        pass.set_bind_group(0, bind_group, &[]);
         // 96x96x96 grid with @workgroup_size(8, 8, 4) -> (12, 12, 24) workgroups
         pass.dispatch_workgroups(12, 12, 24);
     }

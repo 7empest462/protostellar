@@ -12,34 +12,7 @@ use crate::simulation::components::*;
 use crate::simulation::resources::*;
 use crate::utils::constants::{CHANDRASEKHAR_LIMIT_SOLAR, G_ASTRO, TOV_LIMIT_SOLAR};
 
-/// Kinematic context for an orbiting body relative to its gravitational primary.
-#[derive(Debug, Clone, Copy)]
-pub struct RelativisticHostContext {
-    pub host_entity: Entity,
-    pub host_mass: f64,
-    pub host_pos: DVec3,
-    pub host_vel: DVec3,
-    pub host_radius: f64,
-    pub host_body_type: BodyType,
-    pub is_host_remnant: bool,
-    pub kerr_spin: Option<(f64, DVec3)>,
-    pub rel_pos: DVec3,
-    pub rel_vel: DVec3,
-    pub semi_major_axis: f64,
-    pub eccentricity: f64,
-    pub orbital_period_years: f64,
-}
-
-/// Primary host properties tuple: `(Entity, pos, vel, mass, radius, body_type, kerr_spin)`.
-pub type PrimaryHostContextTuple = (
-    Entity,
-    DVec3,
-    DVec3,
-    f64,
-    f64,
-    BodyType,
-    Option<(f64, DVec3)>,
-);
+pub use super::types::{PrimaryHostContextTuple, RelativisticHostContext};
 
 /// Resolves the orbital host context for a body relative to the central star or parent planet.
 pub fn resolve_relativistic_host_context(
@@ -804,9 +777,9 @@ fn select_dominant_remnant_host(
     mass_solar: f64,
     is_satellite: bool,
     star_opt: Option<PrimaryHostContextTuple>,
-    parent_map: &rustc_hash::FxHashMap<Entity, PrimaryHostContextTuple>,
+    remnants: &[PrimaryHostContextTuple],
 ) -> Option<PrimaryHostContextTuple> {
-    if is_satellite {
+    if is_satellite || remnants.is_empty() {
         return star_opt;
     }
     let mut best_host = star_opt;
@@ -814,17 +787,15 @@ fn select_dominant_remnant_host(
         let d2 = (pos - s.1).length_squared().max(1e-12);
         s.3 / d2
     });
-    for (&cand_e, &cand) in parent_map {
-        if cand_e == entity || Some(cand_e) == star_opt.map(|s| s.0) {
+    for &cand in remnants {
+        if cand.0 == entity || Some(cand.0) == star_opt.map(|s| s.0) || cand.3 <= mass_solar {
             continue;
         }
-        if cand.5.is_remnant() && cand.3 > mass_solar {
-            let d2 = (pos - cand.1).length_squared().max(1e-12);
-            let pull = cand.3 / d2;
-            if pull > best_pull * 2.0 {
-                best_pull = pull;
-                best_host = Some(cand);
-            }
+        let d2 = (pos - cand.1).length_squared().max(1e-12);
+        let pull = cand.3 / d2;
+        if pull > best_pull * 2.0 {
+            best_pull = pull;
+            best_host = Some(cand);
         }
     }
     best_host
@@ -848,6 +819,24 @@ type RelativisticBodyQuery<'w, 's> = Query<
     Without<CentralStar>,
 >;
 
+fn sync_central_star_gw_telemetry(
+    star_query: &mut RelativisticStarQuery,
+    central_telemetry: Option<(f64, RelativisticState)>,
+) {
+    if let Some((_, _, _, _, _, _, _, Some(mut star_rel))) = star_query.iter_mut().next() {
+        if let Some((_, comp_rel)) = central_telemetry {
+            *star_rel = comp_rel;
+        } else {
+            star_rel.gw_luminosity_watts = 0.0;
+            star_rel.gw_frequency_hz = 0.0;
+            star_rel.gw_strain = 0.0;
+            star_rel.is_coalescing = false;
+            star_rel.inspiral_timescale_yr = f64::INFINITY;
+            star_rel.orbital_decay_rate_au_per_myr = 0.0;
+        }
+    }
+}
+
 /// Updates 1PN relativistic periastron precession and Peters (1964) gravitational wave dissipation.
 #[allow(
     clippy::too_many_arguments,
@@ -866,16 +855,12 @@ pub fn update_relativity_evolution(
     mut player_state: Option<ResMut<PlayerInteractionState>>,
     mut parent_map: Local<rustc_hash::FxHashMap<Entity, PrimaryHostContextTuple>>,
 ) {
-    if !rel_config.enable_1pn_precession
+    if (!rel_config.enable_1pn_precession
         && !rel_config.enable_gw_radiation
-        && !rel_config.enable_lense_thirring
-    {
-        return;
-    }
-
-    if time_warp
-        .as_deref()
-        .is_some_and(|tw| tw.is_paused && !tw.step_once)
+        && !rel_config.enable_lense_thirring)
+        || time_warp
+            .as_deref()
+            .is_some_and(|tw| tw.is_paused && !tw.step_once)
     {
         return;
     }
@@ -886,20 +871,37 @@ pub fn update_relativity_evolution(
         .iter()
         .next()
         .map(|(e, p, v, m, r, b, opt_kerr, _)| {
-            let body_type = b
-                .as_ref()
-                .map_or(BodyType::MainSequenceStar, |body| body.body_type);
-            let kerr = opt_kerr.as_ref().map(|k| (k.spin_param, k.spin_axis));
-            (e, p.0, v.0, m.0, r.0, body_type, kerr)
+            let bt = b.map_or(BodyType::MainSequenceStar, |body| body.body_type);
+            (
+                e,
+                p.0,
+                v.0,
+                m.0,
+                r.0,
+                bt,
+                opt_kerr.map(|k| (k.spin_param, k.spin_axis)),
+            )
         });
 
     parent_map.clear();
+    let mut non_central_remnants = smallvec::SmallVec::<[PrimaryHostContextTuple; 8]>::new();
     if let Some(s) = star_opt {
         parent_map.insert(s.0, s);
     }
     for (e, pos, vel, _, mass, rad, body, _, opt_kerr, _) in bodies_query.iter() {
-        let kerr = opt_kerr.map(|k| (k.spin_param, k.spin_axis));
-        parent_map.insert(e, (e, pos.0, vel.0, mass.0, rad.0, body.body_type, kerr));
+        let entry = (
+            e,
+            pos.0,
+            vel.0,
+            mass.0,
+            rad.0,
+            body.body_type,
+            opt_kerr.map(|k| (k.spin_param, k.spin_axis)),
+        );
+        parent_map.insert(e, entry);
+        if body.body_type.is_remnant() {
+            non_central_remnants.push(entry);
+        }
     }
 
     let mut central_telemetry: Option<(f64, RelativisticState)> = None;
@@ -914,7 +916,7 @@ pub fn update_relativity_evolution(
             mass.0,
             opt_sat.is_some(),
             star_opt,
-            &parent_map,
+            &non_central_remnants,
         );
         let Some(ctx) = resolve_relativistic_host_context(
             pos.0,
@@ -979,16 +981,5 @@ pub fn update_relativity_evolution(
         }
     }
 
-    if let Some((_, _, _, _, _, _, _, Some(mut star_rel))) = star_query.iter_mut().next() {
-        if let Some((_, comp_rel)) = central_telemetry {
-            *star_rel = comp_rel;
-        } else {
-            star_rel.gw_luminosity_watts = 0.0;
-            star_rel.gw_frequency_hz = 0.0;
-            star_rel.gw_strain = 0.0;
-            star_rel.is_coalescing = false;
-            star_rel.inspiral_timescale_yr = f64::INFINITY;
-            star_rel.orbital_decay_rate_au_per_myr = 0.0;
-        }
-    }
+    sync_central_star_gw_telemetry(&mut star_query, central_telemetry);
 }

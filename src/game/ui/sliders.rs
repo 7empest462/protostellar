@@ -495,69 +495,66 @@ pub fn update_live_sliders_panel_ui(
         }
     }
 
-    let read_prop = |prop: EditableBodyProperty| -> (f64, String) {
+    let read_prop_value = |prop: EditableBodyProperty| -> f64 {
         match prop {
-            EditableBodyProperty::MassEarthLog => {
-                let m_e = mass.0 / EARTH_MASS_SOLAR;
-                let lbl = if is_star {
-                    format!("{:.3} M☉", mass.0)
-                } else {
-                    format!("{m_e:.2} M⊕")
-                };
-                (m_e, lbl)
-            }
-            EditableBodyProperty::RadiusKmLog => {
-                let km = rad.0 * AU_TO_KM;
-                (km, format!("{km:.0} km"))
-            }
-            EditableBodyProperty::ObliquityDeg => {
-                let deg = opt_spin.map_or(0.0, |s| s.axial_tilt_degrees);
-                (deg, format!("{deg:.1}°"))
-            }
+            EditableBodyProperty::MassEarthLog => mass.0 / EARTH_MASS_SOLAR,
+            EditableBodyProperty::RadiusKmLog => rad.0 * AU_TO_KM,
+            EditableBodyProperty::ObliquityDeg => opt_spin.map_or(0.0, |s| s.axial_tilt_degrees),
             EditableBodyProperty::RotationHoursLog => {
-                let hrs = opt_spin.map_or(24.0, |s| s.rotation_period_hours);
-                (hrs, format!("{hrs:.1} h"))
+                opt_spin.map_or(24.0, |s| s.rotation_period_hours)
             }
-            EditableBodyProperty::Albedo => {
-                let alb = opt_clim.map_or(0.30, |c| f64::from(c.albedo));
-                (alb, format!("{alb:.2}"))
-            }
+            EditableBodyProperty::Albedo => opt_clim.map_or(0.30, |c| f64::from(c.albedo)),
             EditableBodyProperty::SemiMajorAxisAuLog => {
-                let a = elems.as_ref().map_or(1.0, |e| e.semi_major_axis);
-                (a, format!("{a:.2} AU"))
+                elems.as_ref().map_or(1.0, |e| e.semi_major_axis)
             }
-            EditableBodyProperty::Eccentricity => {
-                let e = elems.as_ref().map_or(0.0, |el| el.eccentricity);
-                (e, format!("{e:.3}"))
-            }
+            EditableBodyProperty::Eccentricity => elems.as_ref().map_or(0.0, |el| el.eccentricity),
+        }
+    };
+    let format_prop = |prop: EditableBodyProperty| -> String {
+        let v = read_prop_value(prop);
+        match prop {
+            EditableBodyProperty::MassEarthLog if is_star => format!("{:.3} M☉", mass.0),
+            EditableBodyProperty::MassEarthLog => format!("{v:.2} M⊕"),
+            EditableBodyProperty::RadiusKmLog => format!("{v:.0} km"),
+            EditableBodyProperty::ObliquityDeg => format!("{v:.1}°"),
+            EditableBodyProperty::RotationHoursLog => format!("{v:.1} h"),
+            EditableBodyProperty::Albedo => format!("{v:.2}"),
+            EditableBodyProperty::SemiMajorAxisAuLog => format!("{v:.2} AU"),
+            EditableBodyProperty::Eccentricity => format!("{v:.3}"),
         }
     };
 
     for (mut node, fill) in fill_q.iter_mut() {
-        let (val, _) = read_prop(fill.0);
+        let val = read_prop_value(fill.0);
         let (min_v, max_v, is_log) = fill.0.range_and_log(is_star);
-        let pct = value_to_slider_norm(val, min_v, max_v, is_log) * 100.0;
-        node.width = Val::Percent(pct);
+        let next_w = Val::Percent(value_to_slider_norm(val, min_v, max_v, is_log) * 100.0);
+        if node.width != next_w {
+            node.width = next_w;
+        }
     }
     for (mut node, mut bg, mut border, thumb) in thumb_q.iter_mut() {
-        let (val, _) = read_prop(thumb.0);
+        let val = read_prop_value(thumb.0);
         let (min_v, max_v, is_log) = thumb.0.range_and_log(is_star);
-        let pct = value_to_slider_norm(val, min_v, max_v, is_log) * 100.0;
-        node.left = Val::Percent(pct);
+        let next_left = Val::Percent(value_to_slider_norm(val, min_v, max_v, is_log) * 100.0);
+        if node.left != next_left {
+            node.left = next_left;
+        }
         let dragging = panel.active_drag == Some(thumb.0);
-        bg.0 = if dragging {
+        let next_bg = BackgroundColor(if dragging {
             Color::srgb(1.0, 0.94, 0.62)
         } else {
             Color::srgb(0.88, 0.97, 1.0)
-        };
-        *border = BorderColor::all(if dragging {
+        });
+        bg.set_if_neq(next_bg);
+        let next_border = BorderColor::all(if dragging {
             Color::srgb(1.0, 0.78, 0.25)
         } else {
             Color::srgb(0.20, 0.78, 1.0)
         });
+        border.set_if_neq(next_border);
     }
     for (mut txt, vt) in val_q.iter_mut() {
-        let (_, label) = read_prop(vt.0);
+        let label = format_prop(vt.0);
         if txt.0 != label {
             txt.0 = label;
         }
