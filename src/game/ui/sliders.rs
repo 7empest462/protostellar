@@ -327,6 +327,9 @@ pub fn handle_live_slider_drag_system(
             && let Some(ref mut undo) = undo_history
         {
             undo.request_system_checkpoint(format!("Slider: {}", prop.label()));
+            // Defer applying the first drag mutation by 1 frame so
+            // capture_sandbox_undo_checkpoint_system captures the pristine pre-drag state.
+            return;
         }
     }
     let Some(active_prop) = panel.active_drag else {

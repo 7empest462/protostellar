@@ -507,6 +507,13 @@ fn handle_planet_interaction_actions(
     handle_planet_hydrosphere_hotkeys(commands, keyboard, entity, comp, body_name, toast);
     let shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
     let alt = keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight);
+    let ctrl_or_super = keyboard.any_pressed([
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]);
+    let plain_key = !shift && !alt && !ctrl_or_super;
     if keyboard.just_pressed(KeyCode::KeyB) && !shift && !alt {
         let rel_vel = vel.0 - primary_vel;
         let speed = rel_vel.length();
@@ -521,7 +528,7 @@ fn handle_planet_interaction_actions(
             vel.0 = primary_vel + rel_vel - (rel_vel / speed) * (speed * 0.15);
         }
     }
-    if keyboard.just_pressed(KeyCode::KeyZ) {
+    if plain_key && keyboard.just_pressed(KeyCode::KeyZ) {
         let mut rel_pos = pos.0 - primary_pos;
         rel_pos.y = 0.0;
         pos.0 = primary_pos + rel_pos;
@@ -539,14 +546,15 @@ fn handle_planet_interaction_actions(
         }
         player_state.selected_entity = None;
     }
-    let is_shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
+    let is_shift = shift;
     if !is_shift
         && keyboard.just_pressed(KeyCode::KeyX)
         && let Ok(mut cmd) = commands.get_entity(entity)
     {
         cmd.insert(PlanetaryRingSystem::for_host_radius(radius_au));
     }
-    if keyboard.just_pressed(KeyCode::KeyE)
+    if plain_key
+        && keyboard.just_pressed(KeyCode::KeyE)
         && let Ok(mut cmd) = commands.get_entity(entity)
     {
         temp.0 = 288.0;
@@ -619,7 +627,20 @@ fn apply_body_interaction_actions(
     player_state: &mut PlayerInteractionState,
     toast: &mut crate::game::ui::NotificationToast,
 ) {
-    if keyboard.just_pressed(KeyCode::KeyC) && player_state.active_tool != PlayerTool::Slingshot {
+    let no_mod = !keyboard.any_pressed([
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::AltLeft,
+        KeyCode::AltRight,
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]);
+    if no_mod
+        && keyboard.just_pressed(KeyCode::KeyC)
+        && player_state.active_tool != PlayerTool::Slingshot
+    {
         *comp = comp.cycle_next_composition();
         if !body.body_type.is_star_or_remnant() {
             let avg_density = comp.average_density();

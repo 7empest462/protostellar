@@ -10,7 +10,7 @@ use crate::game::ui::settings_panel::UserDisplaySettings;
 use crate::game::ui::types::{CampaignPanelState, HudVisibilityState, NotificationToast};
 use crate::game::ui::widgets::hud_font_source;
 use crate::rendering::camera::PanOrbitCamera;
-use crate::simulation::serialization::{LoadSystemEvent, list_save_slots};
+use crate::simulation::serialization::{LoadSystemEvent, list_save_slot_entries};
 
 /// Runtime state controlling the live-backdrop Title Screen / Main Menu overlay.
 #[derive(Resource, Debug, Clone)]
@@ -303,7 +303,10 @@ pub fn update_title_screen_system(
 
     if !title_screen.saves_scanned {
         title_screen.saves_scanned = true;
-        title_screen.latest_save_slot = list_save_slots().into_iter().next();
+        title_screen.latest_save_slot = list_save_slot_entries()
+            .into_iter()
+            .next()
+            .map(|e| e.slot_name);
         for (mut text, mut color) in &mut continue_label_q {
             if let Some(ref slot) = title_screen.latest_save_slot {
                 text.0 = format!("▶  CONTINUE  ({slot})");

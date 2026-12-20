@@ -887,9 +887,7 @@ pub(super) fn apply_loaded_scenario_and_camera(
 
     if let Some(mut cam) = camera_query.iter_mut().next() {
         cam.surface_horizon_mode = false;
-        if let Some(target) = primary_ent {
-            cam.target_entity = Some(target);
-        }
+        cam.target_entity = primary_ent;
         if detected_preset == crate::simulation::scenarios::ScenarioPreset::MolecularCloudCluster {
             let (target_r, target_yaw, target_pitch) =
                 crate::simulation::scenarios::scenario_preset_camera_pose(detected_preset);

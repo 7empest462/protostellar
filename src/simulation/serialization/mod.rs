@@ -954,11 +954,12 @@ pub fn handle_clipboard_seed_import_events(
     }
 
     if let Some(ref mut t) = toast
-        && !(t.timer > 3.0
+        && !((t.timer > 3.0
             && (t.message.starts_with('⏪')
                 || t.message.starts_with("🌿")
                 || t.message.starts_with("🧪")
                 || t.message.starts_with("🌌")))
+            || (t.timer > 1.5 && (t.message.starts_with('↩') || t.message.starts_with('↪'))))
     {
         t.message = format!(
             "📥 Imported seed ({} bodies) [{}]",

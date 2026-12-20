@@ -802,6 +802,13 @@ fn rebuild_quick_bar_contents(
     }
 }
 
+type QuickBarFocusAndOverlayParams<'w, 's> = (
+    Option<Res<'w, bevy::input_focus::InputFocus>>,
+    Query<'w, 's, (), With<bevy::text::EditableText>>,
+    Option<Res<'w, crate::game::ui::command_palette::CommandPaletteState>>,
+    Option<Res<'w, crate::game::ui::title_screen::TitleScreenState>>,
+);
+
 #[allow(clippy::too_many_arguments, reason = "Quick bar system queries")]
 pub fn update_quick_body_selector_bar(
     mut commands: Commands,
@@ -818,10 +825,7 @@ pub fn update_quick_body_selector_bar(
         Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
         Option<Res<crate::game::ui::BodyFilterAndOrbitGroupState>>,
     ),
-    (focus, editable_query): (
-        Option<Res<bevy::input_focus::InputFocus>>,
-        Query<(), With<bevy::text::EditableText>>,
-    ),
+    (focus, editable_query, opt_palette, opt_title): QuickBarFocusAndOverlayParams,
     hovered_bar_buttons: Query<
         (
             &ChildOf,
@@ -837,8 +841,21 @@ pub fn update_quick_body_selector_bar(
 
     let text_focused =
         crate::game::ui::widgets::is_text_input_focused(focus.as_deref(), &editable_query);
+    let overlay_open = opt_palette.as_deref().is_some_and(|p| p.is_open)
+        || opt_title.as_deref().is_some_and(|t| t.visible);
+    let has_modifier = keyboard.any_pressed([
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::AltLeft,
+        KeyCode::AltRight,
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]);
 
-    let toggled_hotkey = !text_focused && keyboard.just_pressed(KeyCode::KeyH);
+    let toggled_hotkey =
+        !text_focused && !overlay_open && !has_modifier && keyboard.just_pressed(KeyCode::KeyH);
     if toggled_hotkey {
         quick_bar_state.is_minimized = !quick_bar_state.is_minimized;
     }

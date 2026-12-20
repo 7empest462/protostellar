@@ -241,6 +241,8 @@ pub struct AudioInputParams<'w, 's> {
     pub keyboard: Option<Res<'w, ButtonInput<KeyCode>>>,
     pub focus: Option<Res<'w, bevy::input_focus::InputFocus>>,
     pub editable_query: Query<'w, 's, (), With<bevy::text::EditableText>>,
+    pub command_palette: Option<Res<'w, crate::game::ui::command_palette::CommandPaletteState>>,
+    pub title_screen: Option<Res<'w, crate::game::ui::title_screen::TitleScreenState>>,
 }
 
 pub type AudioSelectedBodyItem = (
@@ -291,7 +293,10 @@ fn handle_audio_mute_toggle(
         input.focus.as_deref(),
         &input.editable_query,
     );
+    let overlay_open = input.command_palette.as_deref().is_some_and(|p| p.is_open)
+        || input.title_screen.as_deref().is_some_and(|t| t.visible);
     if !text_focused
+        && !overlay_open
         && input.keyboard.as_ref().is_some_and(|kb| {
             let is_shift = kb.pressed(KeyCode::ShiftLeft) || kb.pressed(KeyCode::ShiftRight);
             let is_alt = kb.pressed(KeyCode::AltLeft) || kb.pressed(KeyCode::AltRight);

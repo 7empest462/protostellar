@@ -827,3 +827,141 @@ fn test_ux6_reset_window_layout_and_command_palette_search_pill() {
         "Expected both top-bar Search [⌘K] pill and Controls header button, found {search_buttons}"
     );
 }
+
+#[test]
+fn test_pass1_overlay_input_isolation_hotkey_modifiers_esc_and_undo_clear() {
+    use protostellar::game::interaction::{handle_player_tools, handle_selected_body_tools};
+    use protostellar::game::ui::command_palette::CommandPaletteState;
+    use protostellar::game::ui::title_screen::TitleScreenState;
+    use protostellar::simulation::components::Temperature;
+    use protostellar::simulation::terraforming::SurfaceLaserState;
+    use protostellar::simulation::undo_history::SandboxUndoHistory;
+    use protostellar::utils::constants::EARTH_RADIUS_AU;
+
+    // 1. SandboxUndoHistory::clear also clears pending_surface_grid_restore
+    let mut undo = SandboxUndoHistory::default();
+    undo.pending_surface_grid_restore = Some((
+        "Earth".to_string(),
+        Box::new(protostellar::simulation::geology::PlanetarySurfaceGrid::default()),
+    ));
+    undo.clear();
+    assert!(
+        undo.pending_surface_grid_restore.is_none(),
+        "SandboxUndoHistory::clear must clear pending_surface_grid_restore"
+    );
+
+    // 2. Modified hotkeys (Shift+E, Shift+Z, Ctrl+Z, Shift+C) do not mutate selected planet
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<DiskParameters>()
+        .init_resource::<SimulationConfig>()
+        .init_resource::<PlayerInteractionState>()
+        .init_resource::<protostellar::game::phases::LateHeavyBombardmentState>()
+        .init_resource::<protostellar::game::ui::PlanetBuilderState>()
+        .init_resource::<protostellar::game::ui::TelemetryPanelState>()
+        .init_resource::<NotificationToast>()
+        .init_resource::<CommandPaletteState>()
+        .init_resource::<TitleScreenState>()
+        .init_resource::<SurfaceLaserState>()
+        .add_message::<protostellar::simulation::scenarios::LoadScenarioEvent>()
+        .add_systems(Update, handle_player_tools);
+
+    app.world_mut()
+        .spawn((Camera3d::default(), PanOrbitCamera::default()));
+    let planet = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "TestWorld".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            Mass(EARTH_MASS_SOLAR),
+            Radius(EARTH_RADIUS_AU),
+            Temperature(120.0),
+            SimPosition(DVec3::new(1.0, 0.4, 0.0)),
+            SimVelocity(DVec3::new(0.0, 0.2, 6.0)),
+            Composition::rocky(),
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<PlayerInteractionState>()
+        .selected_entity = Some(planet);
+
+    // Command Palette open + Backspace must NOT despawn planet
+    app.world_mut()
+        .resource_mut::<CommandPaletteState>()
+        .is_open = true;
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Backspace);
+    app.update();
+    assert!(
+        app.world().get_entity(planet).is_ok(),
+        "Backspace while Command Palette is open must not despawn selected planet"
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .clear();
+    app.world_mut()
+        .resource_mut::<CommandPaletteState>()
+        .is_open = false;
+
+    // Escape while Heating Laser is active disarms laser WITHOUT deselecting planet
+    app.world_mut().resource_mut::<SurfaceLaserState>().active = true;
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    app.update();
+    assert!(
+        !app.world().resource::<SurfaceLaserState>().active,
+        "Escape should disarm active Heating Laser"
+    );
+    assert_eq!(
+        app.world()
+            .resource::<PlayerInteractionState>()
+            .selected_entity,
+        Some(planet),
+        "Escape disarming an active tool must not deselect the planet on the same frame"
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .clear();
+
+    // Shift+E / Shift+Z / Ctrl+Z must not terraform or flatten planet orbit
+    {
+        let mut kb = ButtonInput::<KeyCode>::default();
+        kb.press(KeyCode::ShiftLeft);
+        kb.press(KeyCode::KeyE);
+        kb.press(KeyCode::KeyZ);
+        let mut pstate = PlayerInteractionState {
+            selected_entity: Some(planet),
+            ..default()
+        };
+        let mut toast = NotificationToast::default();
+        let mut sys_state = bevy::ecs::system::SystemState::<(
+            Commands,
+            protostellar::game::interaction::SelectedBodyQuery,
+        )>::new(app.world_mut());
+        let (mut commands, mut sq) = sys_state.get_mut(app.world_mut()).unwrap();
+        handle_selected_body_tools(
+            &mut commands,
+            &kb,
+            1.0,
+            DVec3::ZERO,
+            DVec3::ZERO,
+            &mut pstate,
+            &mut sq,
+            &mut toast,
+        );
+        sys_state.apply(app.world_mut());
+    }
+    assert!(
+        (app.world().get::<Temperature>(planet).unwrap().0 - 120.0).abs() < 1e-6,
+        "Shift+E must not terraform selected planet"
+    );
+    assert!(
+        (app.world().get::<SimPosition>(planet).unwrap().0.y - 0.4).abs() < 1e-6,
+        "Shift+Z must not flatten selected planet orbit"
+    );
+}

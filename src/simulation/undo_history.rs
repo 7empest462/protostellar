@@ -225,6 +225,7 @@ impl SandboxUndoHistory {
         self.redo_stack.clear();
         self.pending_checkpoint_label = None;
         self.active_paint_stroke = None;
+        self.pending_surface_grid_restore = None;
     }
 }
 

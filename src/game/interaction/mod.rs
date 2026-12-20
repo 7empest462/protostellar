@@ -50,8 +50,181 @@ pub struct PlayerToolPanels<'w> {
     pub galaxy_map: Option<ResMut<'w, crate::simulation::campaign::GalaxyCampaignMap>>,
 }
 
+/// Optional overlay & active-tool resources used to block hotkeys behind modals and disarm tools on `[Esc]`.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct ActiveOverlayAndToolParams<'w> {
+    pub command_palette: Option<Res<'w, crate::game::ui::command_palette::CommandPaletteState>>,
+    pub title_screen: Option<Res<'w, crate::game::ui::title_screen::TitleScreenState>>,
+    pub surface_laser: Option<ResMut<'w, crate::simulation::terraforming::SurfaceLaserState>>,
+    pub surface_painter_panel:
+        Option<ResMut<'w, crate::game::ui::surface_painter_panel::SurfacePainterPanelState>>,
+    pub slingshot: Option<ResMut<'w, crate::simulation::resources::SlingshotState>>,
+    pub orbit_shaper: Option<ResMut<'w, crate::simulation::physics::OrbitShaperState>>,
+    pub crash_viewer: Option<ResMut<'w, crate::game::ui::crash_viewer::CrashViewerPanelState>>,
+    pub undo_history: Option<ResMut<'w, crate::simulation::undo_history::SandboxUndoHistory>>,
+}
+
+fn flush_pending_body_delete(
+    pending_delete: &mut Option<Entity>,
+    commands: &mut Commands,
+    player_state: &mut PlayerInteractionState,
+    camera_query: &mut Query<(&Transform, &mut PanOrbitCamera)>,
+) {
+    if let Some(ent) = pending_delete.take() {
+        if let Ok(mut cmd) = commands.get_entity(ent) {
+            cmd.try_despawn();
+        }
+        if player_state.selected_entity == Some(ent) {
+            player_state.selected_entity = None;
+        }
+        for (_, mut cam) in camera_query.iter_mut() {
+            if cam.target_entity == Some(ent) {
+                cam.target_entity = None;
+            }
+        }
+    }
+}
+
+fn try_handle_escape_tool_or_extra_modals(
+    keyboard: &ButtonInput<KeyCode>,
+    player_state: &mut PlayerInteractionState,
+    builder_state: &mut crate::game::ui::PlanetBuilderState,
+    panels: &mut PlayerToolPanels,
+    overlay_tools: &mut ActiveOverlayAndToolParams,
+    toast: &mut crate::game::ui::NotificationToast,
+) -> bool {
+    if !keyboard.just_pressed(KeyCode::Escape) {
+        return false;
+    }
+    if let Some(exited) = crate::game::ui::active_tool_banner::disarm_active_sandbox_tool(
+        overlay_tools.surface_laser.as_deref_mut(),
+        overlay_tools.surface_painter_panel.as_deref_mut(),
+        Some(player_state),
+        overlay_tools.slingshot.as_deref_mut(),
+        Some(builder_state),
+        overlay_tools.orbit_shaper.as_deref_mut(),
+    ) {
+        toast.message = format!("✓ Exited {exited}");
+        toast.timer = 2.0;
+        return true;
+    }
+    if close_extra_modals(panels, overlay_tools.crash_viewer.as_deref_mut()) {
+        toast.message = "✕ Closed Drawer / Modal Window [Esc]".to_string();
+        toast.timer = 2.5;
+        return true;
+    }
+    false
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Dispatches selected-body edits, delete deferral, Theia, and scenario hotkeys"
+)]
+fn dispatch_selected_body_and_system_hotkeys(
+    commands: &mut Commands,
+    keyboard: &ButtonInput<KeyCode>,
+    star_mass: f64,
+    star_pos: DVec3,
+    star_vel: DVec3,
+    is_star_selected: bool,
+    config: &mut SimulationConfig,
+    player_state: &mut PlayerInteractionState,
+    lhb_state: &mut crate::game::phases::LateHeavyBombardmentState,
+    theia_state: Option<&mut crate::simulation::accretion::TheiaImpactState>,
+    events: &mut PlayerToolsEvents,
+    undo_history: Option<&mut crate::simulation::undo_history::SandboxUndoHistory>,
+    camera_query: &mut Query<(&Transform, &mut PanOrbitCamera)>,
+    scenario_state: Option<&crate::simulation::scenarios::ActiveScenarioState>,
+    selected_query: &mut SelectedBodyQuery,
+    pending_delete: &mut Option<Entity>,
+    toast: &mut crate::game::ui::NotificationToast,
+) {
+    handle_unselected_star_ignition_hotkey(
+        commands,
+        keyboard,
+        selected_query,
+        is_star_selected,
+        toast,
+    );
+
+    if !is_star_selected
+        && let Some(sel) = player_state.selected_entity
+        && (keyboard.just_pressed(KeyCode::Delete) || keyboard.just_pressed(KeyCode::Backspace))
+        && let Some(undo) = undo_history
+    {
+        undo.request_system_checkpoint("Delete Body");
+        *pending_delete = Some(sel);
+        return;
+    }
+
+    let prev_selected = player_state.selected_entity;
+    handle_selected_body_tools_with_events(
+        commands,
+        keyboard,
+        star_mass,
+        star_pos,
+        star_vel,
+        player_state,
+        selected_query,
+        toast,
+        events.supernova_events.as_mut(),
+    );
+    if !is_star_selected
+        && let Some(deleted_ent) = prev_selected
+        && player_state.selected_entity.is_none()
+        && (keyboard.just_pressed(KeyCode::Delete) || keyboard.just_pressed(KeyCode::Backspace))
+    {
+        for (_, mut cam) in camera_query.iter_mut() {
+            if cam.target_entity == Some(deleted_ent) {
+                cam.target_entity = None;
+            }
+        }
+    }
+
+    handle_theia_hotkey(keyboard, theia_state, toast);
+
+    handle_scenario_and_system_hotkeys(
+        keyboard,
+        config,
+        lhb_state,
+        &mut events.scenario_events,
+        events.save_events.as_mut(),
+        events.load_events.as_mut(),
+        events.glitch_events.as_mut(),
+        events.oort_events.as_mut(),
+        toast,
+        scenario_state,
+    );
+}
+
+fn primary_star_and_selection_flags(
+    selected_query: &SelectedBodyQuery,
+    selected_entity: Option<Entity>,
+) -> (DVec3, DVec3, bool) {
+    let (star_pos, star_vel) = selected_query
+        .iter()
+        .find(|(_, _, _, _, _, _, _, body, _, _, _, _, opt_star, _, _)| {
+            opt_star.is_some() || body.body_type.is_star_or_remnant()
+        })
+        .map_or((DVec3::ZERO, DVec3::ZERO), |(_, _, _, _, p, v, ..)| {
+            (p.0, v.0)
+        });
+    let is_star_selected = selected_entity.is_some_and(|e| {
+        selected_query
+            .get(e)
+            .is_ok_and(|(_, _, _, _, _, _, _, b, _, _, _, _, s, _, _)| {
+                s.is_some() || b.body_type.is_star_or_remnant()
+            })
+    });
+    (star_pos, star_vel, is_star_selected)
+}
+
 /// Handles player tool activation and direct live editing of celestial bodies.
-#[allow(clippy::type_complexity, reason = "bevy ECS query is complex")]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "bevy ECS query is complex"
+)]
 pub fn handle_player_tools(
     mut commands: Commands,
     keyboard: Res<ButtonInput<KeyCode>>,
@@ -62,22 +235,49 @@ pub fn handle_player_tools(
     mut events: PlayerToolsEvents,
     mut builder_state: ResMut<crate::game::ui::PlanetBuilderState>,
     mut telemetry_state: ResMut<crate::game::ui::TelemetryPanelState>,
-    mut panels: PlayerToolPanels,
+    (mut panels, mut overlay_tools): (PlayerToolPanels, ActiveOverlayAndToolParams),
     mut toast: ResMut<crate::game::ui::NotificationToast>,
     mut camera_query: Query<(&Transform, &mut PanOrbitCamera)>,
     mut opt_predictor: Option<ResMut<crate::simulation::predictor::TrajectoryPredictorState>>,
     scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
-    mut selected_query: SelectedBodyQuery,
+    (mut selected_query, mut pending_delete): (SelectedBodyQuery, Local<Option<Entity>>),
     (editable_query, opt_origin, probes_nav_query): (
         Query<(), With<bevy::text::EditableText>>,
         Option<Res<crate::rendering::origin::RenderOrigin>>,
         ProbeNavQuery,
     ),
 ) {
+    flush_pending_body_delete(
+        &mut pending_delete,
+        &mut commands,
+        &mut player_state,
+        &mut camera_query,
+    );
     if keyboard.get_just_pressed().len() == 0 {
         return;
     }
     if crate::game::ui::widgets::is_text_input_focused(events.focus.as_deref(), &editable_query) {
+        return;
+    }
+    if overlay_tools
+        .command_palette
+        .as_deref()
+        .is_some_and(|p| p.is_open)
+        || overlay_tools
+            .title_screen
+            .as_deref()
+            .is_some_and(|t| t.visible)
+    {
+        return;
+    }
+    if try_handle_escape_tool_or_extra_modals(
+        &keyboard,
+        &mut player_state,
+        &mut builder_state,
+        &mut panels,
+        &mut overlay_tools,
+        &mut toast,
+    ) {
         return;
     }
 
@@ -85,21 +285,8 @@ pub fn handle_player_tools(
     let prev_tractor = player_state.tractor_position;
 
     let star_mass = disk_params.central_star_mass;
-    let (star_pos, star_vel) = selected_query
-        .iter()
-        .find(|(_, _, _, _, _, _, _, body, _, _, _, _, opt_star, _, _)| {
-            opt_star.is_some() || body.body_type.is_star_or_remnant()
-        })
-        .map_or((DVec3::ZERO, DVec3::ZERO), |(_, _, _, _, p, v, ..)| {
-            (p.0, v.0)
-        });
-    let is_star_selected = player_state.selected_entity.is_some_and(|e| {
-        selected_query
-            .get(e)
-            .is_ok_and(|(_, _, _, _, _, _, _, b, _, _, _, _, s, _, _)| {
-                s.is_some() || b.body_type.is_star_or_remnant()
-            })
-    });
+    let (star_pos, star_vel, is_star_selected) =
+        primary_star_and_selection_flags(&selected_query, player_state.selected_entity);
 
     if handle_timeline_panel_hotkeys(
         &keyboard,
@@ -151,43 +338,64 @@ pub fn handle_player_tools(
         &probes_nav_query,
     );
 
-    handle_unselected_star_ignition_hotkey(
-        &mut commands,
-        &keyboard,
-        &mut selected_query,
-        is_star_selected,
-        &mut toast,
-    );
-
-    handle_selected_body_tools_with_events(
+    dispatch_selected_body_and_system_hotkeys(
         &mut commands,
         &keyboard,
         star_mass,
         star_pos,
         star_vel,
-        &mut player_state,
-        &mut selected_query,
-        &mut toast,
-        events.supernova_events.as_mut(),
-    );
-
-    handle_theia_hotkey(&keyboard, theia_state.as_deref_mut(), &mut toast);
-
-    handle_scenario_and_system_hotkeys(
-        &keyboard,
+        is_star_selected,
         &mut config,
+        &mut player_state,
         &mut lhb_state,
-        &mut events.scenario_events,
-        events.save_events.as_mut(),
-        events.load_events.as_mut(),
-        events.glitch_events.as_mut(),
-        events.oort_events.as_mut(),
-        &mut toast,
+        theia_state.as_deref_mut(),
+        &mut events,
+        overlay_tools.undo_history.as_deref_mut(),
+        &mut camera_query,
         scenario_state.as_deref(),
+        &mut selected_query,
+        &mut pending_delete,
+        &mut toast,
     );
 }
 
+fn close_extra_modals(
+    panels: &mut PlayerToolPanels,
+    crash_viewer: Option<&mut crate::game::ui::crash_viewer::CrashViewerPanelState>,
+) -> bool {
+    let mut closed = false;
+    if let Some(ref mut tl) = panels.timeline
+        && tl.is_open
+    {
+        tl.is_open = false;
+        closed = true;
+    }
+    if let Some(ref mut exp) = panels.experiment_editor
+        && exp.is_open
+    {
+        exp.is_open = false;
+        closed = true;
+    }
+    if let Some(ref mut gm) = panels.galaxy_map
+        && gm.is_open
+    {
+        gm.is_open = false;
+        closed = true;
+    }
+    if let Some(cv) = crash_viewer
+        && cv.is_open
+    {
+        cv.is_open = false;
+        closed = true;
+    }
+    closed
+}
+
 /// System that handles direct 3D plane click-to-place spawning when builder click mode is active.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Coordinates raycasting, undo checkpoint deferral, and body spawning"
+)]
 pub fn handle_planet_builder_click_spawn(
     mut commands: Commands,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
@@ -203,7 +411,24 @@ pub fn handle_planet_builder_click_spawn(
     ui_nodes_query: crate::rendering::camera_picking::UiPickingNodesQuery,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
+    mut pending_spawn: Local<Option<(DVec3, f64, DVec3, DVec3)>>,
 ) {
+    if let Some((spawn_coords, eff_star_mass, star_pos, star_vel)) = pending_spawn.take() {
+        crate::game::ui::spawn_custom_builder_world_relative(
+            &mut commands,
+            &builder_state,
+            eff_star_mass,
+            star_pos,
+            star_vel,
+            Some(spawn_coords),
+            &mut player_state,
+            &mut pan_orbit_query,
+            &mut toast,
+        );
+        builder_state.click_to_spawn_mode = false;
+        return;
+    }
+
     if !builder_state.is_open || !builder_state.click_to_spawn_mode {
         return;
     }
@@ -246,6 +471,10 @@ pub fn handle_planet_builder_click_spawn(
                     let spawn_coords = DVec3::new(hit_sim.x, star_pos.y, hit_sim.z);
                     if let Some(ref mut undo) = undo_history {
                         undo.request_system_checkpoint("Planet Builder Spawn");
+                        // Defer spawn 1 frame so capture_sandbox_undo_checkpoint_system captures
+                        // the exact pre-spawn state before deferred commands flush.
+                        *pending_spawn = Some((spawn_coords, eff_star_mass, star_pos, star_vel));
+                        return;
                     }
                     crate::game::ui::spawn_custom_builder_world_relative(
                         &mut commands,
