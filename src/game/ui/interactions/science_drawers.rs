@@ -585,6 +585,20 @@ fn handle_qol_and_tutorial_button_action(
             }
             true
         }
+        UiButtonAction::ExitActiveTool => {
+            if let Some(exited) = crate::game::ui::active_tool_banner::disarm_active_sandbox_tool(
+                campaign.surface_laser.as_deref_mut(),
+                campaign.surface_painter_panel.as_deref_mut(),
+                Some(&mut core.player_state),
+                optional.slingshot.as_deref_mut(),
+                Some(&mut core.builder_state),
+                campaign.orbit_shaper.as_deref_mut(),
+            ) {
+                core.toast.message = format!("✓ Exited {exited}");
+                core.toast.timer = 2.0;
+            }
+            true
+        }
         _ => handle_crash_viewer_button_action(action, core, optional, campaign),
     }
 }

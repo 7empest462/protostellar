@@ -904,6 +904,9 @@ fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> 
         UiButtonAction::ReplayOnboarding => {
             "Reset and replay the 5-step interactive First-Launch Onboarding checklist."
         }
+        UiButtonAction::ExitActiveTool => {
+            "Disarm the currently active interactive sandbox tool and return to normal camera navigation [Esc]."
+        }
         _ => return None,
     })
 }

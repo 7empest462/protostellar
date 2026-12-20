@@ -1,5 +1,6 @@
 //! Heads-Up Display (HUD), Dynamic Telemetry Overlay, and Interactive On-Screen Control Buttons.
 
+pub mod active_tool_banner;
 pub mod almanac_panel;
 pub mod body_filters;
 pub mod builder_panel;

@@ -843,6 +843,8 @@ pub enum UiButtonAction {
     DismissOnboarding,
     /// Stage 3: Replay the 5-step First-Launch Onboarding checklist from Settings.
     ReplayOnboarding,
+    /// UX #2: Disarm the currently active interactive sandbox tool (Laser, 3D Paint, Slingshot, Builder, Orbit Handles).
+    ExitActiveTool,
 }
 
 pub use super::buttons::*;

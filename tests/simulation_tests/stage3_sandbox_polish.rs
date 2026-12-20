@@ -418,3 +418,78 @@ fn test_ux_item1_smart_disabled_buttons_and_prerequisite_tooltips() {
         "Hovered disabled button must display 🔒 prerequisite tooltip, got: {tip_text}"
     );
 }
+
+#[test]
+fn test_ux_item2_active_tool_banner_priority_and_esc_exit() {
+    use protostellar::game::ui::active_tool_banner::{
+        ActiveToolBannerRoot, ActiveToolBannerText, spawn_active_tool_banner,
+        update_active_tool_banner_system,
+    };
+    use protostellar::game::ui::builder_state::PlanetBuilderState;
+    use protostellar::simulation::resources::SlingshotState;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<HudVisibilityState>()
+        .init_resource::<TitleScreenState>()
+        .init_resource::<NotificationToast>()
+        .init_resource::<SurfaceLaserState>()
+        .init_resource::<SurfacePainterPanelState>()
+        .init_resource::<PlayerInteractionState>()
+        .init_resource::<SlingshotState>()
+        .init_resource::<PlanetBuilderState>()
+        .init_resource::<OrbitShaperState>()
+        .add_systems(Startup, |mut commands: Commands| {
+            commands
+                .spawn(Node::default())
+                .with_children(spawn_active_tool_banner);
+        })
+        .add_systems(Update, update_active_tool_banner_system);
+
+    app.world_mut().resource_mut::<TitleScreenState>().visible = false;
+    app.update();
+
+    // No tool active -> hidden
+    let hidden = app
+        .world_mut()
+        .query_filtered::<&Node, With<ActiveToolBannerRoot>>()
+        .single(app.world())
+        .unwrap()
+        .display;
+    assert_eq!(hidden, Display::None);
+
+    // Arm Heating Laser -> banner visible with Heating Laser text
+    app.world_mut().resource_mut::<SurfaceLaserState>().active = true;
+    app.update();
+
+    let visible = app
+        .world_mut()
+        .query_filtered::<&Node, With<ActiveToolBannerRoot>>()
+        .single(app.world())
+        .unwrap()
+        .display;
+    assert_eq!(visible, Display::Flex);
+    let txt = app
+        .world_mut()
+        .query_filtered::<&Text, With<ActiveToolBannerText>>()
+        .single(app.world())
+        .unwrap()
+        .0
+        .clone();
+    assert!(txt.contains("HEATING LASER"));
+
+    // Press Escape -> disarms Heating Laser and hides banner
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    app.update();
+    assert!(!app.world().resource::<SurfaceLaserState>().active);
+    let after_esc = app
+        .world_mut()
+        .query_filtered::<&Node, With<ActiveToolBannerRoot>>()
+        .single(app.world())
+        .unwrap()
+        .display;
+    assert_eq!(after_esc, Display::None);
+}
