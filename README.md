@@ -1,4 +1,4 @@
-# PROTOSTELLAR 🪐✨ `v1.0.0`
+# PROTOSTELLAR 🪐✨ `v1.0.1`
 
 **Protostellar** is a high-performance, scientifically grounded Solar System & Exoplanet Formation Simulator built in Rust with [Bevy 0.20.1](https://bevyengine.org/) and `wgpu 30`. It combines rigorous astrophysical equations of motion with real-time procedural GPU shaders (18 WESL material pipelines + 7 raw `wgpu` compute/instanced WGSL pipelines) and a double-precision (`f64`) floating render origin for **True 1:1 physical proportions** across all zoom levels — from sub-kilometer surface rovers to 100,000+ particle protostellar disks and colliding spiral galaxies.
 
