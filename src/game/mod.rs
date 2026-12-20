@@ -184,6 +184,7 @@ impl Plugin for GamePlugin {
                         .after(crate::rendering::post_processing::update_adaptive_exposure_and_bloom),
                     crate::game::ui::onboarding::update_first_launch_onboarding_system,
                     crate::game::ui::active_tool_banner::update_active_tool_banner_system,
+                    crate::game::ui::inspector_status_pills::update_inspector_status_pills_system,
                     crate::game::ui::button_availability::sync_button_availability_visuals_system,
                 )
                     .after(handle_ui_button_interactions),

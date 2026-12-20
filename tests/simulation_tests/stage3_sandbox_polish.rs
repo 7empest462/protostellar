@@ -546,3 +546,95 @@ fn test_event_history_coalescing_500_capacity_and_category_filtering() {
         .count();
     assert_eq!(major_count, 2);
 }
+
+#[test]
+fn test_ux_item3_inspector_status_pills_classification_and_ui_sync() {
+    use protostellar::game::ui::inspector_status_pills::{
+        InspectorStatusPillText, InspectorStatusPillsRow, WorldStatusPillInput,
+        compute_world_status_pills, spawn_inspector_status_pills_row,
+        update_inspector_status_pills_system,
+    };
+    use protostellar::simulation::components::{
+        BiosphereState, PlanetaryClimate, VolatileInventory,
+    };
+
+    // 1. Pure classification checks
+    let earth_pills = compute_world_status_pills(&WorldStatusPillInput {
+        body_type: BodyType::TerrestrialPlanet,
+        temp_k: 288.0,
+        ocean_frac: 0.70,
+        biomass_frac: 0.65,
+        kardashev_level: 0.75,
+        ..default()
+    });
+    assert_eq!(earth_pills.len(), 3);
+    assert!(earth_pills.iter().any(|p| p.label.contains("Spacefaring")));
+    assert!(earth_pills.iter().any(|p| p.label.contains("Biosphere")));
+    assert!(earth_pills.iter().any(|p| p.label.contains("Liquid Ocean")));
+
+    let bh_pills = compute_world_status_pills(&WorldStatusPillInput {
+        body_type: BodyType::BlackHole,
+        ..default()
+    });
+    assert_eq!(bh_pills.len(), 1);
+    assert!(bh_pills[0].label.contains("Event Horizon"));
+
+    // 2. Live ECS UI sync test
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<PlayerInteractionState>()
+        .init_resource::<HudVisibilityState>()
+        .add_systems(Startup, |mut commands: Commands| {
+            commands
+                .spawn(Node::default())
+                .with_children(spawn_inspector_status_pills_row);
+        })
+        .add_systems(Update, update_inspector_status_pills_system);
+
+    let world = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                name: "Kepler-186f".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            },
+            PlanetaryClimate {
+                surface_temperature_k: 288.0,
+                ..default()
+            },
+            VolatileInventory {
+                ocean_coverage_frac: 0.60,
+                ..default()
+            },
+            BiosphereState {
+                biomass_coverage_frac: 0.40,
+                ..default()
+            },
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<HudVisibilityState>()
+        .inspector_minimized = false;
+    app.world_mut()
+        .resource_mut::<PlayerInteractionState>()
+        .selected_entity = Some(world);
+
+    app.update();
+
+    let row_disp = app
+        .world_mut()
+        .query_filtered::<&Node, With<InspectorStatusPillsRow>>()
+        .single(app.world())
+        .unwrap()
+        .display;
+    assert_eq!(row_disp, Display::Flex);
+
+    let labels: Vec<String> = app
+        .world_mut()
+        .query::<(&InspectorStatusPillText, &Text)>()
+        .iter(app.world())
+        .map(|(_, t)| t.0.clone())
+        .collect();
+    assert!(labels.iter().any(|s| s.contains("Thriving Biosphere")));
+    assert!(labels.iter().any(|s| s.contains("Liquid Ocean")));
+}

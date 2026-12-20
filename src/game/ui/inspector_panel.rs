@@ -38,6 +38,7 @@ pub fn spawn_bottom_left_inspector_panel(bottom_row: &mut ChildSpawnerCommands) 
             .with_children(|panel| {
                 spawn_inspector_header(panel);
                 spawn_inspector_tab_bar(panel);
+                super::inspector_status_pills::spawn_inspector_status_pills_row(panel);
                 spawn_inspector_scrollable_body(panel);
             });
 

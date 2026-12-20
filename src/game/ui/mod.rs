@@ -22,6 +22,7 @@ pub mod hazards_panel;
 pub mod hover_card;
 pub mod hr_diagram_panel;
 pub mod inspector_panel;
+pub mod inspector_status_pills;
 pub mod inspector_telemetry;
 pub mod interactions;
 pub mod interstellar_controls;
