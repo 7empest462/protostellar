@@ -130,6 +130,8 @@ fn noisy_event_coalesce_key(headline: &str) -> Option<&'static str> {
         Some("PULSAR_GLITCH")
     } else if upper.contains("MAGNETAR") && upper.contains("FLARE") {
         Some("MAGNETAR_FLARE")
+    } else if upper.contains("KOZAI-LIDOV DISRUPTION") {
+        Some("KOZAI_DISRUPTION")
     } else {
         None
     }

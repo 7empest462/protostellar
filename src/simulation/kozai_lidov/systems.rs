@@ -320,6 +320,15 @@ fn evolve_body_resonance(
         return;
     };
 
+    if orb_out.eccentricity >= 0.99 || !orb_out.semi_major_axis.is_finite() {
+        state.is_in_resonance = false;
+        state.regime = KozaiRegime::Inactive;
+        state.perturber_entity = None;
+        state.perturber_name.clear();
+        state.kozai_period_years = f64::INFINITY;
+        return;
+    }
+
     let i_mut_rad = compute_mutual_inclination(h_inner, h_outer);
     state.mutual_inclination_deg = i_mut_rad.to_degrees();
     state.is_in_resonance = is_in_kozai_resonance(i_mut_rad);
@@ -373,8 +382,8 @@ fn evolve_body_resonance(
         omega_mut,
     );
 
-    // Disruption detection: if current periastron breaches the stellar surface or Roche limit
-    if orb_in.periapsis <= danger_radius_au {
+    // Disruption detection: if an actively resonating body's periastron breaches the Roche limit
+    if state.is_in_resonance && !state.is_gr_suppressed && orb_in.periapsis <= danger_radius_au {
         state.regime = KozaiRegime::TidalDisruptionRisk;
         if prev_regime != KozaiRegime::TidalDisruptionRisk {
             disruption_events.write(KozaiDisruptionEvent {

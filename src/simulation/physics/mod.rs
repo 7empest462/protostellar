@@ -256,6 +256,24 @@ fn compute_substep_accelerations(
     substep_elapsed_years: f64,
     near_field_ref: Option<&GmcNearField<'_>>,
 ) {
+    let warp_softening_sq = if ctx.star_index.is_some()
+        && !ctx.is_compact_system
+        && !ctx.is_gmc_cluster
+        && !ctx.is_galaxy_collision
+        && !ctx.is_little_red_dot
+        && ctx.inner_companion_radius.is_none()
+        && ctx.star_mass <= 100.0
+        && ctx.sub_dt.abs() > 0.02
+    {
+        // Scale planet-planet softening with substep duration during high time-warp
+        // (e.g. 10k-1M warp with >300 bodies) so unresolved close approaches do not
+        // evaluate a near-singular 1/r^2 spike over weeks or months.
+        let eps = (0.08 * ctx.sub_dt.abs()).min(0.25);
+        softening_sq.max(eps * eps)
+    } else {
+        softening_sq
+    };
+
     let eval_acc = |(i, (acc_out, b)): (usize, (&mut DVec3, &PhysicsBodyEntry))| {
         *acc_out = compute_single_body_acc_with_companion(
             i,
@@ -263,7 +281,7 @@ fn compute_substep_accelerations(
             config,
             ctx.star_mass,
             ctx.star_index,
-            softening_sq,
+            warp_softening_sq,
             massive_data,
             tractor,
             ctx.is_little_red_dot,

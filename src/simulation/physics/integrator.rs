@@ -469,39 +469,42 @@ pub fn apply_pert_kick(
         return;
     }
 
-    // Gauss phase-averaging guard for extreme time warp (Wisdom-Holman step-size resonance):
-    // When a single substep (`sub_dt = 2 * |half_dt|`) exceeds half of a bound planet's Keplerian
-    // orbital period (`phase_frac > 0.5`, e.g. 10k–1M warp), applying instantaneous planet-planet
-    // accelerations over `half_dt` aliases conjunction forces and injects spurious Δv that flings
-    // planets out of the system. Substeps with `phase_frac <= 0.5` remain 100% unmodified symplectic.
+    // Gauss phase-averaging + close-encounter impulse guard for Kepler-split orbits:
+    // 1. When a single substep (`sub_dt = 2 * |half_dt|`) exceeds 35% of a bound planet's
+    //    Keplerian period (`phase_frac > 0.35`, e.g. 10k–1M warp), instantaneous planet-planet
+    //    accelerations alias conjunction forces and inject spurious Δv. Smoothly attenuate to 0
+    //    by `phase_frac >= 0.85`.
+    // 2. Cap any single planetary perturbation kick to a small fraction of circular velocity
+    //    (`0.01 * v_circ` when `phase_frac > 0.05`, `0.05 * v_circ` otherwise) so unresolved
+    //    close encounters cannot numerically slingshot planets out of the ecliptic plane.
     let r = (body.pos - star_pos).length();
     let mu = G_ASTRO * (star_mass + body.mass.max(0.0));
     let sub_dt_abs = 2.0 * half_dt.abs();
     let mut effective_half_dt = half_dt;
-    let mut is_aliased_warp = false;
+    let mut max_dv_frac: Option<f64> = None;
     if r > 1e-6 && mu > 1e-12 {
         let specific_energy = 0.5 * body.vel.length_squared() - mu / r;
         if specific_energy < -1e-9 {
             let a = (-mu / (2.0 * specific_energy)).clamp(1e-4, 50_000.0);
             let t_orb = 2.0 * std::f64::consts::PI * (a * a * a / mu).sqrt();
             let phase_frac = sub_dt_abs / t_orb.max(1e-9);
-            if phase_frac > 0.5 {
-                is_aliased_warp = true;
-                let attenuation = if phase_frac >= 1.0 {
+            if phase_frac > 0.35 {
+                let attenuation = if phase_frac >= 0.85 {
                     0.0
                 } else {
-                    let u = (phase_frac - 0.5) / 0.5;
+                    let u = (phase_frac - 0.35) / 0.50;
                     1.0 - u * u * (3.0 - 2.0 * u)
                 };
                 effective_half_dt = half_dt * attenuation;
             }
+            max_dv_frac = Some(if phase_frac > 0.05 { 0.01 } else { 0.05 });
         }
     }
 
     let dv = body.acc * effective_half_dt;
-    if is_aliased_warp && r > 1e-6 && mu > 1e-12 {
+    if let Some(frac) = max_dv_frac {
         let v_circ = (mu / r).sqrt();
-        let max_dv = 0.02 * v_circ;
+        let max_dv = frac * v_circ;
         let dv_len = dv.length();
         if dv_len > max_dv && dv_len.is_finite() {
             body.vel += dv * (max_dv / dv_len);

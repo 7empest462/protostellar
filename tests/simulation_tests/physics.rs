@@ -756,3 +756,82 @@ fn test_full_simulation_speed_7_stability() {
         census.kuiper_count
     );
 }
+
+#[test]
+fn test_crowded_solar_nebula_10k_warp_stays_coplanar_and_bound() {
+    use bevy::prelude::*;
+    use protostellar::simulation::resources::*;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.init_resource::<protostellar::game::phases::LateHeavyBombardmentState>();
+    app.add_plugins(protostellar::simulation::SimulationPlugin);
+    app.update();
+
+    app.world_mut()
+        .resource_mut::<protostellar::simulation::events::CosmicEventManager>()
+        .auto_hazards_enabled = false;
+
+    // 10k [6] warp in a >300-body SolarNebulaMmsn system (sub_dt ~ 0.31 yr when max_substeps=16):
+    // Earth and major planets must stay bound and coplanar without close-encounter vertical kicks.
+    app.world_mut().resource_mut::<TimeWarp>().multiplier = 10_000.0;
+    for _ in 0..80 {
+        app.update();
+    }
+
+    let (star_pos, star_vel, star_mass) = {
+        let mut sq = app
+            .world_mut()
+            .query_filtered::<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>();
+        sq.iter(app.world())
+            .next()
+            .map_or((DVec3::ZERO, DVec3::ZERO, 1.0), |(p, v, m)| (p.0, v.0, m.0))
+    };
+
+    let mut earth_checked = false;
+    let mut planets_checked = 0;
+    let mut high_inclination_planets = 0;
+
+    let mut q = app.world_mut().query::<(
+        &CelestialBody,
+        &SimPosition,
+        &SimVelocity,
+        Option<&SatelliteOf>,
+        Option<&CentralStar>,
+    )>();
+    for (body, pos, vel, sat, star) in q.iter(app.world()) {
+        if star.is_some() || sat.is_some() || !body.body_type.is_planet() {
+            continue;
+        }
+        let rel_p = pos.0 - star_pos;
+        let rel_v = vel.0 - star_vel;
+        let r = rel_p.length().max(1e-6);
+        let mu = 39.478_417_6 * star_mass.max(0.1);
+        let energy = 0.5 * rel_v.length_squared() - mu / r;
+        let sin_lat = (rel_p.y.abs() / r).clamp(0.0, 1.0);
+
+        planets_checked += 1;
+        if sin_lat > 0.35 {
+            high_inclination_planets += 1;
+        }
+
+        if body.name == "Earth" || body.name == "Proto-Earth" {
+            earth_checked = true;
+            assert!(
+                energy < 0.0 && (0.6..=1.6).contains(&r),
+                "Earth lost its orbit at 10k warp: r={r:.3} AU, energy={energy:.3}"
+            );
+            assert!(
+                sin_lat < 0.25,
+                "Earth was scattered out of the ecliptic at 10k warp: |y|/r={sin_lat:.3}"
+            );
+        }
+    }
+
+    assert!(earth_checked, "Earth must exist in SolarNebulaMmsn");
+    assert!(planets_checked >= 8, "Expected at least 8 planets");
+    assert!(
+        high_inclination_planets <= 2,
+        "Too many planets scattered vertically out of the ecliptic at 10k warp: {high_inclination_planets}/{planets_checked}"
+    );
+}
