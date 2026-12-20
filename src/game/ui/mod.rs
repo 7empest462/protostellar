@@ -30,6 +30,7 @@ pub mod modal_manager;
 pub mod navigation_panel;
 pub mod neighborhood_panel;
 pub mod observatory_panel;
+pub mod offscreen_target_indicator;
 pub mod onboarding;
 pub mod photo_mode;
 pub mod presets_panel;

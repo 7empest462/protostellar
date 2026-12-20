@@ -717,3 +717,65 @@ fn test_ux4_live_progress_readouts_laser_probe_and_moon_nucleation() {
         "Unexpected moon nucleation readout: {text}"
     );
 }
+
+#[test]
+fn test_ux5_offscreen_target_indicator_placement_and_distance() {
+    use protostellar::game::ui::offscreen_target_indicator::{
+        compute_offscreen_indicator_placement, format_offscreen_distance_au,
+    };
+
+    let viewport = Vec2::new(1280.0, 720.0);
+
+    // On-screen target returns None
+    assert_eq!(
+        compute_offscreen_indicator_placement(
+            viewport,
+            Some(Vec2::new(640.0, 360.0)),
+            true,
+            96.0,
+            78.0
+        ),
+        None
+    );
+
+    // Off-screen to the right pins to right edge with ▶
+    let right = compute_offscreen_indicator_placement(
+        viewport,
+        Some(Vec2::new(1800.0, 360.0)),
+        true,
+        96.0,
+        78.0,
+    )
+    .expect("Off-right target should produce indicator placement");
+    assert_eq!(right.arrow, "▶");
+    assert!((right.x_px - (1280.0 - 96.0)).abs() < 1.0);
+
+    // Off-screen above pins to top edge with ▲
+    let top = compute_offscreen_indicator_placement(
+        viewport,
+        Some(Vec2::new(640.0, -400.0)),
+        true,
+        96.0,
+        78.0,
+    )
+    .expect("Off-top target should produce indicator placement");
+    assert_eq!(top.arrow, "▲");
+    assert!((top.y_px - 78.0).abs() < 1.0);
+
+    // Behind-camera target flips direction toward opposite screen border
+    let behind = compute_offscreen_indicator_placement(
+        viewport,
+        Some(Vec2::new(1000.0, 360.0)),
+        false,
+        96.0,
+        78.0,
+    )
+    .expect("Behind-camera target should produce indicator placement");
+    assert_eq!(behind.arrow, "◀");
+    assert!((behind.x_px - 96.0).abs() < 1.0);
+
+    // Distance formatting
+    assert!(format_offscreen_distance_au(0.001).contains("km"));
+    assert_eq!(format_offscreen_distance_au(1.42), "1.42 AU");
+    assert_eq!(format_offscreen_distance_au(15000.0), "15.0k AU");
+}
