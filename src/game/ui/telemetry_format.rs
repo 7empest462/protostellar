@@ -948,7 +948,12 @@ pub fn format_primary_telemetry(
     } else {
         format!("{density_g_cm3:.2} g/cm3")
     };
-    let period_str = format_orbital_period_string(dist_au, body.body_type, primary_mass);
+    let period_str = super::inspector_telemetry::format_vis_viva_orbital_period_string(
+        pos,
+        vel,
+        body.body_type,
+        primary_mass,
+    );
 
     let spin_str = if let Some(spin) = opt_spin {
         format!(

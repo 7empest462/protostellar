@@ -84,24 +84,38 @@ fn sample_accretion_disk(
 
     let r_norm = max(r / r_inner, 0.8);
 
-    // A. Flux profile: plunge-region stress + outer fade
+    // A. Shakura-Sunyaev thin-disk flux profile: F(r) ~ r^-3 * (1 - sqrt(r_in / r))
     let stress_factor = smoothstep(r_shadow * 0.94, r_inner * 1.30, r);
     let outer_fade = 1.0 - smoothstep(r_outer * 0.65, r_outer, r);
-    var disk_flux = pow(max(r_norm, 1e-4), -2.5) * stress_factor * outer_fade;
+    let inner_zero = max(1.0 - sqrt(clamp(r_inner / max(r, r_inner), 0.0, 1.0)), 0.08);
+    var disk_flux = pow(max(r_norm, 1e-4), -3.0) * inner_zero * 4.5 * stress_factor * outer_fade;
 
-    // Peak flux normalization for chromatic mapping
-    let t_val = clamp((disk_flux / 0.8) * 1.4, 0.0, 1.0);
+    // B. Relativistic Keplerian velocity (using r_s = r_shadow / 2.598), gravitational redshift & Doppler shift
+    let r_s = r_shadow / 2.598;
+    let beta = clamp(sqrt(0.5 * r_s / max(r, r_s * 1.05)), 0.05, 0.62);
+    let gamma = 1.0 / sqrt(max(1.0 - beta * beta, 0.01));
+    let grav_redshift = sqrt(clamp(1.0 - r_s / max(r, r_s * 1.02), 0.05, 1.0));
 
-    // B. Multi-stop chromaticity: Deep IR Red -> Golden Amber -> Blazing Blue-White
+    let cos_theta = cos(phi) * sin_i;
+    let g_factor = grav_redshift / (gamma * (1.0 - beta * cos_theta));
+    let a_star = clamp(disk.spin_axis.w, -0.999, 0.999);
+    let spin_boost = 1.0 + max(a_star, 0.0) * 0.55;
+    let beaming = clamp(pow(g_factor, 3.5), 0.25, 3.8 * spin_boost);
+    result.doppler_factor = beaming;
+
+    // Peak flux normalization with Doppler temperature shift (T_obs = g * T_emit)
+    let t_shifted = clamp((disk_flux / 0.8) * 1.4 * clamp(g_factor, 0.45, 1.85), 0.0, 1.0);
+
+    // C. Multi-stop chromaticity: Deep IR Red -> Golden Amber -> Blazing Blue-White
     let col_outer = vec3<f32>(0.25, 0.02, 0.005);
     let col_mid   = vec3<f32>(1.00, 0.42, 0.05);
-    let col_inner = vec3<f32>(0.90, 0.95, 1.40);
+    let col_inner = vec3<f32>(0.78, 0.92, 1.45);
 
     var local_color: vec3<f32>;
-    if (t_val < 0.30) {
-        local_color = mix(col_outer, col_mid, t_val / 0.30);
+    if (t_shifted < 0.30) {
+        local_color = mix(col_outer, col_mid, t_shifted / 0.30);
     } else {
-        local_color = mix(col_mid, col_inner, (t_val - 0.30) / 0.70);
+        local_color = mix(col_mid, col_inner, (t_shifted - 0.30) / 0.70);
     }
 
     // Concentric Keplerian rings
@@ -115,17 +129,6 @@ fn sample_accretion_disk(
     let v_coord = shear_angle / (2.0 * 3.14159265);
     let turbulence_val = mri_turbulent_noise(vec2<f32>(u_coord * 4.0, v_coord * 8.0));
     let plasma_density = 0.6 + 0.7 * turbulence_val;
-
-    // C. Relativistic Keplerian velocity & Doppler beaming
-    let beta = clamp(sqrt(0.5 * r_shadow / max(r, r_shadow)), 0.05, 0.65);
-    let gamma = 1.0 / sqrt(max(1.0 - beta * beta, 0.01));
-
-    let cos_theta = cos(phi) * sin_i;
-    let doppler = 1.0 / (gamma * (1.0 - beta * cos_theta));
-    let a_star = clamp(disk.spin_axis.w, -0.999, 0.999);
-    let spin_boost = 1.0 + max(a_star, 0.0) * 0.65;
-    let beaming = clamp(pow(doppler, 1.8), 0.35, 3.2 * spin_boost);
-    result.doppler_factor = beaming;
 
     let base_intensity = 14.0;
     let accretion_rate = disk.cam_up_local.w;

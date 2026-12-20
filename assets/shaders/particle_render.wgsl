@@ -52,7 +52,10 @@ fn blackbody_color(temp_k: f32) -> vec3<f32> {
         b = clamp(138.5177312231 * log(x) - 305.0447927307, 0.0, 255.0);
     }
 
-    return vec3<f32>(r / 255.0, g / 255.0, b / 255.0);
+    // Decode sRGB blackbody fit into linear HDR space and fade out incandescence for cold dust (<800 K)
+    let linear_bb = pow(max(vec3<f32>(r / 255.0, g / 255.0, b / 255.0), vec3<f32>(0.0)), vec3<f32>(2.2));
+    let incand_fade = smoothstep(250.0, 900.0, temp_k);
+    return mix(vec3<f32>(0.42, 0.44, 0.48), linear_bb, incand_fade);
 }
 
 // Mirrors `Composition::visual_color_tint` + `calculate_particle_color` from `setup.rs`

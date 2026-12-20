@@ -181,8 +181,18 @@ pub fn calculate_jeans_escape(
 
     let lambda_esc = (G_SI * m_kg * mu_kg) / (BOLTZMANN_SI * t_exo * r_m);
 
-    // Smooth Jeans loss rate scaling across the lambda == 2.0 hydrodynamic blow-off transition
-    let base_rate = 0.05 * surface_pressure_bar.clamp(0.0, 100.0);
+    // Smooth Jeans loss rate scaled by surface area (R_p / R_earth)^2 and thermal velocity (T / 1000)^0.5
+    let area_scale = (r_planet_au / EARTH_RADIUS_AU).max(0.1).powi(2).min(200.0);
+    let vth_scale = (t_exo / 1000.0).sqrt().clamp(0.25, 8.0);
+    let eff_pressure = if surface_pressure_bar > 0.0 {
+        surface_pressure_bar.clamp(0.0, 100.0)
+    } else if m_planet_solar > 5.0 * EARTH_MASS_SOLAR {
+        // Fallback envelope pressure for giant planets without VolatileInventory
+        50.0
+    } else {
+        0.0
+    };
+    let base_rate = 0.05 * eff_pressure * area_scale * vth_scale;
     let loss_rate_m_earth_per_myr = if lambda_esc < 2.0 {
         // Hydrodynamic blow-off
         base_rate

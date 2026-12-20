@@ -466,3 +466,38 @@ pub fn append_circumplanetary_nucleation_telemetry(
     };
     let _ = write!(text, "\n• Moon Nucleation: {status}");
 }
+
+/// Computes Keplerian orbital period from the vis-viva semi-major axis `a`
+/// (`1/a = 2/r - v^2/mu`) so eccentric orbits report a constant physical period.
+#[must_use]
+pub fn format_vis_viva_orbital_period_string(
+    rel_pos: bevy::math::DVec3,
+    rel_vel: bevy::math::DVec3,
+    body_type: crate::simulation::components::BodyType,
+    primary_mass: f64,
+) -> String {
+    if body_type.is_star_or_remnant() || !rel_pos.is_finite() || !rel_vel.is_finite() {
+        return String::new();
+    }
+    let r = rel_pos.length();
+    if r <= 1e-5 {
+        return String::new();
+    }
+    let mu = crate::utils::constants::G_ASTRO * primary_mass.max(1e-8);
+    let specific_energy = 0.5 * rel_vel.length_squared() - mu / r;
+    if specific_energy >= -1e-9 {
+        return " | Orbit: Unbound".to_string();
+    }
+    let a = (-mu / (2.0 * specific_energy)).clamp(1e-5, 1e6);
+    let p_yr = a.powf(1.5) / primary_mass.max(1e-8).sqrt();
+    if p_yr >= 1.0 {
+        format!(" | Period: {p_yr:.2} yr")
+    } else {
+        let days = p_yr * 365.25;
+        if days >= 1.0 {
+            format!(" | Period: {days:.1} days")
+        } else {
+            format!(" | Period: {:.1} hrs", days * 24.0)
+        }
+    }
+}

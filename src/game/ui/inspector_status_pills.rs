@@ -80,11 +80,41 @@ fn star_status_pill(body_type: BodyType) -> StatusPillSpec {
             border: Color::srgb(0.86, 0.45, 1.0),
             text: Color::srgb(0.95, 0.82, 1.0),
         },
+        BodyType::QuasiStar => StatusPillSpec {
+            label: "🌑 Quasi-Star (BH Seed)",
+            bg: Color::srgba(0.24, 0.08, 0.22, 0.92),
+            border: Color::srgb(0.95, 0.48, 0.92),
+            text: Color::srgb(1.0, 0.86, 0.98),
+        },
+        BodyType::QuarkStar => StatusPillSpec {
+            label: "💎 Strange Quark Star",
+            bg: Color::srgba(0.10, 0.14, 0.30, 0.92),
+            border: Color::srgb(0.58, 0.72, 1.0),
+            text: Color::srgb(0.86, 0.92, 1.0),
+        },
         BodyType::Pulsar | BodyType::Magnetar | BodyType::NeutronStar => StatusPillSpec {
             label: "⚡ Relativistic Remnant",
             bg: Color::srgba(0.06, 0.16, 0.28, 0.92),
             border: Color::srgb(0.42, 0.92, 1.0),
             text: Color::srgb(0.82, 0.96, 1.0),
+        },
+        BodyType::WhiteDwarf => StatusPillSpec {
+            label: "⚪ White Dwarf",
+            bg: Color::srgba(0.14, 0.18, 0.24, 0.92),
+            border: Color::srgb(0.80, 0.90, 1.0),
+            text: Color::srgb(0.92, 0.96, 1.0),
+        },
+        BodyType::BlackDwarf => StatusPillSpec {
+            label: "🪨 Black Dwarf",
+            bg: Color::srgba(0.08, 0.09, 0.12, 0.92),
+            border: Color::srgb(0.46, 0.52, 0.62),
+            text: Color::srgb(0.76, 0.82, 0.90),
+        },
+        BodyType::BrownDwarf => StatusPillSpec {
+            label: "🟤 Brown Dwarf",
+            bg: Color::srgba(0.22, 0.11, 0.08, 0.92),
+            border: Color::srgb(0.82, 0.44, 0.30),
+            text: Color::srgb(0.96, 0.78, 0.70),
         },
         BodyType::Protostar => StatusPillSpec {
             label: "✨ Accreting Protostar",
@@ -97,6 +127,24 @@ fn star_status_pill(body_type: BodyType) -> StatusPillSpec {
             bg: Color::srgba(0.28, 0.08, 0.06, 0.92),
             border: Color::srgb(1.0, 0.42, 0.30),
             text: Color::srgb(1.0, 0.82, 0.74),
+        },
+        BodyType::RedSupergiant => StatusPillSpec {
+            label: "🔥 Red Supergiant",
+            bg: Color::srgba(0.32, 0.07, 0.05, 0.92),
+            border: Color::srgb(1.0, 0.36, 0.22),
+            text: Color::srgb(1.0, 0.80, 0.70),
+        },
+        BodyType::BlueSupergiant => StatusPillSpec {
+            label: "💠 Blue Supergiant",
+            bg: Color::srgba(0.06, 0.16, 0.32, 0.92),
+            border: Color::srgb(0.45, 0.78, 1.0),
+            text: Color::srgb(0.84, 0.94, 1.0),
+        },
+        BodyType::WolfRayet => StatusPillSpec {
+            label: "🌟 Wolf-Rayet Star",
+            bg: Color::srgba(0.10, 0.12, 0.32, 0.92),
+            border: Color::srgb(0.62, 0.74, 1.0),
+            text: Color::srgb(0.88, 0.92, 1.0),
         },
         _ => StatusPillSpec {
             label: "☀️ Main Sequence Star",

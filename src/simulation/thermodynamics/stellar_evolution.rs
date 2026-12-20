@@ -101,11 +101,25 @@ fn step_main_sequence_evolution(
             25_000.0,
             (SOLAR_RADIUS_AU * mass.0.powf(0.8)).clamp(0.05, 0.25),
         ),
-        _ => (
-            mass.0.powf(3.5),
-            (5778.0 * mass.0.powf(0.505)).clamp(1800.0, 50_000.0),
-            (SOLAR_RADIUS_AU * mass.0.powf(0.8)).clamp(0.001, 0.12),
-        ),
+        _ => {
+            let m = mass.0.max(0.01);
+            // Piecewise main-sequence mass-luminosity relation (L in L_sun)
+            let target_l = if m < 0.43 {
+                0.23 * m.powf(2.3)
+            } else if m < 2.0 {
+                m.powf(4.0)
+            } else if m < 55.0 {
+                1.4 * m.powf(3.5)
+            } else {
+                32_000.0 * m
+            };
+            let target_r = (SOLAR_RADIUS_AU * m.powf(0.8)).clamp(0.0005, 0.12);
+            let r_solar = (target_r / SOLAR_RADIUS_AU).max(0.05);
+            // Derive T_eff self-consistently from Stefan-Boltzmann: L = R^2 * (T/5778)^4
+            let target_t =
+                (5778.0 * (target_l / (r_solar * r_solar)).powf(0.25)).clamp(1800.0, 55_000.0);
+            (target_l, target_t, target_r)
+        }
     };
     lum.0 += (target_lum - lum.0) * k;
     temp.0 += (target_temp - temp.0) * k;

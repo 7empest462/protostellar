@@ -962,7 +962,6 @@ pub(super) fn update_body_biosphere(
     };
 
     let habitability = temp_score * water_score * shield_score * atm_score;
-
     if let Some(bio) = opt_bio {
         bio.habitability_score = habitability;
         if habitability >= 0.35 {
@@ -979,21 +978,22 @@ pub(super) fn update_body_biosphere(
         } else {
             bio.biomass_coverage_frac = (bio.biomass_coverage_frac - 0.02 * dt_yr as f32).max(0.0);
         }
-        bio.oxygen_fraction = (bio.biomass_coverage_frac * 0.24).clamp(0.0, 0.21);
+        if bio.oxygen_fraction <= 1e-4 && bio.biomass_coverage_frac > 0.01 {
+            bio.oxygen_fraction = (bio.biomass_coverage_frac * 0.24).clamp(0.0, 0.21);
+        }
         if star_temp > 100.0 {
             bio.flora_pigment = FloraPigmentClass::from_star_temperature(star_temp);
         }
-        if bio.biomass_coverage_frac > 0.02 {
-            let spectral_biolum = match bio.flora_pigment {
-                FloraPigmentClass::RedDwarfCrimson => 0.85,
-                FloraPigmentClass::OrangeDwarfCarotenoid => 0.55,
-                FloraPigmentClass::HighUvIndigo => 0.90,
-                FloraPigmentClass::SolarChlorophyll => 0.35,
-            };
-            bio.bioluminescence_intensity =
-                (bio.biomass_coverage_frac * spectral_biolum).clamp(0.0, 1.0);
+        let spectral_biolum = match bio.flora_pigment {
+            FloraPigmentClass::RedDwarfCrimson => 0.85,
+            FloraPigmentClass::OrangeDwarfCarotenoid => 0.55,
+            FloraPigmentClass::HighUvIndigo => 0.90,
+            FloraPigmentClass::SolarChlorophyll => 0.35,
+        };
+        bio.bioluminescence_intensity = if bio.biomass_coverage_frac > 0.02 {
+            (bio.biomass_coverage_frac * spectral_biolum).clamp(0.0, 1.0)
         } else {
-            bio.bioluminescence_intensity = 0.0;
-        }
+            0.0
+        };
     }
 }

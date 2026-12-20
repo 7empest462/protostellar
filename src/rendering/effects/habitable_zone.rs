@@ -71,7 +71,13 @@ pub fn draw_circumstellar_habitable_zone_and_frost_lines(
     }
 
     let lum = compute_effective_luminosity(star_mass_solar, opt_lum, opt_temp, opt_rad);
-    let scale = lum.sqrt();
+    // Kopparapu et al. (2013) spectral-type correction: cooler M-dwarf IR shifts HZ outward
+    // relative to pure sqrt(L); hotter F-star UV/blue shifts HZ slightly inward.
+    let t_eff = opt_temp.map_or(5778.0_f32, |t| (t.0 as f32).clamp(2600.0, 7200.0));
+    let t_diff = t_eff - 5780.0;
+    let s_eff_runaway = (1.107 + 1.332e-4 * t_diff + 1.580e-8 * t_diff * t_diff).clamp(0.45, 2.2);
+    let spectral_scale = (1.107 / s_eff_runaway).sqrt().clamp(0.75, 1.45);
+    let scale = lum.sqrt() * spectral_scale;
 
     let ring_rot = Quat::from_rotation_x(FRAC_PI_2);
 

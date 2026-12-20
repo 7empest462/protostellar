@@ -560,6 +560,29 @@ pub struct HudDomainQueries<'w, 's> {
     pub swarm: Option<Res<'w, crate::rendering::particle_swarm::ParticleSwarmData>>,
 }
 
+fn resolve_inspector_primary_frame(
+    body: &CelestialBody,
+    pos: bevy::math::DVec3,
+    vel: bevy::math::DVec3,
+    opt_sat: Option<&SatelliteOf>,
+    bodies_query: &HudBodiesQuery,
+    phase_mgr: &PhaseManager,
+) -> (bevy::math::DVec3, bevy::math::DVec3, f64) {
+    if let Some(sat) = opt_sat
+        && let Ok(((p_pos, p_vel, p_mass, ..), _)) = bodies_query.get(sat.parent)
+    {
+        return (pos - p_pos.0, vel - p_vel.0, p_mass.0);
+    }
+    if !body.body_type.is_star_or_remnant()
+        && let Some(((s_pos, s_vel, s_mass, ..), _)) = bodies_query
+            .iter()
+            .find(|((_, _, _, _, _, _, b, _), _)| b.body_type.is_star_or_remnant())
+    {
+        return (pos - s_pos.0, vel - s_vel.0, s_mass.0);
+    }
+    (pos, vel, phase_mgr.star_mass)
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Telemetry inspector requires full access to celestial body components and configuration state"
@@ -598,12 +621,8 @@ fn update_inspector_body_telemetry(
         return;
     };
 
-    let (rel_pos, rel_vel, primary_mass) = opt_sat
-        .and_then(|sat| bodies_query.get(sat.parent).ok())
-        .map_or(
-            (pos.0, vel.0, phase_mgr.star_mass),
-            |((p_pos, p_vel, p_mass, ..), _)| (pos.0 - p_pos.0, vel.0 - p_vel.0, p_mass.0),
-        );
+    let (rel_pos, rel_vel, primary_mass) =
+        resolve_inspector_primary_frame(body, pos.0, vel.0, opt_sat, bodies_query, phase_mgr);
 
     let env_str = format_body_environment_telemetry(
         opt_diff,

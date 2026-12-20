@@ -686,7 +686,7 @@ pub fn gmc_dynamical_friction_acc(
 
             // Also damp radial velocity slightly to prevent excessive slingshotting if it misses the exact center
             if v_radial < 0.0 {
-                a_tot += r_hat * (v_radial * 0.02);
+                a_tot -= r_hat * (v_radial * 0.02);
             }
         }
 
@@ -774,8 +774,10 @@ pub fn gmc_spiral_density_wave_acc(pos: DVec3, elapsed_years: f64) -> DVec3 {
     let a_0 = -(G_ASTRO * 950.0 * smooth_t); // Negative so particles fall into the visual arms
     let phi_amp = a_0 * radial_profile * sech2_y;
 
-    // Derivative d(radial_profile)/dr:
-    let d_rad_prof = (1.0 - u * u) / (r_scale * (1.0 + u * u).powi(2)) - radial_profile / r_disk;
+    // Derivative d(radial_profile)/dr including the exp(-r_cyl / r_disk) product-rule factor:
+    let exp_disk = (-r_cyl / r_disk).exp();
+    let d_rad_prof =
+        exp_disk * (1.0 - u * u) / (r_scale * (1.0 + u * u).powi(2)) - radial_profile / r_disk;
     let d_phi_dr = a_0 * sech2_y * (d_rad_prof * cos_xi + radial_profile * sin_xi * (k / r_cyl));
 
     // (1 / R) * dPhi/dphi = - (m / R) * phi_amp * sin(xi)

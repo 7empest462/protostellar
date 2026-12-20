@@ -568,9 +568,21 @@ pub fn update_hover_card_ui(
     let subhead_str = format!("[ {} ]", resolve_body_type_label(body.body_type));
     let (rel_pos, rel_vel) = opt_satellite
         .and_then(|sat| bodies_query.get(sat.parent).ok())
-        .map_or((pos.0, vel.0), |(p_pos, p_vel, ..)| {
-            (pos.0 - p_pos.0, vel.0 - p_vel.0)
-        });
+        .map_or_else(
+            || {
+                if body.body_type.is_star_or_remnant() {
+                    (pos.0, vel.0)
+                } else {
+                    bodies_query
+                        .iter()
+                        .find(|(_, _, _, _, _, _, b, ..)| b.body_type.is_star_or_remnant())
+                        .map_or((pos.0, vel.0), |(s_pos, s_vel, ..)| {
+                            (pos.0 - s_pos.0, vel.0 - s_vel.0)
+                        })
+                }
+            },
+            |(p_pos, p_vel, ..)| (pos.0 - p_pos.0, vel.0 - p_vel.0),
+        );
     let metrics_str = format_hover_metrics(rel_pos, rel_vel, mass.0, rad.0, temp.0);
     let mut badges_str = collect_hover_badges(
         opt_climate,

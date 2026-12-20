@@ -667,9 +667,12 @@ pub fn update_biosphere_evolution_system(
 
         // Feed evolving biosphere back into BiosphereState, CarbonSilicateCycleState, and CivilizationState.
         if evo.dominant_era != BiosphereEra::Abiotic {
+            let cov_relax = (1.0 - (-0.08 * dt_myr.max(0.01) * 100.0).exp()).clamp(0.01, 0.25);
             let target_cov = (evo.net_primary_productivity * 0.55).clamp(0.01, 0.95);
-            bio.biomass_coverage_frac += (target_cov - bio.biomass_coverage_frac) * 0.08;
-            bio.oxygen_fraction = evo.biogenic_o2_bar.clamp(0.0, 0.45);
+            bio.biomass_coverage_frac += (target_cov - bio.biomass_coverage_frac) * cov_relax;
+            // Convert biogenic O2 partial pressure (bar) into atmospheric mole fraction (0..=0.45)
+            let total_p_bar = opt_vol.map_or(1.0, |v| v.atmospheric_pressure_bar).max(0.2);
+            bio.oxygen_fraction = (evo.biogenic_o2_bar / total_p_bar).clamp(0.0, 0.45);
         }
         if let Some(mut cycle) = opt_cycle {
             // Biological carbon pump: high photosynthetic productivity draws down excess CO2.

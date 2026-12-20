@@ -461,7 +461,7 @@ fn test_warm_low_gravity_moon_loses_transient_steam_to_space() {
         ))
         .id();
 
-    app.world_mut().resource_mut::<SimTime>().current_dt_yr = 250_000.0;
+    app.world_mut().resource_mut::<SimTime>().current_dt_yr = 1_000_000.0;
     app.add_systems(Update, update_atmospheric_escape_evolution);
     app.update();
 
