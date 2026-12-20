@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 
 use crate::rendering::effects::megastructures::DysonSwarm;
-use crate::simulation::components::celestial::CentralStar;
+use crate::simulation::components::celestial::{CentralStar, Temperature};
 use crate::simulation::components::planetary::{ClimateRegime, PlanetaryClimate};
 use crate::simulation::economy::{DysonPowerBeam, RingworldSegments, SpaceElevator};
 use crate::simulation::resources::{SimTime, TimeWarp};
@@ -127,6 +127,7 @@ type CivDemographicsQuery<'w, 's> = Query<
     's,
     (
         &'static mut CivilizationState,
+        Option<&'static mut Temperature>,
         Option<&'static mut PlanetaryClimate>,
         Option<&'static mut SpaceElevator>,
     ),
@@ -221,7 +222,7 @@ pub fn step_civilization_demographics_and_climate_system(
         },
     );
 
-    for (mut civ, mut opt_climate, mut opt_elevator) in &mut civs {
+    for (mut civ, mut opt_temp, mut opt_climate, mut opt_elevator) in &mut civs {
         let has_elevator = opt_elevator.is_some();
         let budget = compute_energy_budget(&civ, has_elevator, ring_segments, dyson_frac, has_beam);
         civ.energy_production_tw = budget.production_tw;
@@ -253,6 +254,9 @@ pub fn step_civilization_demographics_and_climate_system(
         {
             climate.surface_temperature_k =
                 (climate.surface_temperature_k + delta_gh).clamp(40.0, 1200.0);
+            if let Some(ref mut temp) = opt_temp {
+                temp.0 = f64::from(climate.surface_temperature_k);
+            }
             if climate.surface_temperature_k > 350.0
                 && climate.climate_regime == ClimateRegime::TemperateHabitable
             {

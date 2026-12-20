@@ -182,7 +182,11 @@ pub fn update_kozai_lidov_evolution(
     mut perturber_snapshots_buf: Local<Vec<(Entity, String, DVec3, DVec3, f64)>>,
     mut perturber_index_buf: Local<rustc_hash::FxHashMap<Entity, usize>>,
 ) {
-    if !config.enable_kozai_lidov || (time_warp.is_paused && !time_warp.step_once) {
+    if !config.enable_kozai_lidov
+        || (time_warp.is_paused && !time_warp.step_once)
+        || time_warp.is_reversed
+        || sim_time.current_dt_yr < 0.0
+    {
         return;
     }
 
@@ -320,7 +324,11 @@ fn evolve_body_resonance(
         return;
     };
 
-    if orb_out.eccentricity >= 0.99 || !orb_out.semi_major_axis.is_finite() {
+    if orb_in.semi_major_axis <= 0.0
+        || !orb_in.semi_major_axis.is_finite()
+        || orb_out.eccentricity >= 0.99
+        || !orb_out.semi_major_axis.is_finite()
+    {
         state.is_in_resonance = false;
         state.regime = KozaiRegime::Inactive;
         state.perturber_entity = None;
@@ -546,20 +554,7 @@ fn apply_secular_evolution_and_tides(
         state.mutual_inclination_deg = new_i.to_degrees();
     }
 
-    // Couple with high-eccentricity tidal dissipation if enabled (update_tidal_evolution runs next)
-    if config.enable_tidal_circularization
-        && let Some(ref mut tide) = opt_tide
-        && new_e > 0.4
-    {
-        let one_minus_e2 = (1.0 - new_e * new_e).max(0.01);
-        let tidal_boost = ((1.0 + 3.75 * new_e * new_e) / one_minus_e2.powf(7.5)).clamp(1.0, 1e5);
-        tide.tidal_heating_power_watts = (tide.tidal_heating_power_watts * tidal_boost).min(1e24);
-        tide.tidal_heating_flux_w_m2 = crate::simulation::tides::calculate_tidal_heat_flux(
-            tide.tidal_heating_power_watts,
-            rad_au,
-        );
-        let boosted_decay =
-            (tide.circularization_rate_per_myr.abs() * tidal_boost.min(1e4)).clamp(1e-2, 1e4);
-        tide.circularization_rate_per_myr = -boosted_decay;
-    }
+    // High-eccentricity tidal heating boost is applied cleanly in tides::systems::compute_kozai_tidal_boost;
+    // do not compound `tidal_heating_power_watts` in place each frame here.
+    let _ = (new_e, rad_au, &mut opt_tide);
 }

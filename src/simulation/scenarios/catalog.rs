@@ -723,6 +723,26 @@ fn resolve_catalog_spawn_kinematics(
     }
 }
 
+fn initial_catalog_stellar_phase(
+    body_type: BodyType,
+) -> crate::simulation::components::StellarEvolutionPhase {
+    match body_type {
+        BodyType::RedGiant => crate::simulation::components::StellarEvolutionPhase::RedGiantBranch,
+        BodyType::RedSupergiant | BodyType::BlueSupergiant => {
+            crate::simulation::components::StellarEvolutionPhase::RedSupergiantBranch
+        }
+        BodyType::WhiteDwarf => crate::simulation::components::StellarEvolutionPhase::WhiteDwarf,
+        BodyType::BlackHole => {
+            crate::simulation::components::StellarEvolutionPhase::BlackHoleRemnant
+        }
+        BodyType::NeutronStar | BodyType::Pulsar => {
+            crate::simulation::components::StellarEvolutionPhase::NeutronStarPulsar
+        }
+        BodyType::Magnetar => crate::simulation::components::StellarEvolutionPhase::MagnetarRemnant,
+        _ => crate::simulation::components::StellarEvolutionPhase::MainSequence,
+    }
+}
+
 /// Spawns requested real-world catalog bodies into heliocentric orbit, moon orbit around the
 /// selected world, or on a direct collision trajectory toward the selected world.
 #[allow(
@@ -793,13 +813,17 @@ pub fn handle_spawn_catalog_object_events_system(
         }
 
         if spec.body_type.is_star_or_remnant() {
+            let initial_phase = initial_catalog_stellar_phase(spec.body_type);
             cmd.insert((
                 Luminosity(spec.mass_solar().powf(3.5).clamp(0.001, 1.0e5)),
                 IgnitionState {
                     is_ignited: true,
                     ..Default::default()
                 },
-                StellarEvolutionState::default(),
+                StellarEvolutionState {
+                    phase: initial_phase,
+                    ..Default::default()
+                },
             ));
             match spec.body_type {
                 BodyType::Pulsar => {

@@ -41,6 +41,11 @@ pub struct CampaignLaunchReset<'w, 's> {
     event_log: Option<ResMut<'w, crate::game::ui::types::CosmicEventLog>>,
     scenario_state: Option<ResMut<'w, crate::simulation::scenarios::ActiveScenarioState>>,
     observatory: Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
+    extra_resets: (
+        Option<ResMut<'w, crate::simulation::biology::CivilizationNetwork>>,
+        Option<ResMut<'w, crate::simulation::scenarios::ClusterEvolutionState>>,
+        Option<ResMut<'w, crate::simulation::scenarios::StellarNeighborhoodState>>,
+    ),
 }
 
 fn clear_campaign_world_and_pools(
@@ -82,6 +87,15 @@ fn clear_campaign_world_and_pools(
     if let Some(obs) = reset.observatory.as_deref_mut() {
         *obs = crate::simulation::observatory::ObservatoryState::default();
     }
+    if let Some(civ_net) = reset.extra_resets.0.as_deref_mut() {
+        *civ_net = crate::simulation::biology::CivilizationNetwork::default();
+    }
+    if let Some(cluster_evo) = reset.extra_resets.1.as_deref_mut() {
+        *cluster_evo = crate::simulation::scenarios::ClusterEvolutionState::default();
+    }
+    if let Some(neighborhood) = reset.extra_resets.2.as_deref_mut() {
+        *neighborhood = crate::simulation::scenarios::StellarNeighborhoodState::default();
+    }
 }
 
 fn sync_campaign_swarm_and_camera(
@@ -116,9 +130,17 @@ fn sync_campaign_swarm_and_camera(
     if let Some(scenario) = reset.scenario_state.as_deref_mut() {
         scenario.scenario_time_years = 0.0;
         scenario.migration_active = false;
-        if mission_id == CampaignMissionId::SolarTwilight {
-            scenario.current_preset = crate::simulation::scenarios::ScenarioPreset::DyingSunExodus;
-        }
+        scenario.current_preset = match mission_id {
+            CampaignMissionId::SolarTwilight => {
+                crate::simulation::scenarios::ScenarioPreset::DyingSunExodus
+            }
+            CampaignMissionId::Exodus
+            | CampaignMissionId::TheGrandTour
+            | CampaignMissionId::GenesisWorld
+            | CampaignMissionId::TheStellarForge => {
+                crate::simulation::scenarios::ScenarioPreset::SolarNebulaMmsn
+            }
+        };
     }
     if let Some(mut cam) = reset.camera_query.iter_mut().next() {
         cam.surface_horizon_mode = false;

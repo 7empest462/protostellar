@@ -186,14 +186,14 @@ pub fn update_moon_system_dynamics_system(
         ),
         Without<SatelliteOf>,
     >,
-    mut moons: Query<(
+    moons: Query<(
         Entity,
         &CelestialBody,
         &Mass,
         &Radius,
-        &mut SimPosition,
-        &mut SimVelocity,
-        &mut SatelliteOf,
+        &SimPosition,
+        &SimVelocity,
+        &SatelliteOf,
     )>,
 ) {
     if time_warp
@@ -212,27 +212,22 @@ pub fn update_moon_system_dynamics_system(
     // 1. Tidal migration & group moons by host for resonance & eclipse checks
     let mut by_host: rustc_hash::FxHashMap<Entity, Vec<(String, f64, DVec3, f64)>> =
         rustc_hash::FxHashMap::default();
-    for (_ent, body, mass, rad, mut pos, mut vel, mut sat) in &mut moons {
-        if let Ok((_, host_body, host_mass, host_rad, host_pos, host_vel, opt_spin)) =
+    for (_ent, body, mass, rad, pos, vel, sat) in &moons {
+        if let Ok((_, host_body, host_mass, host_rad, host_pos, _host_vel, opt_spin)) =
             hosts.get(sat.parent)
         {
             if host_body.body_type.is_star_or_remnant() {
                 continue;
             }
-            let period_days = apply_moon_tidal_step(
-                host_body.body_type,
-                host_mass.0,
-                host_rad.0,
-                host_pos.0,
-                host_vel.0,
-                opt_spin,
-                mass.0,
-                &mut pos.0,
-                &mut vel.0,
-                &mut sat,
-                dt_yr,
-                &mut moon_state.cumulative_migration_au,
-            );
+            // Tidal migration (da/dt) with host spin conservation runs in tides::systems;
+            // here we only evaluate orbital period for Laplace resonance & mutual eclipses.
+            let _ = (mass, vel, opt_spin);
+            let mu = crate::utils::constants::G_ASTRO * host_mass.0.max(1e-12);
+            let a = sat
+                .semi_major_axis_au
+                .max((pos.0 - host_pos.0).length())
+                .max(1e-5);
+            let period_days = (2.0 * std::f64::consts::PI * (a * a * a / mu).sqrt()) * 365.25;
 
             // Check moon-on-planet eclipse
             if let Some(depth) =
@@ -318,64 +313,4 @@ fn record_eclipse(
     if state.recent_eclipses.len() > 8 {
         state.recent_eclipses.remove(0);
     }
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Updates moon Keplerian state and tidal migration metrics in a single coherent step"
-)]
-fn apply_moon_tidal_step(
-    host_type: crate::simulation::components::celestial::BodyType,
-    host_mass: f64,
-    host_rad: f64,
-    host_pos: DVec3,
-    host_vel: DVec3,
-    opt_spin: Option<&SpinState>,
-    moon_mass: f64,
-    moon_pos: &mut DVec3,
-    moon_vel: &mut DVec3,
-    sat: &mut SatelliteOf,
-    dt_yr: f64,
-    cumulative_migration_au: &mut f64,
-) -> f64 {
-    let mu = G_ASTRO * (host_mass + moon_mass).max(1e-12);
-    let a_old = sat.semi_major_axis_au.max(host_rad * 1.2);
-    let period_yr = std::f64::consts::TAU * (a_old * a_old * a_old / mu).sqrt();
-    let period_days = period_yr * 365.25;
-    let host_spin_faster = opt_spin.is_none_or(|s| {
-        s.axial_tilt_degrees < 90.0
-            && s.rotation_period_hours > 0.0
-            && (s.rotation_period_hours / 24.0) < period_days
-    });
-    let k2_over_q = if matches!(
-        host_type,
-        crate::simulation::components::celestial::BodyType::GasGiant
-            | crate::simulation::components::celestial::BodyType::IceGiant
-    ) {
-        4.0e-5
-    } else {
-        0.025
-    };
-    let da_dt = compute_tidal_migration_da_dt(
-        a_old,
-        host_mass,
-        moon_mass,
-        host_rad,
-        host_spin_faster,
-        k2_over_q,
-    );
-    let da = (da_dt * dt_yr).clamp(-a_old * 1.0e-4, a_old * 1.0e-4);
-    let a_new = (a_old + da).max(host_rad * 1.15);
-    let scale = a_new / a_old;
-    if (scale - 1.0).abs() > 1e-12 {
-        let rel_pos = *moon_pos - host_pos;
-        let rel_vel = *moon_vel - host_vel;
-        *moon_pos = host_pos + rel_pos * scale;
-        *moon_vel = host_vel + rel_vel / scale.sqrt();
-        sat.semi_major_axis_au = a_new;
-        sat.orbital_period_years =
-            (std::f64::consts::TAU * (a_new * a_new * a_new / mu).sqrt()).max(1e-6);
-    }
-    *cumulative_migration_au += (a_new - a_old).abs();
-    period_days
 }

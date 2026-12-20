@@ -182,6 +182,34 @@ pub fn step_spacecraft_degradation(
     dt_yr: f64,
     mode: SpacecraftFailureMode,
 ) {
+    step_spacecraft_degradation_with_roll(
+        health,
+        probe_type,
+        status,
+        mounted_instruments,
+        env,
+        dt_yr,
+        mode,
+        true,
+    );
+}
+
+/// Steps hardware degradation with explicit control over whether the micrometeoroid roll runs
+/// (prevents firing the same `step_bucket` hash on 30 consecutive frames).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Degradation model evaluates radiation, thermal, dust, aging, and strike roll"
+)]
+pub fn step_spacecraft_degradation_with_roll(
+    health: &mut SpacecraftHealthState,
+    probe_type: ProbeType,
+    status: ProbeStatus,
+    mounted_instruments: &[ProbeInstrument],
+    env: &SpacecraftEnvironmentContext,
+    dt_yr: f64,
+    mode: SpacecraftFailureMode,
+    roll_micrometeoroid: bool,
+) {
     if mode == SpacecraftFailureMode::Relaxed || !dt_yr.is_finite() || dt_yr <= 0.0 {
         return;
     }
@@ -247,27 +275,29 @@ pub fn step_spacecraft_degradation(
         health.record_fault(format!("{code} OFFLINE (Degraded)"));
     }
 
-    // 5. Deterministic micrometeoroid strike check (low probability per year, higher in Harsh).
-    let hit_hash = mix_u64(
-        (env.probe_id as u64)
-            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            .wrapping_add(env.step_bucket.wrapping_mul(0xBF58_476D_1CE4_E5B9)),
-    );
-    let roll = (hit_hash as f64) / (u64::MAX as f64);
-    let strike_prob = (0.045 * dt_eff * mult).clamp(0.0, 0.25);
-    if roll < strike_prob {
-        health.micrometeoroid_hits = health.micrometeoroid_hits.saturating_add(1);
-        let dmg = (6.0 + ((hit_hash >> 12) % 9) as f32) * (mult.min(1.8) as f32);
-        if !health.instrument_health.is_empty() && (hit_hash & 1) == 1 {
-            let idx = ((hit_hash >> 4) as usize) % health.instrument_health.len();
-            if let Some((inst, h)) = health.instrument_health.get_mut(idx) {
-                *h = (*h - dmg).max(0.0);
-                let code = inst.short_code();
-                health.record_fault(format!("Micrometeoroid hit {code} (-{dmg:.0}%)"));
+    // 5. Deterministic micrometeoroid strike check (rolled once per bucket to prevent 30-frame bursts).
+    if roll_micrometeoroid {
+        let hit_hash = mix_u64(
+            (env.probe_id as u64)
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                .wrapping_add(env.step_bucket.wrapping_mul(0xBF58_476D_1CE4_E5B9)),
+        );
+        let roll = (hit_hash as f64) / (u64::MAX as f64);
+        let strike_prob = (0.045 * dt_eff * mult).clamp(0.0, 0.25);
+        if roll < strike_prob {
+            health.micrometeoroid_hits = health.micrometeoroid_hits.saturating_add(1);
+            let dmg = (6.0 + ((hit_hash >> 12) % 9) as f32) * (mult.min(1.8) as f32);
+            if !health.instrument_health.is_empty() && (hit_hash & 1) == 1 {
+                let idx = ((hit_hash >> 4) as usize) % health.instrument_health.len();
+                if let Some((inst, h)) = health.instrument_health.get_mut(idx) {
+                    *h = (*h - dmg).max(0.0);
+                    let code = inst.short_code();
+                    health.record_fault(format!("Micrometeoroid hit {code} (-{dmg:.0}%)"));
+                }
+            } else {
+                health.bus_integrity_pct = (health.bus_integrity_pct - dmg).max(0.0);
+                health.record_fault(format!("Micrometeoroid hull hit (-{dmg:.0}%)"));
             }
-        } else {
-            health.bus_integrity_pct = (health.bus_integrity_pct - dmg).max(0.0);
-            health.record_fault(format!("Micrometeoroid hull hit (-{dmg:.0}%)"));
         }
     }
 
@@ -369,14 +399,21 @@ pub fn update_spacecraft_degradation_system(
     let star_pos = stars.iter().next().map_or(DVec3::ZERO, |p| p.0);
 
     for (mut probe, pos, opt_fc) in &mut probes {
-        let (target_temp_k, target_pressure_bar, in_giant_belt) = opt_fc
-            .and_then(|fc| targets.get(fc.target_entity).ok())
-            .map_or((220.0, 0.0, false), |(body, opt_clim, opt_vol)| {
-                let temp = opt_clim.map_or(220.0, |c| c.surface_temperature_k);
-                let press = opt_vol.map_or(0.0, |v| v.atmospheric_pressure_bar);
-                let giant = matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant);
-                (temp, press, giant)
-            });
+        let p_status = probe.status;
+        let (target_temp_k, target_pressure_bar, in_giant_belt) = if p_status
+            == ProbeStatus::Transit
+        {
+            (220.0, 0.0, false)
+        } else {
+            opt_fc
+                .and_then(|fc| targets.get(fc.target_entity).ok())
+                .map_or((220.0, 0.0, false), |(body, opt_clim, opt_vol)| {
+                    let temp = opt_clim.map_or(220.0, |c| c.surface_temperature_k);
+                    let press = opt_vol.map_or(0.0, |v| v.atmospheric_pressure_bar);
+                    let giant = matches!(body.body_type, BodyType::GasGiant | BodyType::IceGiant);
+                    (temp, press, giant)
+                })
+        };
 
         let env = SpacecraftEnvironmentContext {
             heliocentric_au: (pos.0 - star_pos).length().max(0.1),
@@ -387,9 +424,8 @@ pub fn update_spacecraft_degradation_system(
             step_bucket: step_count / 30,
         };
         let p_type = probe.probe_type;
-        let p_status = probe.status;
         let mounted = probe.mission_plan.mounted_instruments.clone();
-        step_spacecraft_degradation(
+        step_spacecraft_degradation_with_roll(
             &mut probe.health,
             p_type,
             p_status,
@@ -397,6 +433,7 @@ pub fn update_spacecraft_degradation_system(
             &env,
             dt_yr,
             mode,
+            step_count.is_multiple_of(30),
         );
     }
 }

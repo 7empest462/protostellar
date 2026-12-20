@@ -407,6 +407,7 @@ fn update_disk_bodies_thermodynamics(
             d.directive
                 == crate::simulation::biology::WorldExpansionDirective::TerraformThenColonize
                 && d.terraforming_progress > 0.0
+                && d.terraforming_progress < 1.0
         }) || beamed_targets.contains(&body.0);
         process_disk_body_thermodynamics(
             commands,

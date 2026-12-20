@@ -344,7 +344,7 @@ fn draw_body_orbit_and_overlays(
     parent_query: &Query<(&SimPosition, &SimVelocity, &Mass)>,
     flags: BodyEffectFlags,
 ) {
-    let r_orbit = pos.0.length() as f32;
+    let r_orbit = (pos.0 - params.star_pos_dvec).length() as f32;
     let should_draw_orbit = match player_state.orbit_mode {
         OrbitVisualizationMode::Off => false,
         OrbitVisualizationMode::SelectedOnly => flags.is_selected,

@@ -362,6 +362,11 @@ fn drain_nucleation_staging(
     }
 }
 
+#[inline]
+fn nucleation_warmup_years(has_existing_planets: bool) -> f64 {
+    if has_existing_planets { 4.0 } else { 15.0 }
+}
+
 /// Computes uniform parameters and cadence gating for a GPU disk nucleation dispatch.
 pub fn build_nucleation_uniforms(
     params: &GpuSimExtractedParams,
@@ -373,7 +378,7 @@ pub fn build_nucleation_uniforms(
     let is_massive = params.star_mass > 10.0;
     let max_ecs = if is_massive { 32u32 } else { 1024u32 };
     let has_existing_planets = params.total_ecs_bodies > 0;
-    let warmup_yr = if has_existing_planets { 4.0 } else { 15.0 };
+    let warmup_yr = nucleation_warmup_years(has_existing_planets);
     let is_post_ignition_belt = params.gas_scale <= 0.05;
     let base_interval_yr: f64 = if !has_existing_planets {
         12.0
@@ -718,7 +723,8 @@ pub fn receive_gpu_nucleation_events(
     let gpu_allowed = config
         .as_deref()
         .is_some_and(|c| c.enable_gpu_compute && c.gpu_compute_active);
-    if blocked_preset || !gpu_allowed || disk_params.disk_mass <= 0.0 || elapsed_years < 15.0 {
+    let warmup_yr = nucleation_warmup_years(existing_bodies.iter().count() > 0);
+    if blocked_preset || !gpu_allowed || disk_params.disk_mass <= 0.0 || elapsed_years < warmup_yr {
         while receiver.rx.try_recv().is_ok() {}
         return;
     }

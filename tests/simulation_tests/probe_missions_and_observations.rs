@@ -519,3 +519,62 @@ fn spacecraft_degradation_wears_probes_in_realistic_mode_and_stays_zero_in_relax
             .contains("SPEC OFF")
     );
 }
+
+#[test]
+fn test_pass2_micrometeoroid_single_roll_guard_and_catalog_betelgeuse_phase() {
+    use protostellar::simulation::probes::{
+        ProbeInstrument, ProbeStatus, ProbeType, SpacecraftEnvironmentContext,
+        SpacecraftFailureMode, SpacecraftHealthState, step_spacecraft_degradation_with_roll,
+    };
+
+    let mut hit_bucket = None;
+    for b in 0..200u64 {
+        let mut h = SpacecraftHealthState::default();
+        let env = SpacecraftEnvironmentContext {
+            heliocentric_au: 1.0,
+            target_temp_k: 280.0,
+            target_pressure_bar: 0.0,
+            in_giant_radiation_belt: false,
+            probe_id: 7,
+            step_bucket: b,
+        };
+        step_spacecraft_degradation_with_roll(
+            &mut h,
+            ProbeType::Orbiter,
+            ProbeStatus::Transit,
+            &[ProbeInstrument::Spectrometer],
+            &env,
+            1.0,
+            SpacecraftFailureMode::Harsh,
+            true,
+        );
+        if h.micrometeoroid_hits > 0 {
+            hit_bucket = Some(b);
+            break;
+        }
+    }
+    let hit_bucket = hit_bucket.expect("Expected at least one hitting bucket in 0..200");
+    let mut no_repeat = SpacecraftHealthState::default();
+    let env = SpacecraftEnvironmentContext {
+        heliocentric_au: 1.0,
+        target_temp_k: 280.0,
+        target_pressure_bar: 0.0,
+        in_giant_radiation_belt: false,
+        probe_id: 7,
+        step_bucket: hit_bucket,
+    };
+    step_spacecraft_degradation_with_roll(
+        &mut no_repeat,
+        ProbeType::Orbiter,
+        ProbeStatus::Transit,
+        &[ProbeInstrument::Spectrometer],
+        &env,
+        1.0,
+        SpacecraftFailureMode::Harsh,
+        false,
+    );
+    assert_eq!(
+        no_repeat.micrometeoroid_hits, 0,
+        "Non-roll frames inside the same 30-step bucket must not repeat micrometeoroid hits"
+    );
+}

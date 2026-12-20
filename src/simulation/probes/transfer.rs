@@ -248,8 +248,8 @@ pub fn step_ballistic_probe_nbody(
             }
         }
 
-        // Swept segment-to-point check for target R_SOI capture so substeps never tunnel past small SOIs
-        let t_pos_now = target_pos + target_vel * (t_next - dt);
+        // Swept segment-to-point check for target R_SOI capture (matching +t_next gravity sources)
+        let t_pos_now = target_pos + target_vel * t_next;
         let seg = *probe_pos - prev_pos;
         let seg_len2 = seg.length_squared();
         let proj = if seg_len2 > 1e-16 {

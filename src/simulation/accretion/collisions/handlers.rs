@@ -933,11 +933,17 @@ pub fn handle_tidal_disruption_event(
         cmd.remove::<PlanetaryRingSystem>();
         cmd.remove::<PlanetaryClimate>();
         cmd.remove::<BiosphereState>();
-        cmd.insert(crate::simulation::relativity::kerr::KerrBlackHole::new(
+        // Preserve existing KerrBlackHole spin/axis (or initialize prograde along -Y for XZ disks).
+        let default_kerr = crate::simulation::relativity::kerr::KerrBlackHole::new(
             total_mass,
             0.70,
-            bevy::math::DVec3::Y,
-        ));
+            -bevy::math::DVec3::Y,
+        );
+        cmd.entry::<crate::simulation::relativity::kerr::KerrBlackHole>()
+            .and_modify(move |mut kerr| {
+                kerr.recalculate(total_mass);
+            })
+            .or_insert(default_kerr);
     }
 
     if let Ok(mut cmd) = ctx.commands.get_entity(pair.secondary_entity) {

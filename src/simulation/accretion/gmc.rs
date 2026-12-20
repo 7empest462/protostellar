@@ -454,7 +454,11 @@ pub fn gmc_cluster_gas_accretion(
     >,
     mut stars: Local<Vec<(Entity, bevy::math::DVec3, f64, bool)>>,
 ) {
-    if (!config.enable_accretion || time_warp.is_paused) && !time_warp.step_once {
+    if !config.enable_accretion
+        || (time_warp.is_paused && !time_warp.step_once)
+        || time_warp.is_reversed
+        || sim_time.as_deref().is_some_and(|st| st.current_dt_yr < 0.0)
+    {
         return;
     }
 

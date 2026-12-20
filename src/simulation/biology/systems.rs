@@ -24,7 +24,7 @@ use crate::simulation::tides::TidalState;
 type CivWorldItem<'a> = (
     Entity,
     &'a CelestialBody,
-    Option<&'a Temperature>,
+    Option<&'a mut Temperature>,
     Option<&'a mut PlanetaryClimate>,
     Option<&'a VolatileInventory>,
     Option<&'a mut TerraformingAtmosphere>,
@@ -71,6 +71,7 @@ fn gather_tech_buffs(
 }
 
 fn apply_thermal_stabilization_buffs(
+    opt_temp: &mut Option<Mut<'_, Temperature>>,
     opt_climate: &mut Option<Mut<'_, PlanetaryClimate>>,
     opt_terra: &mut Option<Mut<'_, TerraformingAtmosphere>>,
     has_mirror_array: bool,
@@ -86,6 +87,9 @@ fn apply_thermal_stabilization_buffs(
         let diff = (288.0 - climate.surface_temperature_k).clamp(-45.0, 45.0);
         let rate = (0.04 * dt_f).clamp(0.0, 0.35);
         climate.surface_temperature_k += diff * rate;
+        if let Some(temp) = opt_temp.as_deref_mut() {
+            temp.0 = f64::from(climate.surface_temperature_k);
+        }
         if (265.0..=335.0).contains(&climate.surface_temperature_k)
             && climate.climate_regime != ClimateRegime::AirlessVacuum
         {
@@ -97,6 +101,9 @@ fn apply_thermal_stabilization_buffs(
         if let Some(climate) = opt_climate.as_deref_mut() {
             let pull = ((288.0 - climate.surface_temperature_k) * 0.25).clamp(-60.0, 60.0);
             climate.surface_temperature_k += pull * (0.35 + dt_f.min(0.65));
+            if let Some(temp) = opt_temp.as_deref_mut() {
+                temp.0 = f64::from(climate.surface_temperature_k);
+            }
             if (260.0..=345.0).contains(&climate.surface_temperature_k) {
                 climate.climate_regime = ClimateRegime::TemperateHabitable;
             }
@@ -402,8 +409,16 @@ pub fn evolve_civilizations_system(
     let mut colony_founders: Vec<(Entity, String)> = Vec::new();
     let colony_threshold = if buffs.has_ascension { 1.10 } else { 1.30 };
 
-    for (ent, body, opt_temp, mut opt_climate, opt_vol, mut opt_terra, mut opt_bio, mut opt_civ) in
-        param_set.p0().iter_mut()
+    for (
+        ent,
+        body,
+        mut opt_temp,
+        mut opt_climate,
+        opt_vol,
+        mut opt_terra,
+        mut opt_bio,
+        mut opt_civ,
+    ) in param_set.p0().iter_mut()
     {
         if body.body_type.is_star_or_remnant() {
             continue;
@@ -413,6 +428,7 @@ pub fn evolve_civilizations_system(
             .map_or(0.0, |c| c.climate_stabilizer_secs);
         let is_inhabited = opt_civ.is_some() || opt_bio.is_some();
         apply_thermal_stabilization_buffs(
+            &mut opt_temp,
             &mut opt_climate,
             &mut opt_terra,
             buffs.has_mirror_array,

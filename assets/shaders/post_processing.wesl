@@ -34,15 +34,15 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         ca_shift += shock_dir * (abs(ripple) * 1.8);
     }
 
-    // 2. Chromatic Aberration Sampling on HDR Scene
+    // 2. Chromatic Aberration Sampling on HDR Scene (textureSampleLevel avoids non-uniform control flow UB)
     var hdr_color: vec3<f32>;
     if (dot(ca_shift, ca_shift) > 1e-7) {
-        let r_ch = textureSample(screen_texture, screen_sampler, uv + ca_shift).r;
-        let g_ch = textureSample(screen_texture, screen_sampler, uv).g;
-        let b_ch = textureSample(screen_texture, screen_sampler, uv - ca_shift).b;
+        let r_ch = textureSampleLevel(screen_texture, screen_sampler, uv + ca_shift, 0.0).r;
+        let g_ch = textureSampleLevel(screen_texture, screen_sampler, uv, 0.0).g;
+        let b_ch = textureSampleLevel(screen_texture, screen_sampler, uv - ca_shift, 0.0).b;
         hdr_color = vec3<f32>(r_ch, g_ch, b_ch);
     } else {
-        hdr_color = textureSample(screen_texture, screen_sampler, uv).rgb;
+        hdr_color = textureSampleLevel(screen_texture, screen_sampler, uv, 0.0).rgb;
     }
 
     // 3. Cosmic Hazard Shockwave Flash (Ionizing radiation burst overlay)

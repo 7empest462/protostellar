@@ -425,6 +425,18 @@ fn maybe_ignite_gas_accreted_star(
     }
 }
 
+#[inline]
+fn is_nebular_gas_accretion_inactive(
+    config: &SimulationConfig,
+    time_warp: &TimeWarp,
+    sim_time: &SimTime,
+) -> bool {
+    !config.enable_accretion
+        || (time_warp.is_paused && !time_warp.step_once)
+        || time_warp.is_reversed
+        || sim_time.current_dt_yr < 0.0
+}
+
 /// Accretes gas envelope onto protoplanetary cores / stellar seeds from the ambient gas disk.
 #[allow(
     clippy::too_many_arguments,
@@ -447,10 +459,7 @@ pub fn direct_nebular_gas_accretion(
         ),
     >,
 ) {
-    if ((!config.enable_accretion || time_warp.is_paused) && !time_warp.step_once)
-        || time_warp.is_reversed
-        || sim_time.current_dt_yr < 0.0
-    {
+    if is_nebular_gas_accretion_inactive(&config, &time_warp, &sim_time) {
         return;
     }
 

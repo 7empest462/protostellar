@@ -110,8 +110,18 @@ pub fn draw_planetary_magnetospheres(
     if diff.magnetic_field_gauss < 0.15 {
         return;
     }
-    let tilt_deg = opt_spin.map_or(23.5, |s| s.axial_tilt_degrees as f32);
-    let tilt_rot = Quat::from_rotation_z(tilt_deg.to_radians());
+    let spin_axis = opt_spin
+        .and_then(|s| {
+            let v = s.spin_vector.as_vec3();
+            (v.length_squared() > 1e-6).then(|| v.normalize())
+        })
+        .unwrap_or_else(|| {
+            let tilt_rad = opt_spin
+                .map_or(23.5_f32, |s| s.axial_tilt_degrees as f32)
+                .to_radians();
+            Vec3::new(tilt_rad.sin(), tilt_rad.cos(), 0.0)
+        });
+    let tilt_rot = Quat::from_rotation_arc(Vec3::Y, spin_axis);
     let b_strength = (diff.magnetic_field_gauss as f32).min(3.0);
     let shield_r = (visual_radius * (3.8 + b_strength * 1.8)).max(0.0012);
     let field_alpha = 0.28 * (b_strength / 3.0);

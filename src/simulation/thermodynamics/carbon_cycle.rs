@@ -237,20 +237,23 @@ pub fn step_latitude_ebm_and_carbon_cycle(
     state.abiotic_ch4_ppm += (serp_ch4_target - state.abiotic_ch4_ppm) * relax;
 }
 
+type CarbonCyclePlanetItem<'a> = (
+    Entity,
+    &'a CelestialBody,
+    &'a SimPosition,
+    Option<&'a mut Temperature>,
+    &'a mut PlanetaryClimate,
+    Option<&'a VolatileInventory>,
+    Option<&'a mut CarbonSilicateCycleState>,
+);
+
 /// ECS system stepping 1D climate bands, carbon-silicate thermostat, and photochemistry on rocky worlds.
 pub fn update_carbon_cycle_and_photochemistry_system(
     mut commands: Commands,
     time_warp: Option<Res<TimeWarp>>,
     sim_time: Option<Res<SimTime>>,
     stars: Query<(&SimPosition, &Luminosity, &Temperature), With<CentralStar>>,
-    mut planets: Query<(
-        Entity,
-        &CelestialBody,
-        &SimPosition,
-        &mut PlanetaryClimate,
-        Option<&VolatileInventory>,
-        Option<&mut CarbonSilicateCycleState>,
-    )>,
+    mut planets: Query<CarbonCyclePlanetItem, Without<CentralStar>>,
 ) {
     if time_warp
         .as_ref()
@@ -271,7 +274,7 @@ pub fn update_carbon_cycle_and_photochemistry_system(
             (p.0, l.0.max(1e-4), t.0.max(2000.0))
         });
 
-    for (ent, body, pos, mut climate, opt_vol, opt_cycle) in &mut planets {
+    for (ent, body, pos, mut opt_temp, mut climate, opt_vol, opt_cycle) in &mut planets {
         if !body.body_type.is_planet()
             || matches!(
                 body.body_type,
@@ -306,6 +309,9 @@ pub fn update_carbon_cycle_and_photochemistry_system(
             let nudge = ((target_t - climate.surface_temperature_k) * relax).clamp(-3.0, 3.0);
             climate.surface_temperature_k =
                 (climate.surface_temperature_k + nudge).clamp(35.0, 1500.0);
+            if let Some(ref mut temp) = opt_temp {
+                temp.0 = f64::from(climate.surface_temperature_k);
+            }
         } else {
             let mut initial = CarbonSilicateCycleState::default();
             step_latitude_ebm_and_carbon_cycle(

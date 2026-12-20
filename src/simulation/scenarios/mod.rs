@@ -444,6 +444,9 @@ pub struct ScenarioResetResources<'w, 's> {
         Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
         Option<ResMut<'w, crate::simulation::interstellar::InterstellarLineage>>,
         Option<ResMut<'w, crate::rendering::surface_bases::SurfaceColonyBaseState>>,
+        Option<ResMut<'w, crate::simulation::biology::CivilizationNetwork>>,
+        Option<ResMut<'w, crate::simulation::scenarios::ClusterEvolutionState>>,
+        Option<ResMut<'w, crate::simulation::scenarios::StellarNeighborhoodState>>,
     ),
     #[allow(
         clippy::type_complexity,
@@ -584,6 +587,15 @@ pub fn clear_transient_pools_and_entities(
     }
     if let Some(base_state) = extra.gpu_and_reload.8.as_mut() {
         **base_state = crate::rendering::surface_bases::SurfaceColonyBaseState::default();
+    }
+    if let Some(civ_net) = extra.gpu_and_reload.9.as_mut() {
+        **civ_net = crate::simulation::biology::CivilizationNetwork::default();
+    }
+    if let Some(cluster_evo) = extra.gpu_and_reload.10.as_mut() {
+        **cluster_evo = crate::simulation::scenarios::ClusterEvolutionState::default();
+    }
+    if let Some(neighborhood) = extra.gpu_and_reload.11.as_mut() {
+        **neighborhood = crate::simulation::scenarios::StellarNeighborhoodState::default();
     }
 }
 

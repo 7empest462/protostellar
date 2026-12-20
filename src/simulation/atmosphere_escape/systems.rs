@@ -120,7 +120,11 @@ pub fn update_atmospheric_escape_evolution(
     star_query: Query<EscapeStarQueryItem, With<IgnitionState>>,
     mut planets_query: Query<EscapeBodyQueryItem, EscapeBodyFilter>,
 ) {
-    if (!config.enable_thermodynamics || time_warp.is_paused) && !time_warp.step_once {
+    if !config.enable_thermodynamics
+        || (time_warp.is_paused && !time_warp.step_once)
+        || time_warp.is_reversed
+        || sim_time.current_dt_yr < 0.0
+    {
         return;
     }
 

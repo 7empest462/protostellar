@@ -270,7 +270,11 @@ pub fn update_tidal_evolution(
     mut living_entities: Local<rustc_hash::FxHashMap<Entity, (DVec3, DVec3, f64, f64, f64, f64)>>,
     mut host_spin_deltas: Local<rustc_hash::FxHashMap<Entity, f64>>,
 ) {
-    if (time_warp.is_paused && !time_warp.step_once) || !tidal_config.is_enabled {
+    if (time_warp.is_paused && !time_warp.step_once)
+        || !tidal_config.is_enabled
+        || time_warp.is_reversed
+        || sim_time.current_dt_yr < 0.0
+    {
         return;
     }
 
