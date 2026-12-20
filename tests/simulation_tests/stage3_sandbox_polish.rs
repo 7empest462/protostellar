@@ -493,3 +493,56 @@ fn test_ux_item2_active_tool_banner_priority_and_esc_exit() {
         .display;
     assert_eq!(after_esc, Display::None);
 }
+
+#[test]
+fn test_event_history_coalescing_500_capacity_and_category_filtering() {
+    use protostellar::game::ui::event_feed::{
+        CosmicEventCategory, CosmicEventFilter, CosmicEventLog,
+    };
+
+    let mut log = CosmicEventLog::default();
+    assert_eq!(CosmicEventLog::MAX_ENTRIES, 500);
+
+    // 1. Major milestone followed by 25 noisy CME shockwaves -> coalesces into 1 CME row (×25)!
+    log.push(
+        10.0,
+        "🔥",
+        "STAR IGNITED! Protostar reached main sequence".to_string(),
+        None,
+    );
+    for i in 0..25 {
+        log.push(
+            11.0 + f64::from(i),
+            "⚡",
+            format!("CME SHOCKWAVE! Class X1.{i} flare strikes Mars"),
+            None,
+        );
+    }
+    log.push(
+        50.0,
+        "🌱",
+        "LIFE EMERGED! Biosphere detected on Earth!".to_string(),
+        None,
+    );
+
+    assert_eq!(
+        log.entries.len(),
+        3,
+        "25 repeated CME shockwaves must coalesce into 1 row, leaving 3 total entries"
+    );
+    assert_eq!(log.entries[0].category, CosmicEventCategory::Major);
+    assert_eq!(log.entries[1].category, CosmicEventCategory::Weather);
+    assert_eq!(log.entries[1].repeat_count, 25);
+    assert_eq!(log.entries[2].category, CosmicEventCategory::Life);
+
+    // 2. Category filter cycling hides Weather under MajorOnly
+    assert_eq!(log.active_filter, CosmicEventFilter::All);
+    log.cycle_filter();
+    assert_eq!(log.active_filter, CosmicEventFilter::MajorOnly);
+    let major_count = log
+        .entries
+        .iter()
+        .filter(|e| log.active_filter.matches(e.category))
+        .count();
+    assert_eq!(major_count, 2);
+}

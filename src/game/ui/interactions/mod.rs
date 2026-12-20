@@ -816,13 +816,12 @@ fn handle_overlay_shortcuts(
             handle_cycle_particle_density(toast, sim);
             true
         }
-        UiButtonAction::ClearEventLog => {
-            if let Some(ref mut log) = sim.event_log {
-                log.clear();
-            }
-            toast.message = "📡 Cosmic Event Feed Cleared".to_string();
-            toast.timer = 2.0;
-            true
+        UiButtonAction::ClearEventLog | UiButtonAction::CycleEventLogFilter => {
+            crate::game::ui::event_feed::handle_event_log_button_action(
+                action,
+                sim.event_log.as_deref_mut(),
+                toast,
+            )
         }
         _ => false,
     }

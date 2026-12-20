@@ -613,13 +613,14 @@ fn test_cosmic_event_log_bounding_and_event_toasts() {
     use protostellar::simulation::space_weather::CmeShockwaveEvent;
 
     let mut bounded = CosmicEventLog::default();
-    for i in 0..40 {
-        bounded.push(f64::from(i), "⚡", format!("Event {i}"), None);
+    let total = CosmicEventLog::MAX_ENTRIES + 8;
+    for i in 0..total {
+        bounded.push(i as f64, "🔥", format!("Event {i}"), None);
     }
     assert_eq!(bounded.entries.len(), CosmicEventLog::MAX_ENTRIES);
     assert_eq!(
         bounded.entries.back().map(|e| e.headline.as_str()),
-        Some("Event 39")
+        Some(format!("Event {}", total - 1).as_str())
     );
 
     let mut app = App::new();

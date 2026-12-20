@@ -907,6 +907,9 @@ fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> 
         UiButtonAction::ExitActiveTool => {
             "Disarm the currently active interactive sandbox tool and return to normal camera navigation [Esc]."
         }
+        UiButtonAction::CycleEventLogFilter => {
+            "Cycle Cosmic Event History filter: All → ★ Major (hides space weather) → ☄️ Impacts → 🌱 Life → ⚡ Weather."
+        }
         _ => return None,
     })
 }

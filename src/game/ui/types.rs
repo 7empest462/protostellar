@@ -845,6 +845,8 @@ pub enum UiButtonAction {
     ReplayOnboarding,
     /// UX #2: Disarm the currently active interactive sandbox tool (Laser, 3D Paint, Slingshot, Builder, Orbit Handles).
     ExitActiveTool,
+    /// Cycle the Cosmic Event Feed history category filter (`All → ★ Major → ☄️ Impacts → 🌱 Life → ⚡ Weather`).
+    CycleEventLogFilter,
 }
 
 pub use super::buttons::*;
@@ -894,53 +896,6 @@ pub enum TechTreePanelElement {
 }
 pub use super::campaign_panel::{CampaignPanelElement, CampaignPanelState};
 
-/// A single astrophysical event recorded for UI history and timeline inspection.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CosmicEventEntry {
-    pub timestamp_yr: f64,
-    pub icon: &'static str,
-    pub headline: String,
-    pub target_entity: Option<Entity>,
-}
-
-/// Bounded ring-buffer resource tracking the 32 most recent major astrophysical events.
-#[derive(Resource, Debug, Clone, Default)]
-pub struct CosmicEventLog {
-    pub entries: std::collections::VecDeque<CosmicEventEntry>,
-    pub revision: u64,
-    pub unread_count: usize,
-}
-
-impl CosmicEventLog {
-    pub const MAX_ENTRIES: usize = 32;
-
-    pub fn push(
-        &mut self,
-        timestamp_yr: f64,
-        icon: &'static str,
-        headline: String,
-        target_entity: Option<Entity>,
-    ) {
-        if self.entries.len() >= Self::MAX_ENTRIES {
-            self.entries.pop_front();
-        }
-        self.entries.push_back(CosmicEventEntry {
-            timestamp_yr,
-            icon,
-            headline,
-            target_entity,
-        });
-        self.revision = self.revision.wrapping_add(1);
-        self.unread_count = (self.unread_count + 1).min(Self::MAX_ENTRIES);
-    }
-
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.unread_count = 0;
-        self.revision = self.revision.wrapping_add(1);
-    }
-
-    pub fn mark_read(&mut self) {
-        self.unread_count = 0;
-    }
-}
+pub use super::event_feed::{
+    CosmicEventCategory, CosmicEventEntry, CosmicEventFilter, CosmicEventLog,
+};
