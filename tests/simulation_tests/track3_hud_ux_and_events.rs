@@ -665,3 +665,55 @@ fn test_track3_ui_systems_initialize_without_query_conflicts() {
     app.update();
     app.update();
 }
+
+#[test]
+fn test_ux4_live_progress_readouts_laser_probe_and_moon_nucleation() {
+    use protostellar::game::ui::inspector_telemetry::{
+        append_circumplanetary_nucleation_telemetry, format_probe_transit_eta,
+    };
+    use protostellar::simulation::accretion::CircumplanetaryNucleationReadout;
+    use protostellar::simulation::terraforming::format_laser_progress_readout;
+
+    // 1. Laser heating & cooling live rate + milestone ETA
+    let heating_frozen = format_laser_progress_readout(150.0, 2.5e6, false);
+    assert!(
+        heating_frozen.contains("150 K")
+            && heating_frozen.contains("K/s")
+            && heating_frozen.contains("Melt in"),
+        "Frozen world heating readout should show Melt ETA, got: {heating_frozen}"
+    );
+    let heating_warm = format_laser_progress_readout(420.0, 2.5e6, false);
+    assert!(
+        heating_warm.contains("Magma in"),
+        "Warm world heating readout should show Magma ETA, got: {heating_warm}"
+    );
+    let cooling_warm = format_laser_progress_readout(420.0, 2.5e6, true);
+    assert!(
+        cooling_warm.contains("-135 K/s") && cooling_warm.contains("Freeze in"),
+        "Cooling readout should show negative rate and Freeze ETA, got: {cooling_warm}"
+    );
+
+    // 2. Probe transit ETA formatting across ranges
+    assert_eq!(format_probe_transit_eta(0.001, 5.0), "Arriving");
+    assert_eq!(format_probe_transit_eta(1.0, 0.0), "Coasting");
+    assert!(format_probe_transit_eta(0.5, 2.0).contains('d'));
+    assert!(format_probe_transit_eta(5.0, 2.0).contains("yr"));
+
+    // 3. Circumplanetary moon nucleation progress readout
+    let readout = CircumplanetaryNucleationReadout {
+        captured_particles: 9,
+        peak_bin_particles: 2,
+        threshold_particles: 3,
+        existing_moons: 1,
+        max_moons: 10,
+    };
+    assert_eq!(readout.progress_pct(), 66);
+    let mut text = String::new();
+    append_circumplanetary_nucleation_telemetry(&mut text, &readout);
+    assert!(
+        text.contains("Moon Nucleation: 66%")
+            && text.contains("2/3 clump particles")
+            && text.contains("1/10 moons"),
+        "Unexpected moon nucleation readout: {text}"
+    );
+}

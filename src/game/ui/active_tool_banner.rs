@@ -9,9 +9,10 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use crate::simulation::components::{CelestialBody, Temperature};
 use crate::simulation::physics::OrbitShaperState;
 use crate::simulation::resources::{PlayerInteractionState, PlayerTool, SlingshotState};
-use crate::simulation::terraforming::SurfaceLaserState;
+use crate::simulation::terraforming::{SurfaceLaserState, format_laser_progress_readout};
 
 use super::builder_state::PlanetBuilderState;
 use super::buttons::create_compact_button;
@@ -180,8 +181,8 @@ pub fn spawn_active_tool_banner(parent: &mut ChildSpawnerCommands) {
                 position_type: PositionType::Absolute,
                 top: Val::Px(54.0),
                 left: Val::Percent(50.0),
-                margin: UiRect::left(Val::Px(-275.0)),
-                width: Val::Px(550.0),
+                margin: UiRect::left(Val::Px(-310.0)),
+                width: Val::Px(620.0),
                 flex_direction: FlexDirection::Row,
                 justify_content: JustifyContent::SpaceBetween,
                 align_items: AlignItems::Center,
@@ -241,6 +242,7 @@ pub fn update_active_tool_banner_system(
     palette: Option<Res<CommandPaletteState>>,
     mut toast: Option<ResMut<NotificationToast>>,
     mut tools: ActiveToolStates,
+    targets: Query<(&CelestialBody, &Temperature)>,
     mut root_q: Query<(&mut Node, &mut BorderColor), With<ActiveToolBannerRoot>>,
     mut text_q: Query<&mut Text, With<ActiveToolBannerText>>,
 ) {
@@ -288,8 +290,27 @@ pub fn update_active_tool_banner_system(
         }
     }
     if let Some(desc) = active {
+        let banner_label = if let Some(laser) = tools.laser.as_deref()
+            && laser.active
+            && let Some(sel) = tools
+                .player_state
+                .as_deref()
+                .and_then(|p| p.selected_entity)
+            && let Ok((body, temp)) = targets.get(sel)
+            && !body.body_type.is_star_or_remnant()
+        {
+            let prefix = if laser.cooling_mode {
+                "❄️ COOLING"
+            } else {
+                "🔥 HEATING"
+            };
+            let live = format_laser_progress_readout(temp.0, laser.power_tw, laser.cooling_mode);
+            format!("{prefix} — {}: {live}  |  [Esc]", body.name)
+        } else {
+            desc.banner_text.to_string()
+        };
         for mut txt in &mut text_q {
-            set_text_if_changed(&mut txt, desc.banner_text.to_string());
+            set_text_if_changed(&mut txt, banner_label.clone());
         }
     }
 }

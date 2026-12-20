@@ -41,6 +41,46 @@ impl Default for SurfaceLaserState {
     }
 }
 
+/// Returns the laser's thermal heating/cooling rate in Kelvin per real-time second.
+#[must_use]
+pub fn laser_thermal_rate_k_per_s(power_tw: f64) -> f64 {
+    ((power_tw.max(1.0) / 1.0e5).ln().max(0.5) * 42.0).clamp(15.0, 450.0)
+}
+
+/// Formats a concise live rate and phase-transition ETA readout for the Active Tool Banner
+/// (e.g., `215 K (+135 K/s · Melt in 1s)` or `420 K (-135 K/s · Freeze in 1s)`).
+#[must_use]
+pub fn format_laser_progress_readout(temp_k: f64, power_tw: f64, cooling_mode: bool) -> String {
+    let rate = laser_thermal_rate_k_per_s(power_tw);
+    let sign = if cooling_mode { "-" } else { "+" };
+    let milestone = if cooling_mode {
+        if temp_k > 1500.0 {
+            let eta = ((temp_k - 1500.0) / rate).ceil() as u64;
+            format!("Crust in {eta}s")
+        } else if temp_k > 273.15 {
+            let eta = ((temp_k - 273.15) / rate).ceil() as u64;
+            format!("Freeze in {eta}s")
+        } else if temp_k > 100.0 {
+            let eta = ((temp_k - 100.0) / rate).ceil() as u64;
+            format!("Cryo in {eta}s")
+        } else {
+            "Deep Freeze".to_string()
+        }
+    } else if temp_k < 273.15 {
+        let eta = ((273.15 - temp_k) / rate).ceil() as u64;
+        format!("Melt in {eta}s")
+    } else if temp_k < 373.15 {
+        let eta = ((373.15 - temp_k) / rate).ceil() as u64;
+        format!("Boil in {eta}s")
+    } else if temp_k < 1500.0 {
+        let eta = ((1500.0 - temp_k) / rate).ceil() as u64;
+        format!("Magma in {eta}s")
+    } else {
+        "Molten!".to_string()
+    };
+    format!("{temp_k:.0} K ({sign}{rate:.0} K/s · {milestone})")
+}
+
 /// Applies one real-time step of the Surface Heating / Cooling Laser to a target body's
 /// temperature, climate regime, and volatile ocean inventory.
 pub fn apply_laser_thermal_pulse(
@@ -55,7 +95,7 @@ pub fn apply_laser_thermal_pulse(
         return;
     }
     let dt = f64::from(dt_secs.clamp(0.0, 0.25));
-    let rate_k_per_s = ((power_tw.max(1.0) / 1.0e5).ln().max(0.5) * 42.0).clamp(15.0, 450.0);
+    let rate_k_per_s = laser_thermal_rate_k_per_s(power_tw);
     let delta_k = if cooling_mode {
         -rate_k_per_s * dt
     } else {

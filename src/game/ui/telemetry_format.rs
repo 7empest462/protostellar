@@ -844,6 +844,19 @@ pub fn append_probe_telemetry(
         comp.relative_speed * AU_PER_YR_TO_KM_PER_S
     );
 
+    if probe.status == crate::simulation::probes::ProbeStatus::Transit {
+        let eta = super::inspector_telemetry::format_probe_transit_eta(
+            comp.distance_to_target,
+            comp.relative_speed,
+        );
+        let _ = write!(text, "\nTransit ETA: {eta}");
+    } else if probe.status == crate::simulation::probes::ProbeStatus::Landed
+        && probe.landing_altitude_frac > 0.001
+    {
+        let descent_pct = ((1.0 - probe.landing_altitude_frac).clamp(0.0, 1.0)) * 100.0;
+        let _ = write!(text, "\nDescent Progress: {descent_pct:.0}%");
+    }
+
     if probe.guidance_mode == crate::simulation::probes::ProbeGuidanceMode::BallisticTransfer {
         let _ = write!(
             text,

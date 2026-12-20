@@ -556,6 +556,8 @@ pub struct HudDomainQueries<'w, 's> {
             Option<&'static crate::simulation::biology::BiosphereEvolutionState>,
         ),
     >,
+    pub satellites: Query<'w, 's, &'static SatelliteOf>,
+    pub swarm: Option<Res<'w, crate::rendering::particle_swarm::ParticleSwarmData>>,
 }
 
 #[allow(
@@ -669,6 +671,31 @@ fn update_inspector_body_telemetry(
         opt_diff,
         show_atmospheres,
     );
+
+    if let Some(swarm) = domain.swarm.as_deref() {
+        let existing_moons = domain
+            .satellites
+            .iter()
+            .filter(|s| s.parent == selected_entity)
+            .count();
+        if let Some(readout) =
+            crate::simulation::accretion::sample_circumplanetary_nucleation_readout(
+                pos.0,
+                rad.0,
+                mass.0,
+                body.body_type,
+                opt_sat.is_some(),
+                phase_mgr.star_mass,
+                existing_moons,
+                swarm,
+            )
+        {
+            super::inspector_telemetry::append_circumplanetary_nucleation_telemetry(
+                &mut next_telemetry,
+                &readout,
+            );
+        }
+    }
 
     append_inspector_domain_telemetry(
         &mut next_telemetry,

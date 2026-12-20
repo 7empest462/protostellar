@@ -420,3 +420,49 @@ pub(super) fn format_bottom_timer_text(
 
     format!("⏱️ CLOCK: {clock_str}  ({time_formatted})\nSPEED: {speed_str} | STATUS: {status_str}")
 }
+
+/// Formats a live transit ETA string for an en-route spacecraft from range (AU) and speed (AU/yr).
+#[must_use]
+pub fn format_probe_transit_eta(distance_au: f64, rel_speed_au_yr: f64) -> String {
+    if !distance_au.is_finite() || distance_au < 0.002 {
+        return "Arriving".to_string();
+    }
+    if !rel_speed_au_yr.is_finite() || rel_speed_au_yr <= 1e-6 {
+        return "Coasting".to_string();
+    }
+    let eta_yr = distance_au / rel_speed_au_yr;
+    if eta_yr < 1.0 / 365.25 {
+        format!("~{:.0} hr", (eta_yr * 8766.0).max(1.0))
+    } else if eta_yr < 1.0 {
+        format!("~{:.0} d", (eta_yr * 365.25).max(1.0))
+    } else if eta_yr < 1000.0 {
+        format!("~{eta_yr:.1} yr")
+    } else {
+        format!("~{:.1} kyr", eta_yr / 1000.0)
+    }
+}
+
+/// Appends circumplanetary dust accumulation & moon nucleation progress for a selected planet.
+pub fn append_circumplanetary_nucleation_telemetry(
+    text: &mut String,
+    readout: &crate::simulation::accretion::CircumplanetaryNucleationReadout,
+) {
+    use std::fmt::Write;
+    let pct = readout.progress_pct();
+    let status = if readout.existing_moons >= readout.max_moons {
+        format!(
+            "Moon Cap Reached ({}/{})",
+            readout.existing_moons, readout.max_moons
+        )
+    } else {
+        format!(
+            "{pct}% ({}/{} clump particles · {} captured · {}/{} moons)",
+            readout.peak_bin_particles,
+            readout.threshold_particles,
+            readout.captured_particles,
+            readout.existing_moons,
+            readout.max_moons,
+        )
+    };
+    let _ = write!(text, "\n• Moon Nucleation: {status}");
+}

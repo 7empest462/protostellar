@@ -443,3 +443,94 @@ pub fn nucleate_circumplanetary_moons_from_swarm(
 
     spawned
 }
+
+/// Live progress snapshot of circumplanetary dust accumulation toward moon nucleation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CircumplanetaryNucleationReadout {
+    pub captured_particles: usize,
+    pub peak_bin_particles: usize,
+    pub threshold_particles: usize,
+    pub existing_moons: usize,
+    pub max_moons: usize,
+}
+
+impl CircumplanetaryNucleationReadout {
+    /// Percentage progress (`0..=100`) of the densest radial bin toward moon nucleation.
+    #[must_use]
+    pub fn progress_pct(&self) -> u32 {
+        if self.existing_moons >= self.max_moons {
+            return 100;
+        }
+        let denom = self.threshold_particles.max(1);
+        ((self.peak_bin_particles.min(denom) * 100) / denom) as u32
+    }
+}
+
+/// Samples live circumplanetary dust accumulation around a single selected planet host.
+#[must_use]
+pub fn sample_circumplanetary_nucleation_readout(
+    host_pos: DVec3,
+    host_radius_au: f64,
+    host_mass_solar: f64,
+    host_type: BodyType,
+    is_satellite: bool,
+    star_mass_solar: f64,
+    existing_moons: usize,
+    swarm: &ParticleSwarmData,
+) -> Option<CircumplanetaryNucleationReadout> {
+    const RADIAL_BINS: usize = 8;
+    const MIN_CLUMP_PARTICLES: usize = 3;
+
+    if !is_moon_capturing_planet_host(host_mass_solar, host_type, is_satellite) || swarm.count == 0
+    {
+        return None;
+    }
+    let hill_r = compute_hill_radius_au(host_pos.length(), host_mass_solar, star_mass_solar);
+    let r_inner = host_radius_au.max(EARTH_RADIUS_AU * 0.5) * CPD_ROCHE_INNER_MULT;
+    let r_outer = hill_r * 0.75;
+    if r_outer <= r_inner * 1.25 {
+        return None;
+    }
+
+    let mut bin_counts = [0usize; RADIAL_BINS];
+    let mut captured_particles = 0usize;
+    let scan_limit = swarm
+        .count
+        .min(swarm.positions.len())
+        .min(swarm.masses.len());
+    for i in 0..scan_limit {
+        let Some(&m) = swarm.masses.get(i) else {
+            continue;
+        };
+        if m <= 0.0 {
+            continue;
+        }
+        let Some(&p) = swarm.positions.get(i) else {
+            continue;
+        };
+        let pos = DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
+        let dist = (pos - host_pos).length();
+        if dist <= r_inner || dist >= r_outer {
+            continue;
+        }
+        captured_particles += 1;
+        let frac = ((dist - r_inner) / (r_outer - r_inner)).clamp(0.0, 0.9999);
+        let bin = (frac * (RADIAL_BINS as f64)) as usize;
+        if let Some(slot) = bin_counts.get_mut(bin) {
+            *slot += 1;
+        }
+    }
+
+    if captured_particles == 0 {
+        return None;
+    }
+
+    let peak_bin_particles = bin_counts.into_iter().max().unwrap_or(0);
+    Some(CircumplanetaryNucleationReadout {
+        captured_particles,
+        peak_bin_particles,
+        threshold_particles: MIN_CLUMP_PARTICLES,
+        existing_moons,
+        max_moons: max_moons_for_host(host_mass_solar),
+    })
+}
