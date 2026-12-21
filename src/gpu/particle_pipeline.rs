@@ -33,6 +33,7 @@ use wgpu::util::DeviceExt;
 
 use crate::gpu::buffers::GpuParticlePullUniforms;
 use crate::gpu::compute_node::{GpuParticleOrbitEngine, GpuSimExtractedParams, MAX_GPU_PARTICLES};
+use crate::gpu::cosmology_web::{GpuCosmologyEngine, GpuCosmologyExtractedParams};
 use crate::gpu::nbody_galaxy::{GpuGalaxyExtractedParams, GpuGalaxyOrbitEngine};
 
 static NEXT_GPU_BUFFER_UID: AtomicU64 = AtomicU64::new(1);
@@ -205,7 +206,24 @@ fn resolve_active_pull_source<'a>(
     disk_engine: Option<&'a GpuParticleOrbitEngine>,
     galaxy_params: Option<&GpuGalaxyExtractedParams>,
     galaxy_engine: Option<&'a GpuGalaxyOrbitEngine>,
+    cosmo_params: Option<&GpuCosmologyExtractedParams>,
+    cosmo_engine: Option<&'a GpuCosmologyEngine>,
 ) -> Option<ActivePullSource<'a>> {
+    if let (Some(cp), Some(ce)) = (cosmo_params, cosmo_engine) {
+        if cp.enable_gpu_compute && cp.is_swarm_visible && ce.is_ready && ce.num_particles > 0 {
+            return Some(ActivePullSource {
+                particle_buffer: &ce.particle_buffer,
+                source_uid: ce.buffer_uid,
+                instance_count: ce.num_particles.min(MAX_GPU_PARTICLES),
+                is_galaxy: true,
+                outer_radius_au: 1100.0,
+                render_scale: cp.particle_render_scale,
+                base_mass: 1.0,
+            });
+        }
+        return None;
+    }
+
     if let (Some(gp), Some(ge)) = (galaxy_params, galaxy_engine) {
         if gp.enable_gpu_compute && gp.is_swarm_visible && ge.is_ready && ge.num_particles > 0 {
             return Some(ActivePullSource {
@@ -259,6 +277,8 @@ fn queue_gpu_pulled_particles(
     disk_engine: Option<Res<GpuParticleOrbitEngine>>,
     galaxy_params: Option<Res<GpuGalaxyExtractedParams>>,
     galaxy_engine: Option<Res<GpuGalaxyOrbitEngine>>,
+    cosmo_params: Option<Res<GpuCosmologyExtractedParams>>,
+    cosmo_engine: Option<Res<GpuCosmologyEngine>>,
 ) {
     let (Some(pull_pipeline), Some(pull_entity)) = (pull_pipeline, pull_entity) else {
         return;
@@ -268,6 +288,8 @@ fn queue_gpu_pulled_particles(
         disk_engine.as_deref(),
         galaxy_params.as_deref(),
         galaxy_engine.as_deref(),
+        cosmo_params.as_deref(),
+        cosmo_engine.as_deref(),
     ) else {
         return;
     };
@@ -325,6 +347,8 @@ fn prepare_gpu_particle_pull_resources(
     disk_engine: Option<Res<GpuParticleOrbitEngine>>,
     galaxy_params: Option<Res<GpuGalaxyExtractedParams>>,
     galaxy_engine: Option<Res<GpuGalaxyOrbitEngine>>,
+    cosmo_params: Option<Res<GpuCosmologyExtractedParams>>,
+    cosmo_engine: Option<Res<GpuCosmologyEngine>>,
     mut render_data: ResMut<GpuParticlePullRenderData>,
 ) {
     let Some(pull_pipeline) = pull_pipeline else {
@@ -336,6 +360,8 @@ fn prepare_gpu_particle_pull_resources(
         disk_engine.as_deref(),
         galaxy_params.as_deref(),
         galaxy_engine.as_deref(),
+        cosmo_params.as_deref(),
+        cosmo_engine.as_deref(),
     ) else {
         render_data.instance_count = 0;
         return;

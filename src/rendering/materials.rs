@@ -638,6 +638,8 @@ pub struct VolumetricNebulaUniforms {
     pub elapsed_years: f32,
     pub star_positions_and_cavities: [Vec4; 16],
     pub star_colors_and_lum: [Vec4; 16],
+    /// Cosmology mode parameters: `(is_cosmology, ionization_xe, cmb_temp_k, bao_phase)`.
+    pub cosmology_params: Vec4,
 }
 
 impl Default for VolumetricNebulaUniforms {
@@ -653,6 +655,7 @@ impl Default for VolumetricNebulaUniforms {
             elapsed_years: 0.0,
             star_positions_and_cavities: [Vec4::ZERO; 16],
             star_colors_and_lum: [Vec4::ZERO; 16],
+            cosmology_params: Vec4::ZERO,
         }
     }
 }

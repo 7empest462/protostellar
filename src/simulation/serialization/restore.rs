@@ -970,6 +970,12 @@ pub fn infer_scenario_preset(
             || b.name.contains("Magnetized Neutron Star (1.45")
     }) {
         ScenarioPreset::NeutronStarBlackHoleMerger
+    } else if bodies.iter().any(|b| {
+        b.name.contains("JWST Little Red Dot #")
+            || b.name.contains("Pop-III Halo #")
+            || b.name.contains("Cluster IMBH Seed #")
+    }) {
+        ScenarioPreset::BigBangCosmology
     } else if star_count > 3
         || bodies
             .iter()

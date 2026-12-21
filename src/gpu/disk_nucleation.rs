@@ -679,6 +679,17 @@ type NucleationBodyQuery<'w, 's> = Query<
     (With<CelestialBody>, Without<CentralStar>),
 >;
 
+#[inline]
+const fn is_disk_nucleation_blocked_preset(preset: ScenarioPreset) -> bool {
+    matches!(
+        preset,
+        ScenarioPreset::MolecularCloudCluster
+            | ScenarioPreset::GalacticCollision
+            | ScenarioPreset::TidalDisruptionEvent
+            | ScenarioPreset::BigBangCosmology
+    )
+}
+
 /// Main-world ECS system draining compact GPU nucleation batches and promoting clumps into full N-body entities.
 #[allow(
     clippy::too_many_arguments,
@@ -716,14 +727,9 @@ pub fn receive_gpu_nucleation_events(
     let elapsed_years = sim_time.as_deref().map_or(0.0, |st| st.elapsed_years);
     let default_disk = DiskParameters::default();
     let disk_params = disk_params.as_deref().unwrap_or(&default_disk);
-    let blocked_preset = scenario_state.as_ref().is_some_and(|s| {
-        matches!(
-            s.current_preset,
-            ScenarioPreset::MolecularCloudCluster
-                | ScenarioPreset::GalacticCollision
-                | ScenarioPreset::TidalDisruptionEvent
-        )
-    });
+    let blocked_preset = scenario_state
+        .as_ref()
+        .is_some_and(|s| is_disk_nucleation_blocked_preset(s.current_preset));
     let gpu_allowed = config
         .as_deref()
         .is_some_and(|c| c.enable_gpu_compute && c.gpu_compute_active);

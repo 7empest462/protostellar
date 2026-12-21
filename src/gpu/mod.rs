@@ -2,6 +2,7 @@
 
 pub mod buffers;
 pub mod compute_node;
+pub mod cosmology_web;
 pub mod disk_nucleation;
 pub mod gmc_collapse;
 pub mod gmc_far_field;
@@ -55,6 +56,7 @@ impl Plugin for GpuSimPlugin {
                 (
                     extract_gpu_sim_data,
                     crate::gpu::nbody_galaxy::extract_galaxy_sim_data,
+                    crate::gpu::cosmology_web::extract_cosmology_sim_data,
                 ),
             )
             .add_systems(
@@ -62,6 +64,7 @@ impl Plugin for GpuSimPlugin {
                 (
                     step_gpu_simulation_render_world,
                     crate::gpu::nbody_galaxy::step_galaxy_simulation_render_world,
+                    crate::gpu::cosmology_web::step_cosmology_simulation_render_world,
                 )
                     .in_set(RenderSystems::PrepareResources),
             );

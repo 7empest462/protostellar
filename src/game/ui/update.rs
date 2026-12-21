@@ -372,6 +372,9 @@ fn update_header_stats(
         crate::game::phases::SystemPhase::SpiralGalaxyEvolution => {
             "GRAND DESIGN SPIRAL GALAXY EVOLUTION"
         }
+        crate::game::phases::SystemPhase::CosmologicalGenesis => {
+            "BIG BANG COSMOLOGY & JWST LITTLE RED DOTS"
+        }
     };
 
     let gas_status = if config.gas_density_scale > 0.05 {
@@ -509,6 +512,7 @@ fn update_time_warp_diagnostics(
 )]
 pub struct HudDomainQueries<'w, 's> {
     pub quasi: Query<'w, 's, &'static BlackHoleStarState>,
+    pub cosmo_seed: Query<'w, 's, &'static crate::simulation::cosmology::CosmologicalSeedTelemetry>,
     pub jet: Query<'w, 's, &'static RelativisticJetState>,
     pub space_weather: Query<
         'w,
@@ -744,6 +748,9 @@ fn append_inspector_domain_telemetry(
 ) {
     if let Ok(qs) = domain.quasi.get(selected_entity) {
         append_quasi_star_telemetry(next_telemetry, qs);
+    }
+    if let Ok(tele) = domain.cosmo_seed.get(selected_entity) {
+        super::cosmology_panel::append_cosmological_seed_telemetry(next_telemetry, tele);
     }
 
     if let Ok(jet) = domain.jet.get(selected_entity) {

@@ -44,7 +44,9 @@ fn collect_halos(
         scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::MolecularCloudCluster);
 
     for (pos, vel, mass, body) in massive_query.iter() {
-        if body.body_type == BodyType::BlackHole && mass.0 >= 50_000.0 {
+        if (body.body_type == BodyType::BlackHole || body.body_type == BodyType::QuasiStar)
+            && mass.0 >= 50_000.0
+        {
             let center = origin.to_render(pos.0);
             let velocity = Vec3::new(vel.0.x as f32, vel.0.y as f32, vel.0.z as f32);
             let is_andromeda = mass.0 > 50_000_000.0 || body.name.contains("Andromeda");

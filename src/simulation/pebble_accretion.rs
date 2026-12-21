@@ -268,6 +268,7 @@ pub fn apply_pebble_accretion(
                 ScenarioPreset::MolecularCloudCluster
                     | ScenarioPreset::GalacticCollision
                     | ScenarioPreset::TidalDisruptionEvent
+                    | ScenarioPreset::BigBangCosmology
             )
         })
     {
@@ -666,6 +667,7 @@ pub fn spawn_streaming_instability_minor_bodies(
                 ScenarioPreset::MolecularCloudCluster
                     | ScenarioPreset::GalacticCollision
                     | ScenarioPreset::TidalDisruptionEvent
+                    | ScenarioPreset::BigBangCosmology
             )
         })
     {

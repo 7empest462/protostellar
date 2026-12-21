@@ -96,6 +96,11 @@ pub struct SystemSaveData {
     /// Per-body biosphere evolution data, kept at the end for postcard schema compatibility.
     #[serde(default)]
     pub biosphere_evolution: Vec<BiosphereEvolutionSave>,
+    /// Optional cosmological configuration & live epoch state for `ScenarioPreset::BigBangCosmology`.
+    #[serde(default)]
+    pub cosmology_config: Option<crate::simulation::cosmology::CosmologyConfig>,
+    #[serde(default)]
+    pub cosmology_state: Option<crate::simulation::cosmology::CosmologyState>,
 }
 
 /// Biosphere evolution state associated with a saved body without changing body record layout.

@@ -204,6 +204,11 @@ pub const COMMAND_PALETTE_ENTRIES: &[CommandPaletteEntry] = &[
         category: "Scenarios",
         action: UiButtonAction::LoadScenarioNeutronStarBlackHoleMerger,
     },
+    CommandPaletteEntry {
+        label: "Scenario: Big Bang, Inflation & Little Red Dots",
+        category: "Scenarios",
+        action: UiButtonAction::LoadScenarioBigBangCosmology,
+    },
     // System
     CommandPaletteEntry {
         label: "Settings & Display Units",

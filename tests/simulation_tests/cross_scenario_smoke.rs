@@ -9,7 +9,7 @@ use protostellar::simulation::components::*;
 use protostellar::simulation::resources::*;
 use protostellar::simulation::scenarios::{ActiveScenarioState, LoadScenarioEvent, ScenarioPreset};
 
-const ALL_15_PRESETS: [ScenarioPreset; 21] = [
+const ALL_15_PRESETS: [ScenarioPreset; 22] = [
     ScenarioPreset::GalacticCollision,
     ScenarioPreset::SolarNebulaMmsn,
     ScenarioPreset::AccretionDiskGenesis,
@@ -31,6 +31,7 @@ const ALL_15_PRESETS: [ScenarioPreset; 21] = [
     ScenarioPreset::DyingSunExodus,
     ScenarioPreset::BinaryWhiteDwarfTypeIa,
     ScenarioPreset::NeutronStarBlackHoleMerger,
+    ScenarioPreset::BigBangCosmology,
 ];
 
 #[test]
@@ -92,11 +93,14 @@ fn test_all_15_scenarios_load_and_step_without_nans_or_panics() {
                 );
             }
         }
-        if preset == ScenarioPreset::MolecularCloudCluster {
-            // Molecular cloud cluster starts as a starless cloud core where protostars condense via Jeans collapse
+        if matches!(
+            preset,
+            ScenarioPreset::MolecularCloudCluster | ScenarioPreset::BigBangCosmology
+        ) {
+            // GMC core and Big Bang Inflation start starless before Jeans/virial collapse
             assert!(
                 body_count >= 0,
-                "GMC core allows starless start before Jeans collapse"
+                "Starless cosmological/GMC preset allows zero bodies at t=0"
             );
         } else {
             assert!(

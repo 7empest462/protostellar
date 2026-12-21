@@ -60,14 +60,16 @@ fn classify_physics_system(
     let is_galaxy_collision = scenario_state
         .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision)
         || disk_params.outer_radius_au >= 10_000.0;
-    let is_unpinned_inertial = is_galaxy_collision || has_shkadov_star;
+    let is_cosmology =
+        scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
+    let is_unpinned_inertial = is_galaxy_collision || is_cosmology || has_shkadov_star;
     let central_idx = body_data.iter().position(|b| b.is_central_star);
     let star_index = if is_unpinned_inertial || is_gmc_cluster {
         None
     } else {
         central_idx
     };
-    let star_prop_idx = if is_galaxy_collision || is_gmc_cluster {
+    let star_prop_idx = if is_galaxy_collision || is_gmc_cluster || is_cosmology {
         None
     } else {
         central_idx
@@ -75,11 +77,12 @@ fn classify_physics_system(
     let (star_mass, star_pos, is_central_quasi) = central_star_properties(
         body_data,
         star_prop_idx,
-        is_gmc_cluster || is_galaxy_collision,
+        is_gmc_cluster || is_galaxy_collision || is_cosmology,
     );
     let has_black_hole = body_data.iter().any(|b| b.body_type == BodyType::BlackHole);
     let is_little_red_dot = !is_gmc_cluster
         && !is_galaxy_collision
+        && !is_cosmology
         && (scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::LittleRedDot)
             || is_central_quasi);
     let is_compact_system = (star_mass < 0.25 && disk_params.outer_radius_au < 1.0)

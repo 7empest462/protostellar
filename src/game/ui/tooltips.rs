@@ -113,6 +113,9 @@ impl UiButtonAction {
             UiButtonAction::LoadScenarioNeutronStarBlackHoleMerger => {
                 "Load Neutron Star–Black Hole Merger: Relativistic inspiral with gravitational-wave chirp and kilonova ejecta."
             }
+            UiButtonAction::LoadScenarioBigBangCosmology => {
+                "Load Big Bang & Inflation: 10 cMpc ΛCDM universe from 10⁻³⁶ s through BBN, CMB Recombination, Cosmic Web, and JWST Little Red Dots."
+            }
             _ => return None,
         })
     }

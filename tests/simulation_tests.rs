@@ -20,6 +20,8 @@ mod ballistic_probe_transfers;
 mod belt_and_captured_moons;
 #[path = "simulation_tests/benchmarks_and_capture.rs"]
 mod benchmarks_and_capture;
+#[path = "simulation_tests/big_bang_cosmology.rs"]
+mod big_bang_cosmology;
 #[path = "simulation_tests/black_hole_kerr.rs"]
 mod black_hole_kerr;
 #[path = "simulation_tests/black_hole_relativity.rs"]

@@ -5,6 +5,7 @@ pub mod atmosphere_escape;
 pub mod biology;
 pub mod campaign;
 pub mod components;
+pub mod cosmology;
 pub mod disk;
 pub mod disk_migration;
 pub mod economy;
@@ -147,6 +148,10 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<crate::simulation::terraforming::SurfaceLaserState>()
         .init_resource::<crate::simulation::physics::OrbitShaperState>()
         .init_resource::<crate::simulation::scenarios::SolarAlmanacState>()
+        .init_resource::<crate::simulation::cosmology::CosmologyConfig>()
+        .init_resource::<crate::simulation::cosmology::CosmologyState>()
+        .add_message::<crate::simulation::cosmology::CosmologyJumpEpochEvent>()
+        .add_message::<crate::simulation::cosmology::ZoomIntoLittleRedDotEvent>()
         .add_message::<crate::simulation::accretion::FragmentBodyEvent>()
         .add_message::<crate::simulation::physics::OrbitShapeNudgeEvent>()
         .add_message::<crate::simulation::scenarios::SpawnCatalogObjectEvent>()
@@ -404,6 +409,18 @@ fn register_phase2_simulation_systems(app: &mut App) {
                 .before(step_physics_simulation),
         ),
     );
+    app.add_systems(
+        Update,
+        (
+            crate::simulation::cosmology::handle_cosmology_epoch_jump_system
+                .after(crate::simulation::scenarios::handle_load_scenario_events)
+                .before(crate::simulation::cosmology::step_cosmology_evolution_system),
+            crate::simulation::cosmology::step_cosmology_evolution_system
+                .after(step_physics_simulation),
+            crate::simulation::cosmology::handle_zoom_into_lrd_system
+                .before(crate::simulation::scenarios::handle_load_scenario_events),
+        ),
+    );
 }
 
 #[allow(
@@ -424,6 +441,9 @@ fn reset_phase2_resources_on_scenario_load_system(
     mut surface_laser: Option<ResMut<crate::simulation::terraforming::laser::SurfaceLaserState>>,
     mut galaxy_map: Option<ResMut<crate::simulation::campaign::GalaxyCampaignMap>>,
     mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
+    mut cosmology_state: Option<ResMut<crate::simulation::cosmology::CosmologyState>>,
+    cosmology_config: Option<Res<crate::simulation::cosmology::CosmologyConfig>>,
+    mut lrd_bodies: Query<(&mut Mass, &mut BlackHoleStarState), With<CentralStar>>,
 ) {
     let last_scenario = load_events.read().last().map(|ev| ev.0);
     let loaded_save = load_save_events.read().next().is_some();
@@ -459,6 +479,23 @@ fn reset_phase2_resources_on_scenario_load_system(
     if let Some(ref mut laser) = surface_laser {
         laser.active = false;
         laser.hit_cell = None;
+    }
+    if let Some(ref mut cosmo) = cosmology_state {
+        if last_scenario == Some(ScenarioPreset::BigBangCosmology) {
+            let cfg = cosmology_config.as_deref().copied().unwrap_or_default();
+            crate::simulation::scenarios::reset_cosmology_for_big_bang(cosmo, &cfg);
+        } else {
+            cosmo.active = false;
+            if last_scenario == Some(ScenarioPreset::LittleRedDot)
+                && let Some(handoff) = cosmo.pending_lrd_zoom.take()
+            {
+                for (mut mass, mut bhs) in lrd_bodies.iter_mut() {
+                    bhs.black_hole_mass_solar = handoff.bh_mass_solar;
+                    bhs.cocoon_mass_solar = handoff.cocoon_mass_solar;
+                    mass.0 = bhs.total_mass_solar();
+                }
+            }
+        }
     }
     // Sync GalaxyCampaignMap active node when switching scenarios manually (not mid-star-hop).
     if let Some(preset) = last_scenario

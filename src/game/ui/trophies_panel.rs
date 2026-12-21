@@ -143,6 +143,15 @@ pub fn update_trophies_panel(
                                 MilestoneId::CrisisDeflected => "🛡️ Cosmic Crisis Averted",
                                 MilestoneId::InterplanetaryColony => "🛸 Interplanetary Colony",
                                 MilestoneId::GreatFilterOvercome => "🕊️ Great Filter Overcome",
+                                MilestoneId::CosmoInflation => "✨ Slow-Roll Inflation",
+                                MilestoneId::CosmoBbnHelium => "⚛️ BBN Primordial Helium",
+                                MilestoneId::CosmoRecombinationCmb => "🌅 CMB Recombination Flash",
+                                MilestoneId::CosmoCosmicWeb => "🕸️ Cosmic Web Filaments",
+                                MilestoneId::CosmoPopIIIDawn => "🌟 Pop-III Cosmic Dawn",
+                                MilestoneId::CosmoDirectCollapseBh => {
+                                    "🕳️ Direct-Collapse SMBH Seed"
+                                }
+                                MilestoneId::CosmoLittleRedDot => "🔴 JWST Little Red Dot",
                             };
                             col.spawn(Node {
                                 padding: UiRect::all(Val::Px(4.0)),

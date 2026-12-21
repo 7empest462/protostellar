@@ -71,11 +71,77 @@ pub fn calculate_ionization_cavity_radius_au(
     base_radius_au * lum_factor * density_factor
 }
 
+fn collect_nebula_ionizing_sources(
+    star_query: &Query<
+        (
+            &SimPosition,
+            &Luminosity,
+            &Temperature,
+            Option<&IgnitionState>,
+            &CelestialBody,
+        ),
+        With<CelestialBody>,
+    >,
+    origin: crate::rendering::origin::RenderOrigin,
+    is_cosmo_active: bool,
+    q_hii: f32,
+) -> ([Vec4; 16], [Vec4; 16], u32) {
+    let mut star_positions = [Vec4::ZERO; 16];
+    let mut star_colors = [Vec4::ZERO; 16];
+    let mut count = 0u32;
+
+    for (pos, lum, temp, opt_ign, body) in star_query.iter() {
+        if count >= 16 {
+            break;
+        }
+        if body.body_type.is_star_or_remnant()
+            && (body.body_type != BodyType::BlackHole || is_cosmo_active)
+        {
+            let is_ignited = opt_ign.is_some_and(|ign| ign.is_ignited) || is_cosmo_active;
+            let lum_val = (lum.0 as f32).clamp(0.1, 5000.0);
+            let cavity_r = if is_cosmo_active {
+                let base_r = if body.body_type == BodyType::QuasiStar {
+                    190.0
+                } else {
+                    125.0
+                };
+                base_r * (0.45 + 1.15 * q_hii)
+            } else {
+                calculate_ionization_cavity_radius_au(lum_val, 5.0e-11, is_ignited)
+                    .min(MAX_RENDERED_CAVITY_AU)
+            };
+
+            let t_k = temp.0 as f32;
+            let (r, g, b) = if is_cosmo_active && body.body_type == BodyType::QuasiStar {
+                (1.45, 0.22, 0.20)
+            } else {
+                (
+                    (t_k / 4000.0).clamp(0.4, 1.0),
+                    (t_k / 5500.0).clamp(0.3, 1.0),
+                    (t_k / 7500.0).clamp(0.2, 1.2),
+                )
+            };
+
+            if let (Some(pos_slot), Some(color_slot)) = (
+                star_positions.get_mut(count as usize),
+                star_colors.get_mut(count as usize),
+            ) {
+                let p_render = origin.to_render(pos.0);
+                *pos_slot = Vec4::new(p_render.x, p_render.y, p_render.z, cavity_r);
+                *color_slot = Vec4::new(r, g, b, lum_val);
+                count += 1;
+            }
+        }
+    }
+    (star_positions, star_colors, count)
+}
+
 /// Spawns, updates, and tears down the 3D raymarching nebula bounding volume.
 #[allow(clippy::too_many_arguments, reason = "Volumetric nebula sync queries")]
 pub fn sync_volumetric_nebula(
     mut commands: Commands,
     scenario_state: Option<Res<ActiveScenarioState>>,
+    cosmology_state: Option<Res<crate::simulation::cosmology::CosmologyState>>,
     sim_time: Option<Res<crate::simulation::resources::SimTime>>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -101,11 +167,11 @@ pub fn sync_volumetric_nebula(
         With<CelestialBody>,
     >,
 ) {
-    let is_gmc_active = scenario_state
-        .as_ref()
-        .is_some_and(|s| s.current_preset == ScenarioPreset::MolecularCloudCluster);
+    let preset = scenario_state.as_ref().map(|s| s.current_preset);
+    let is_gmc_active = preset == Some(ScenarioPreset::MolecularCloudCluster);
+    let is_cosmo_active = preset == Some(ScenarioPreset::BigBangCosmology);
 
-    if !is_gmc_active {
+    if !is_gmc_active && !is_cosmo_active {
         // Tear down nebula volume if present
         for (entity, _, _) in nebula_query.iter() {
             commands.entity(entity).despawn();
@@ -153,49 +219,37 @@ pub fn sync_volumetric_nebula(
         mat
     };
 
-    // Update material uniforms with current protostar cavity positions and luminous emissions
-    let mut star_positions = [Vec4::ZERO; 16];
-    let mut star_colors = [Vec4::ZERO; 16];
-    let mut count = 0u32;
-
-    for (pos, lum, temp, opt_ign, body) in star_query.iter() {
-        if count >= 16 {
-            break;
-        }
-        if body.body_type.is_star_or_remnant() && body.body_type != BodyType::BlackHole {
-            let is_ignited = opt_ign.is_some_and(|ign| ign.is_ignited);
-            let lum_val = (lum.0 as f32).clamp(0.1, 5000.0);
-            // Cap the rendered bubble so a single massive star (L ∝ M^3.5) cannot hollow out
-            // the entire ~240 AU core; matches the fluid sink radius scale.
-            let cavity_r = calculate_ionization_cavity_radius_au(lum_val, 5.0e-11, is_ignited)
-                .min(MAX_RENDERED_CAVITY_AU);
-
-            let t_k = temp.0 as f32;
-            let r = (t_k / 4000.0).clamp(0.4, 1.0);
-            let g = (t_k / 5500.0).clamp(0.3, 1.0);
-            let b = (t_k / 7500.0).clamp(0.2, 1.2);
-
-            if let (Some(pos_slot), Some(color_slot)) = (
-                star_positions.get_mut(count as usize),
-                star_colors.get_mut(count as usize),
-            ) {
-                let p_render = origin.to_render(pos.0);
-                *pos_slot = Vec4::new(p_render.x, p_render.y, p_render.z, cavity_r);
-                *color_slot = Vec4::new(r, g, b, lum_val);
-                count += 1;
-            }
-        }
-    }
+    let q_hii = cosmology_state
+        .as_deref()
+        .map_or(0.0, |c| c.reionized_fraction as f32);
+    let (star_positions, star_colors, count) =
+        collect_nebula_ionizing_sources(&star_query, origin, is_cosmo_active, q_hii);
 
     let elapsed = sim_time.as_deref().map_or(0.0, |t| t.elapsed_years as f32);
     let box_min = Vec3::splat(-1100.0) - origin_v;
     let box_max = Vec3::splat(1100.0) - origin_v;
+    let cosmo_params = if is_cosmo_active {
+        let vis_t = sim_time.as_deref().map_or(0.0, |t| t.visual_time_secs);
+        cosmology_state
+            .as_deref()
+            .map_or(Vec4::new(1.0, 1.0, 1.0e5, vis_t), |c| {
+                Vec4::new(
+                    1.0,
+                    c.ionization_xe as f32,
+                    c.cmb_temp_k.min(1.0e8) as f32,
+                    (c.sound_horizon_cmpc as f32) * 0.08 + vis_t * 0.65,
+                )
+            })
+    } else {
+        Vec4::ZERO
+    };
 
     if let Some(mat) = materials.get(&material_handle)
         && (mat.uniforms.num_stars != count
             || (mat.uniforms.elapsed_years - elapsed).abs() > 1e-4
             || mat.uniforms.box_min != box_min
             || mat.uniforms.box_max != box_max
+            || mat.uniforms.cosmology_params != cosmo_params
             || mat.uniforms.star_positions_and_cavities != star_positions
             || mat.uniforms.star_colors_and_lum != star_colors)
         && let Some(mut mat_mut) = materials.get_mut(&material_handle)
@@ -204,6 +258,7 @@ pub fn sync_volumetric_nebula(
         mat_mut.uniforms.box_max = box_max;
         mat_mut.uniforms.num_stars = count;
         mat_mut.uniforms.elapsed_years = elapsed;
+        mat_mut.uniforms.cosmology_params = cosmo_params;
         mat_mut.uniforms.star_positions_and_cavities = star_positions;
         mat_mut.uniforms.star_colors_and_lum = star_colors;
     }

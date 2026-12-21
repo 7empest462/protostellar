@@ -1,0 +1,539 @@
+//! Interactive `COSMOLOGY LAB` Floating Drawer for `ScenarioPreset::BigBangCosmology`.
+//!
+//! Displays live $\Lambda\text{CDM}$ epoch telemetry (proper time $10^{-36}\text{ s} \to \text{Gyr}$,
+//! redshift $z$, $T_{\text{CMB}}$, Saha $x_e$, reionized fraction $Q_{\text{HII}}$, BBN abundances,
+//! and 3-pathway SMBH seed census), provides 7 one-click epoch jump pills, 6 live cosmological
+//! parameter controls, and a one-click **"🔭 Zoom Into Little Red Dot"** system handoff.
+
+use std::fmt::Write;
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+
+use crate::game::ui::NotificationToast;
+use crate::game::ui::window_frame::{
+    DraggableWindowRoot, draggable_title_bar_bundle, logical_rect_contains, spawn_drag_grip_dots,
+    spawn_window_dock_reset_button,
+};
+use crate::simulation::components::BlackHoleStarState;
+use crate::simulation::cosmology::{
+    CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch, CosmologyJumpEpochEvent,
+    CosmologyState, ZoomIntoLittleRedDotEvent, rebuild_cosmology_field,
+    sync_friedmann_state_from_clock, sync_thermal_history_state,
+};
+use crate::simulation::resources::PlayerInteractionState;
+use crate::simulation::scenarios::{ActiveScenarioState, ScenarioPreset};
+
+#[derive(Component)]
+pub struct CosmologyPanelRoot;
+
+#[derive(Component)]
+pub struct CosmologyTelemetryText;
+
+#[derive(Component, Clone, Copy)]
+pub struct CosmologyEpochJumpButton(pub CosmologyEpoch);
+
+#[derive(Component, Clone, Copy)]
+pub enum CosmologyParamButton {
+    OmegaM(f64),
+    OmegaLambda(f64),
+    OmegaB(f64),
+    FluctuationAmp(f64),
+    SpectralTilt(f64),
+    LymanWerner(f64),
+    ResetPlanck,
+    ZoomLittleRedDot,
+}
+
+#[derive(Component, Clone, Copy)]
+pub struct CosmologyParamReadout(pub u8);
+
+/// Formats cosmic proper time cleanly across all 53 orders of magnitude ($10^{-36}\text{ s} \to \text{Gyr}$).
+#[must_use]
+pub fn format_cosmic_time(log10_sec: f64, years: f64) -> String {
+    if log10_sec < -2.0 {
+        format!("10^{log10_sec:.1} s")
+    } else if log10_sec < 2.0 {
+        format!("{:.2} s", 10.0_f64.powf(log10_sec))
+    } else if log10_sec < 3.8 {
+        format!("{:.1} min", 10.0_f64.powf(log10_sec) / 60.0)
+    } else if years < 1_000.0 {
+        format!("{years:.1} yr")
+    } else if years < 1.0e6 {
+        format!("{:.1} kyr", years / 1_000.0)
+    } else if years < 1.0e9 {
+        format!("{:.1} Myr", years / 1.0e6)
+    } else {
+        format!("{:.2} Gyr", years / 1.0e9)
+    }
+}
+
+/// Formats the live `COSMOLOGY LAB` telemetry block.
+#[must_use]
+pub fn format_cosmology_telemetry(state: &CosmologyState, config: &CosmologyConfig) -> String {
+    let t_str = format_cosmic_time(state.log10_cosmic_seconds, state.cosmic_time_years);
+    let z_str = if state.redshift > 1.0e5 {
+        format!("{:.1e}", state.redshift)
+    } else {
+        format!("{:.1}", state.redshift)
+    };
+    let temp_str = if state.cmb_temp_k > 1.0e6 {
+        format!("{:.2e} K", state.cmb_temp_k)
+    } else {
+        format!("{:.1} K", state.cmb_temp_k)
+    };
+    let max_bh_str = if state.max_smbh_mass_solar >= 1.0e5 {
+        format!("{:.2e} M☉", state.max_smbh_mass_solar)
+    } else if state.max_smbh_mass_solar > 0.0 {
+        format!("{:.0} M☉", state.max_smbh_mass_solar)
+    } else {
+        "—".to_string()
+    };
+
+    let mut out = String::with_capacity(420);
+    let _ = writeln!(out, "EPOCH: {}", state.epoch.label());
+    let _ = writeln!(
+        out,
+        "t = {t_str} | z = {z_str} | a = {:.3e} | H = {:.1} km/s/Mpc",
+        state.scale_factor, state.hubble_km_s_mpc
+    );
+    let _ = writeln!(
+        out,
+        "T_CMB = {temp_str} | x_e = {:.4} | τ_T = {:.2} | r_s = {:.1} cMpc",
+        state.ionization_xe, state.thomson_tau, state.sound_horizon_cmpc
+    );
+    let _ = writeln!(
+        out,
+        "Inflation: N_e = {:.1}/60 | r = {:.4} | Reionization Q_HII = {:.0}%",
+        state.inflaton_efolds,
+        state.tensor_to_scalar_r,
+        state.reionized_fraction * 100.0
+    );
+    let _ = writeln!(
+        out,
+        "BBN: H {:.1}% | ⁴He {:.2}% | D/H {:.2e} | ⁷Li/H {:.2e}",
+        state.bbn_h_mass_frac * 100.0,
+        state.bbn_he4_mass_frac * 100.0,
+        state.bbn_d_over_h,
+        state.bbn_li7_over_h
+    );
+    let _ = write!(
+        out,
+        "SMBH Census (Ω_k={:+.3}): Pop-III {} | Light BH {} | Cluster {} | PBH {} | LRDs {} | Max BH {}",
+        config.omega_k(),
+        state.pop3_count,
+        state.light_seed_bh_count,
+        state.medium_seed_bh_count,
+        state.pbh_count,
+        state.lrd_count,
+        max_bh_str
+    );
+    out
+}
+
+/// Appends cosmological seed pedigree telemetry to the Target Inspector.
+pub fn append_cosmological_seed_telemetry(out: &mut String, tele: &CosmologicalSeedTelemetry) {
+    out.push_str("\n─── 《 COSMOLOGICAL SEED TELEMETRY 》 ───\n");
+    let _ = writeln!(out, "• Pathway: {}", tele.seed_channel.label());
+    let _ = writeln!(
+        out,
+        "• Birth Redshift: z = {:.2} | Host Halo: {:.2e} M☉",
+        tele.birth_redshift, tele.host_halo_mass_solar
+    );
+    let _ = writeln!(
+        out,
+        "• Lyman-Werner Flux: J_21 = {:.1} | N_H = {:.2e} cm⁻²",
+        tele.lyman_werner_j21, tele.hydrogen_column_density_cm2
+    );
+    if tele.is_little_red_dot {
+        out.push_str("• JWST Little Red Dot: Compact crimson Balmer-break cocoon (use Cosmology Lab to zoom into 60 AU system scale)\n");
+    }
+}
+
+fn spawn_tiny_action_btn<C: Component>(
+    parent: &mut ChildSpawnerCommands,
+    marker: C,
+    label: &str,
+    bg: Color,
+    border: Color,
+) {
+    parent
+        .spawn((
+            marker,
+            Node {
+                padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(3.0)),
+                ..default()
+            },
+            BackgroundColor(bg),
+            BorderColor::all(border),
+        ))
+        .with_children(|b| {
+            b.spawn((
+                Text::new(label),
+                TextFont {
+                    font_size: FontSize::Px(9.5),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.92, 0.96, 1.0)),
+                Pickable::IGNORE,
+            ));
+        });
+}
+
+fn spawn_param_row(
+    parent: &mut ChildSpawnerCommands,
+    idx: u8,
+    minus_btn: CosmologyParamButton,
+    plus_btn: CosmologyParamButton,
+    initial_label: &str,
+) {
+    parent
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            column_gap: Val::Px(4.0),
+            width: Val::Percent(100.0),
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn((
+                CosmologyParamReadout(idx),
+                Text::new(initial_label),
+                TextFont {
+                    font_size: FontSize::Px(9.5),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.78, 0.90, 1.0)),
+            ));
+            row.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(3.0),
+                ..default()
+            })
+            .with_children(|btns| {
+                let bg = Color::srgba(0.08, 0.14, 0.24, 0.92);
+                let bd = Color::srgba(0.38, 0.72, 0.95, 0.55);
+                spawn_tiny_action_btn(btns, minus_btn, "−", bg, bd);
+                spawn_tiny_action_btn(btns, plus_btn, "+", bg, bd);
+            });
+        });
+}
+
+fn spawn_cosmology_controls_section(panel: &mut ChildSpawnerCommands) {
+    // 6 Live Cosmological Parameter Controls
+    spawn_param_row(
+        panel,
+        0,
+        CosmologyParamButton::OmegaM(-0.05),
+        CosmologyParamButton::OmegaM(0.05),
+        "Matter Ω_m: 0.315",
+    );
+    spawn_param_row(
+        panel,
+        1,
+        CosmologyParamButton::OmegaLambda(-0.10),
+        CosmologyParamButton::OmegaLambda(0.10),
+        "Dark Energy Ω_Λ: 0.685",
+    );
+    spawn_param_row(
+        panel,
+        2,
+        CosmologyParamButton::OmegaB(-0.01),
+        CosmologyParamButton::OmegaB(0.01),
+        "Baryons Ω_b: 0.049",
+    );
+    spawn_param_row(
+        panel,
+        3,
+        CosmologyParamButton::FluctuationAmp(-0.25),
+        CosmologyParamButton::FluctuationAmp(0.25),
+        "Fluctuation Amp: 1.00×",
+    );
+    spawn_param_row(
+        panel,
+        4,
+        CosmologyParamButton::SpectralTilt(-0.02),
+        CosmologyParamButton::SpectralTilt(0.02),
+        "Spectral Tilt n_s: 0.965",
+    );
+    spawn_param_row(
+        panel,
+        5,
+        CosmologyParamButton::LymanWerner(-0.25),
+        CosmologyParamButton::LymanWerner(0.25),
+        "Lyman-Werner DCBH: 1.00×",
+    );
+
+    // Bottom action strip: Reset Planck 2018 + Zoom Into Little Red Dot
+    panel
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceBetween,
+            column_gap: Val::Px(6.0),
+            margin: UiRect::top(Val::Px(3.0)),
+            ..default()
+        })
+        .with_children(|row| {
+            spawn_tiny_action_btn(
+                row,
+                CosmologyParamButton::ResetPlanck,
+                "↺ Planck 2018",
+                Color::srgba(0.10, 0.16, 0.28, 0.95),
+                Color::srgba(0.45, 0.80, 1.0, 0.65),
+            );
+            spawn_tiny_action_btn(
+                row,
+                CosmologyParamButton::ZoomLittleRedDot,
+                "🔭 Zoom Into Little Red Dot",
+                Color::srgba(0.32, 0.06, 0.10, 0.96),
+                Color::srgba(1.0, 0.42, 0.36, 0.85),
+            );
+        });
+}
+
+/// Spawns the floating draggable `COSMOLOGY LAB` drawer inside the HUD root.
+pub fn spawn_cosmology_panel(parent: &mut ChildSpawnerCommands) {
+    let root_node = Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(12.0),
+        top: Val::Px(96.0),
+        width: Val::Px(368.0),
+        display: Display::None,
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(5.0),
+        padding: UiRect::all(Val::Px(8.0)),
+        border: UiRect::all(Val::Px(1.5)),
+        border_radius: BorderRadius::all(Val::Px(5.0)),
+        ..default()
+    };
+    parent
+        .spawn((
+            CosmologyPanelRoot,
+            DraggableWindowRoot::from_node(&root_node),
+            bevy::ui::FocusPolicy::Block,
+            root_node,
+            BackgroundColor(Color::srgba(0.03, 0.05, 0.11, 0.92)),
+            BorderColor::all(Color::srgba(0.95, 0.45, 0.35, 0.78)),
+            ZIndex(35),
+        ))
+        .with_children(|panel| {
+            panel
+                .spawn(draggable_title_bar_bundle())
+                .with_children(|bar| {
+                    spawn_drag_grip_dots(bar, Color::srgb(1.0, 0.68, 0.45));
+                    bar.spawn((
+                        Text::new("💥 COSMOLOGY LAB (10 cMpc ΛCDM)"),
+                        TextFont {
+                            font_size: FontSize::Px(10.5),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(1.0, 0.68, 0.45)),
+                        Pickable::IGNORE,
+                    ));
+                    spawn_window_dock_reset_button(bar);
+                });
+
+            panel.spawn((
+                CosmologyTelemetryText,
+                Text::new("EPOCH: SLOW-ROLL INFLATION"),
+                TextFont {
+                    font_size: FontSize::Px(9.5),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.86, 0.93, 1.0)),
+            ));
+
+            // 7 One-Click Epoch Jump Pills
+            panel
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: Val::Px(4.0),
+                    row_gap: Val::Px(4.0),
+                    ..default()
+                })
+                .with_children(|row| {
+                    let epochs = [
+                        (CosmologyEpoch::Inflation, "1. Inflation"),
+                        (CosmologyEpoch::QuarkGluonAndBbn, "2. BBN"),
+                        (CosmologyEpoch::PhotonBaryonBao, "3. BAO Plasma"),
+                        (CosmologyEpoch::RecombinationCmb, "4. CMB Flash"),
+                        (CosmologyEpoch::DarkAges, "5. Dark Ages"),
+                        (CosmologyEpoch::CosmicDawnPopIII, "6. Pop-III"),
+                        (CosmologyEpoch::LittleRedDotEra, "7. Little Red Dots"),
+                    ];
+                    for (ep, lbl) in epochs {
+                        spawn_tiny_action_btn(
+                            row,
+                            CosmologyEpochJumpButton(ep),
+                            lbl,
+                            Color::srgba(0.10, 0.14, 0.26, 0.95),
+                            Color::srgba(0.45, 0.72, 1.0, 0.55),
+                        );
+                    }
+                });
+
+            spawn_cosmology_controls_section(panel);
+        });
+}
+
+/// Handles button presses inside the `COSMOLOGY LAB` drawer.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "Handles epoch jump pills, live ΛCDM parameter tuning, and LRD system zoom handoff"
+)]
+pub fn handle_cosmology_panel_interactions_system(
+    mut jump_events: MessageWriter<CosmologyJumpEpochEvent>,
+    mut zoom_events: MessageWriter<ZoomIntoLittleRedDotEvent>,
+    mut config: ResMut<CosmologyConfig>,
+    mut state: ResMut<CosmologyState>,
+    player_state: Res<PlayerInteractionState>,
+    mut toast: Option<ResMut<NotificationToast>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    epoch_btns: Query<(&CosmologyEpochJumpButton, &ComputedNode, &UiGlobalTransform)>,
+    param_btns: Query<(&CosmologyParamButton, &ComputedNode, &UiGlobalTransform)>,
+    lrd_q: Query<(Entity, &CosmologicalSeedTelemetry, &BlackHoleStarState)>,
+) {
+    if !state.active || !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+
+    for (btn, comp, gtf) in &epoch_btns {
+        if logical_rect_contains(cursor, comp, gtf) {
+            jump_events.write(CosmologyJumpEpochEvent(btn.0));
+        }
+    }
+
+    let mut config_changed = false;
+    for (btn, comp, gtf) in &param_btns {
+        if !logical_rect_contains(cursor, comp, gtf) {
+            continue;
+        }
+        match *btn {
+            CosmologyParamButton::OmegaM(d) => {
+                config.omega_m = (config.omega_m + d).clamp(0.05, 1.65);
+                config_changed = true;
+            }
+            CosmologyParamButton::OmegaLambda(d) => {
+                config.omega_lambda = (config.omega_lambda + d).clamp(0.0, 1.80);
+                config_changed = true;
+            }
+            CosmologyParamButton::OmegaB(d) => {
+                config.omega_b = (config.omega_b + d).clamp(0.01, config.omega_m.min(0.25));
+                config_changed = true;
+            }
+            CosmologyParamButton::FluctuationAmp(d) => {
+                config.fluctuation_amp_mult = (config.fluctuation_amp_mult + d).clamp(0.2, 5.0);
+                config_changed = true;
+            }
+            CosmologyParamButton::SpectralTilt(d) => {
+                config.spectral_index_ns = (config.spectral_index_ns + d).clamp(0.85, 1.15);
+                config_changed = true;
+            }
+            CosmologyParamButton::LymanWerner(d) => {
+                config.lyman_werner_efficiency =
+                    (config.lyman_werner_efficiency + d).clamp(0.0, 3.0);
+                config_changed = true;
+            }
+            CosmologyParamButton::ResetPlanck => {
+                *config = CosmologyConfig::planck_2018();
+                config_changed = true;
+            }
+            CosmologyParamButton::ZoomLittleRedDot => {
+                let target_lrd = player_state
+                    .selected_entity
+                    .and_then(|e| lrd_q.get(e).ok())
+                    .filter(|(_, tele, _)| tele.is_little_red_dot)
+                    .or_else(|| {
+                        lrd_q
+                            .iter()
+                            .filter(|(_, tele, _)| tele.is_little_red_dot)
+                            .max_by(|a, b| {
+                                a.2.black_hole_mass_solar
+                                    .total_cmp(&b.2.black_hole_mass_solar)
+                            })
+                    });
+                if let Some((_, tele, bhs)) = target_lrd {
+                    zoom_events.write(ZoomIntoLittleRedDotEvent {
+                        bh_mass_solar: bhs.black_hole_mass_solar,
+                        cocoon_mass_solar: bhs.cocoon_mass_solar,
+                        birth_redshift: tele.birth_redshift,
+                        host_halo_mass_solar: tele.host_halo_mass_solar,
+                    });
+                } else if let Some(ref mut t) = toast {
+                    t.message = "⏳ Advance to z < 12 (or click '7. Little Red Dots') to form a Little Red Dot first!".to_string();
+                    t.timer = 4.0;
+                }
+            }
+        }
+    }
+
+    if config_changed && state.active {
+        let prev_log = state.log10_cosmic_seconds;
+        rebuild_cosmology_field(&mut state, &config);
+        state.log10_cosmic_seconds = prev_log;
+        sync_friedmann_state_from_clock(&mut state, &config);
+        sync_thermal_history_state(&mut state, &config);
+    }
+}
+
+/// Syncs `COSMOLOGY LAB` visibility, live telemetry text, and parameter readouts with zero churn.
+#[allow(
+    clippy::type_complexity,
+    reason = "Disjoint queries for Cosmology Lab root visibility, telemetry text, and parameter readouts"
+)]
+pub fn update_cosmology_panel_ui(
+    scenario_state: Option<Res<ActiveScenarioState>>,
+    config: Res<CosmologyConfig>,
+    state: Res<CosmologyState>,
+    mut root_q: Query<&mut Node, With<CosmologyPanelRoot>>,
+    mut tele_q: Query<&mut Text, (With<CosmologyTelemetryText>, Without<CosmologyParamReadout>)>,
+    mut param_q: Query<(&CosmologyParamReadout, &mut Text), Without<CosmologyTelemetryText>>,
+) {
+    let show = scenario_state
+        .as_deref()
+        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
+    let target_disp = if show { Display::Flex } else { Display::None };
+    for mut node in &mut root_q {
+        if node.display != target_disp {
+            node.display = target_disp;
+        }
+    }
+    if !show {
+        return;
+    }
+
+    let next_tele = format_cosmology_telemetry(&state, &config);
+    for mut t in &mut tele_q {
+        if t.0 != next_tele {
+            t.0.clone_from(&next_tele);
+        }
+    }
+
+    let labels = [
+        format!("Matter Ω_m: {:.3}", config.omega_m),
+        format!("Dark Energy Ω_Λ: {:.3}", config.omega_lambda),
+        format!("Baryons Ω_b: {:.3}", config.omega_b),
+        format!("Fluctuation Amp: {:.2}×", config.fluctuation_amp_mult),
+        format!("Spectral Tilt n_s: {:.3}", config.spectral_index_ns),
+        format!("Lyman-Werner DCBH: {:.2}×", config.lyman_werner_efficiency),
+    ];
+    for (readout, mut t) in &mut param_q {
+        if let Some(expected) = labels.get(readout.0 as usize)
+            && t.0 != *expected
+        {
+            t.0.clone_from(expected);
+        }
+    }
+}

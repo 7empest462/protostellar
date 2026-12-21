@@ -1,0 +1,470 @@
+//! ECS systems driving Big Bang expansion, Pop-III ignition, three-pathway SMBH seeding,
+//! super-Eddington JWST Little Red Dot growth, epoch jumps, and LRD system-scale zoom handoff.
+
+use bevy::math::DVec3;
+use bevy::prelude::*;
+
+use crate::game::ui::NotificationToast;
+use crate::simulation::components::*;
+use crate::simulation::relativity::kerr::KerrBlackHole;
+use crate::simulation::resources::*;
+use crate::simulation::scenarios::{ActiveScenarioState, LoadScenarioEvent, ScenarioPreset};
+use crate::utils::constants::SOLAR_RADIUS_AU;
+
+use super::bbn_recombination::sync_thermal_history_state;
+use super::friedmann::{advance_hybrid_cosmic_clock, sync_friedmann_state_from_clock};
+use super::structure_seeds::{
+    LYMAN_WERNER_J21_CRIT, evaluate_local_lyman_werner_j21, is_halo_virialized,
+    rebuild_cosmology_field,
+};
+use super::types::{
+    CosmologicalSeedTelemetry, CosmologyConfig, CosmologyHaloNode, CosmologyJumpEpochEvent,
+    CosmologyState, LrdZoomHandoff, SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
+};
+
+fn spawn_little_red_dot_node(
+    commands: &mut Commands,
+    node: &CosmologyHaloNode,
+    pos: DVec3,
+    vel: DVec3,
+    redshift: f64,
+) -> Entity {
+    let bh_seed = 45_000.0 + f64::from(4 - node.node_id.min(3)) * 18_000.0;
+    let cocoon_m = 65_000.0 + f64::from(4 - node.node_id.min(3)) * 15_000.0;
+    let total_m = bh_seed + cocoon_m;
+    commands
+        .spawn((
+            CelestialBody {
+                name: format!("JWST Little Red Dot #{}", node.node_id + 1),
+                body_type: BodyType::QuasiStar,
+            },
+            Mass(total_m),
+            SimPosition(pos),
+            SimVelocity(vel),
+            SimAcceleration::default(),
+            Radius(22.0),
+            Temperature(3_850.0),
+            Luminosity(8.0e9),
+            Composition::pure_hydrogen(),
+            SpinState::default(),
+            IgnitionState {
+                core_temperature: 5.5e7,
+                fusion_fraction: 0.0,
+                is_ignited: true,
+                shockwave_radius: 0.0,
+            },
+            StellarEvolutionState {
+                phase: StellarEvolutionPhase::MainSequence,
+                ..Default::default()
+            },
+            BlackHoleStarState {
+                black_hole_mass_solar: bh_seed,
+                cocoon_mass_solar: cocoon_m,
+                cocoon_radius_au: 22.0,
+                eddington_ratio: 4.2,
+                blowout_progress: 0.0,
+                super_eddington_active: true,
+                is_blown_out: false,
+                accreted_envelope_mass: 0.0,
+                jet_travel_distance_au: 0.0,
+            },
+            KerrBlackHole::new(bh_seed, 0.86, -DVec3::Y),
+            CosmologicalSeedTelemetry {
+                node_id: node.node_id,
+                seed_channel: SmhbSeedChannel::LymanWernerDirectCollapse,
+                birth_redshift: redshift,
+                host_halo_mass_solar: node.host_halo_mass_solar,
+                lyman_werner_j21: node.lyman_werner_j21,
+                hydrogen_column_density_cm2: 6.5e23,
+                is_little_red_dot: true,
+            },
+        ))
+        .id()
+}
+
+fn spawn_cosmology_node_entity(
+    commands: &mut Commands,
+    node: &CosmologyHaloNode,
+    effective_channel: SmhbSeedChannel,
+    redshift: f64,
+) -> Entity {
+    let pos = node.comoving_pos;
+    // Gentle peculiar infall velocity toward the comoving origin so filaments converge organically
+    let vel = -pos.normalize_or_zero() * 0.02;
+
+    match effective_channel {
+        SmhbSeedChannel::PrimordialBlackHole => {
+            let mass_s = 1_200.0 + node.sigma_peak * 450.0;
+            commands
+                .spawn((
+                    CelestialBody {
+                        name: format!("Primordial BH #{}", node.node_id + 1),
+                        body_type: BodyType::BlackHole,
+                    },
+                    Mass(mass_s),
+                    SimPosition(pos),
+                    SimVelocity(vel),
+                    SimAcceleration::default(),
+                    Radius(8.0),
+                    Temperature(12_000.0),
+                    Luminosity(4.0e4),
+                    Composition::pure_hydrogen(),
+                    SpinState::default(),
+                    KerrBlackHole::new(mass_s, 0.35, -DVec3::Y),
+                    CosmologicalSeedTelemetry {
+                        node_id: node.node_id,
+                        seed_channel: SmhbSeedChannel::PrimordialBlackHole,
+                        birth_redshift: redshift,
+                        host_halo_mass_solar: node.host_halo_mass_solar,
+                        lyman_werner_j21: node.lyman_werner_j21,
+                        hydrogen_column_density_cm2: 4.0e22,
+                        is_little_red_dot: false,
+                    },
+                ))
+                .id()
+        }
+        SmhbSeedChannel::PopIIILightSeed => {
+            let mass_s = (75.0 + (f64::from(node.node_id) % 5.0) * 48.0).clamp(60.0, 290.0);
+            commands
+                .spawn((
+                    CelestialBody {
+                        name: format!("Pop-III Halo #{}", node.node_id + 1),
+                        body_type: BodyType::PopulationIIIStar,
+                    },
+                    Mass(mass_s),
+                    SimPosition(pos),
+                    SimVelocity(vel),
+                    SimAcceleration::default(),
+                    Radius(SOLAR_RADIUS_AU * 45.0),
+                    Temperature(85_000.0),
+                    Luminosity(1.2e6 * (mass_s / 100.0)),
+                    Composition::pure_hydrogen(),
+                    SpinState::default(),
+                    IgnitionState {
+                        core_temperature: 1.1e8,
+                        fusion_fraction: 1.0,
+                        is_ignited: true,
+                        shockwave_radius: 0.0,
+                    },
+                    StellarEvolutionState {
+                        phase: StellarEvolutionPhase::MainSequence,
+                        ..Default::default()
+                    },
+                    CosmologicalSeedTelemetry {
+                        node_id: node.node_id,
+                        seed_channel: SmhbSeedChannel::PopIIILightSeed,
+                        birth_redshift: redshift,
+                        host_halo_mass_solar: node.host_halo_mass_solar,
+                        lyman_werner_j21: node.lyman_werner_j21,
+                        hydrogen_column_density_cm2: 1.5e21,
+                        is_little_red_dot: false,
+                    },
+                ))
+                .id()
+        }
+        SmhbSeedChannel::ClusterRunawayMedium => {
+            let mass_s = 1_800.0 + (f64::from(node.node_id) % 4.0) * 850.0;
+            commands
+                .spawn((
+                    CelestialBody {
+                        name: format!("Cluster IMBH Seed #{}", node.node_id + 1),
+                        body_type: BodyType::BlackHole,
+                    },
+                    Mass(mass_s),
+                    SimPosition(pos),
+                    SimVelocity(vel),
+                    SimAcceleration::default(),
+                    Radius(10.0),
+                    Temperature(22_000.0),
+                    Luminosity(2.5e5),
+                    Composition::pure_hydrogen(),
+                    SpinState::default(),
+                    KerrBlackHole::new(mass_s, 0.72, -DVec3::Y),
+                    CosmologicalSeedTelemetry {
+                        node_id: node.node_id,
+                        seed_channel: SmhbSeedChannel::ClusterRunawayMedium,
+                        birth_redshift: redshift,
+                        host_halo_mass_solar: node.host_halo_mass_solar,
+                        lyman_werner_j21: node.lyman_werner_j21,
+                        hydrogen_column_density_cm2: 8.0e22,
+                        is_little_red_dot: false,
+                    },
+                ))
+                .id()
+        }
+        SmhbSeedChannel::LymanWernerDirectCollapse => {
+            spawn_little_red_dot_node(commands, node, pos, vel, redshift)
+        }
+    }
+}
+
+fn spawn_virialized_halos_and_update_census(
+    commands: &mut Commands,
+    state: &mut CosmologyState,
+    config: &CosmologyConfig,
+) {
+    let z = state.redshift;
+    let a = state.scale_factor;
+
+    // Evaluate local Lyman-Werner J_21 before spawning newly virialized DCBH candidates
+    let j21_values: Vec<f64> = state
+        .halos
+        .iter()
+        .map(|h| evaluate_local_lyman_werner_j21(h.node_id, h.comoving_pos, &state.halos, config))
+        .collect();
+
+    for (i, node) in state.halos.iter_mut().enumerate() {
+        node.lyman_werner_j21 = j21_values.get(i).copied().unwrap_or(0.0);
+        if node.has_spawned {
+            continue;
+        }
+        if !is_halo_virialized(node, a, z, config) {
+            continue;
+        }
+
+        // A Heavy DCBH candidate requires J_21 >= J_crit (Lyman-Werner H2 suppression);
+        // if Lyman-Werner efficiency is turned down/off, the halo fragments into a Cluster Medium seed instead.
+        let effective_channel = if node.seed_channel == SmhbSeedChannel::LymanWernerDirectCollapse
+            && node.lyman_werner_j21 < LYMAN_WERNER_J21_CRIT
+        {
+            SmhbSeedChannel::ClusterRunawayMedium
+        } else {
+            node.seed_channel
+        };
+
+        let ent = spawn_cosmology_node_entity(commands, node, effective_channel, z);
+        node.entity = Some(ent);
+        node.has_spawned = true;
+        node.seed_channel = effective_channel;
+
+        match effective_channel {
+            SmhbSeedChannel::PrimordialBlackHole => state.pbh_count += 1,
+            SmhbSeedChannel::PopIIILightSeed => state.pop3_count += 1,
+            SmhbSeedChannel::ClusterRunawayMedium => state.medium_seed_bh_count += 1,
+            SmhbSeedChannel::LymanWernerDirectCollapse => state.lrd_count += 1,
+        }
+    }
+}
+
+fn grow_early_smbhs_and_collapse_pop3(
+    state: &mut CosmologyState,
+    dt_myr: f64,
+    seeds_q: &mut Query<(
+        Entity,
+        &mut CelestialBody,
+        &mut Mass,
+        &mut Radius,
+        &mut CosmologicalSeedTelemetry,
+        Option<&mut BlackHoleStarState>,
+        Option<&mut KerrBlackHole>,
+    )>,
+) {
+    let mut max_bh = 0.0_f64;
+    let mut active_ionizers = 0u32;
+
+    for (ent, mut body, mut mass, mut rad, mut tele, opt_bhs, opt_kerr) in seeds_q.iter_mut() {
+        active_ionizers += 1;
+        // Short-lived Pop-III stars (~3 Myr lifetime) collapse into Light-Seed BHs once z drops by ~2.5
+        if tele.seed_channel == SmhbSeedChannel::PopIIILightSeed
+            && body.body_type == BodyType::PopulationIIIStar
+            && state.redshift < (tele.birth_redshift - 2.4).max(8.0)
+        {
+            body.body_type = BodyType::BlackHole;
+            body.name = format!("Pop-III Light BH Seed #{}", tele.node_id + 1);
+            mass.0 = (mass.0 * 0.72).max(95.0);
+            rad.0 = 6.5;
+            state.light_seed_bh_count += 1;
+            if let Some(node) = state.halos.iter_mut().find(|h| h.entity == Some(ent)) {
+                node.has_collapsed_to_bh = true;
+            }
+        }
+
+        if dt_myr > 0.0 {
+            if let Some(mut bhs) = opt_bhs {
+                // Super-Eddington cold filamentary inflow feeding JWST Little Red Dots (Salpeter time ~45 Myr)
+                let growth_rate = (bhs.eddington_ratio * dt_myr / 45.0).clamp(0.0, 0.35);
+                let dm_bh = (bhs.black_hole_mass_solar * growth_rate).min(3.5e6);
+                bhs.black_hole_mass_solar = (bhs.black_hole_mass_solar + dm_bh).min(1.5e7);
+                // Cold cosmic-web filaments replenish the dense crimson hydrogen cocoon
+                bhs.cocoon_mass_solar = (bhs.cocoon_mass_solar + dm_bh * 0.35).clamp(2.5e4, 4.5e6);
+                bhs.accreted_envelope_mass += dm_bh;
+                bhs.cocoon_radius_au =
+                    (18.0 + (bhs.black_hole_mass_solar / 1.0e5).cbrt() * 7.5).clamp(18.0, 48.0);
+                rad.0 = bhs.cocoon_radius_au;
+                mass.0 = bhs.total_mass_solar();
+                tele.hydrogen_column_density_cm2 =
+                    (3.5e23 * (bhs.cocoon_mass_solar / 8.0e4).powf(0.35)).clamp(1.0e23, 2.5e24);
+                if let Some(mut kerr) = opt_kerr {
+                    kerr.recalculate(bhs.black_hole_mass_solar);
+                }
+                max_bh = max_bh.max(bhs.black_hole_mass_solar);
+            } else if body.body_type == BodyType::BlackHole {
+                // Eddington-limited Bondi/filament growth for Light/Medium/PBH seeds
+                let edd_factor = match tele.seed_channel {
+                    SmhbSeedChannel::ClusterRunawayMedium => 1.6,
+                    SmhbSeedChannel::PrimordialBlackHole => 1.8,
+                    _ => 0.85,
+                };
+                let growth_rate = (edd_factor * dt_myr / 45.0).clamp(0.0, 0.25);
+                mass.0 = (mass.0 * (1.0 + growth_rate)).min(2.5e6);
+                if let Some(mut kerr) = opt_kerr {
+                    kerr.recalculate(mass.0);
+                }
+                max_bh = max_bh.max(mass.0);
+            }
+        } else if let Some(bhs) = opt_bhs {
+            max_bh = max_bh.max(bhs.black_hole_mass_solar);
+        } else if body.body_type == BodyType::BlackHole {
+            max_bh = max_bh.max(mass.0);
+        }
+    }
+
+    state.max_smbh_mass_solar = max_bh;
+
+    // Volume-filling Cosmic Reionization Q_HII (z = 22 -> 5.8) driven by Pop-III + LRD ionizing photons
+    state.reionized_fraction = if state.redshift > 26.0 || active_ionizers == 0 {
+        0.0
+    } else {
+        let z_prog = ((20.0 - state.redshift) / 14.0).clamp(0.0, 1.0);
+        let source_boost = ((f64::from(active_ionizers) / 12.0).min(1.3))
+            * (1.0 + 0.25 * f64::from(state.lrd_count));
+        (z_prog * z_prog * source_boost).clamp(0.0, 1.0)
+    };
+}
+
+/// Main ECS system stepping the Big Bang → Inflation → Recombination → Cosmic Web → LRD simulation.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Coordinates cosmology clock, thermal history, halo spawning, and SMBH/LRD growth"
+)]
+pub fn step_cosmology_evolution_system(
+    mut commands: Commands,
+    time: Res<Time>,
+    time_warp: Res<TimeWarp>,
+    mut sim_time: ResMut<SimTime>,
+    scenario_state: Option<Res<ActiveScenarioState>>,
+    config: Res<CosmologyConfig>,
+    mut state: ResMut<CosmologyState>,
+    mut seeds_q: Query<(
+        Entity,
+        &mut CelestialBody,
+        &mut Mass,
+        &mut Radius,
+        &mut CosmologicalSeedTelemetry,
+        Option<&mut BlackHoleStarState>,
+        Option<&mut KerrBlackHole>,
+    )>,
+) {
+    let is_active = scenario_state
+        .as_deref()
+        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
+    state.active = is_active;
+    if !is_active {
+        return;
+    }
+
+    if state.modes.is_empty() {
+        rebuild_cosmology_field(&mut state, &config);
+    }
+
+    let prev_years = state.cosmic_time_years;
+    if !time_warp.is_paused || time_warp.step_once {
+        let real_dt = f64::from(time.delta_secs()).clamp(1.0 / 120.0, 0.05);
+        // Map Protostellar's TimeWarp multiplier cleanly to a smooth visual cosmology pace
+        let warp_factor = if time_warp.multiplier <= 1.0 {
+            0.35 + 0.65 * time_warp.multiplier.max(0.05)
+        } else {
+            (1.0 + time_warp.multiplier.log10() * 0.75).clamp(1.0, 8.0)
+        };
+        advance_hybrid_cosmic_clock(
+            &mut state,
+            &config,
+            real_dt,
+            warp_factor,
+            time_warp.direction_sign(),
+        );
+    } else {
+        sync_friedmann_state_from_clock(&mut state, &config);
+    }
+
+    sync_thermal_history_state(&mut state, &config);
+    sim_time.elapsed_years = state.cosmic_time_years;
+
+    let dt_myr = ((state.cosmic_time_years - prev_years) / 1.0e6).max(0.0);
+    spawn_virialized_halos_and_update_census(&mut commands, &mut state, &config);
+    grow_early_smbhs_and_collapse_pop3(&mut state, dt_myr, &mut seeds_q);
+}
+
+/// Handles one-click epoch jumps from the Cosmology Lab UI drawer, cleanly despawning future
+/// halo entities when jumping backward in cosmic time.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Synchronizes epoch jump with cosmology clock, halo entity cleanup, and toast"
+)]
+pub fn handle_cosmology_epoch_jump_system(
+    mut commands: Commands,
+    mut events: MessageReader<CosmologyJumpEpochEvent>,
+    config: Res<CosmologyConfig>,
+    mut state: ResMut<CosmologyState>,
+    mut sim_time: ResMut<SimTime>,
+    mut toast: Option<ResMut<NotificationToast>>,
+    existing_seeds: Query<Entity, With<CosmologicalSeedTelemetry>>,
+) {
+    let Some(target_epoch) = events.read().last().map(|e| e.0) else {
+        return;
+    };
+    if !state.active {
+        return;
+    }
+
+    let target_log_sec = target_epoch.jump_log10_seconds();
+    if target_log_sec < state.log10_cosmic_seconds {
+        for ent in existing_seeds.iter() {
+            if let Ok(mut cmd) = commands.get_entity(ent) {
+                cmd.try_despawn();
+            }
+        }
+        rebuild_cosmology_field(&mut state, &config);
+    }
+
+    state.log10_cosmic_seconds = target_log_sec;
+    sync_friedmann_state_from_clock(&mut state, &config);
+    sync_thermal_history_state(&mut state, &config);
+    sim_time.elapsed_years = state.cosmic_time_years;
+
+    if let Some(ref mut t) = toast {
+        t.message = format!(
+            "🌌 Jumped to {} (z = {:.1})",
+            target_epoch.label(),
+            state.redshift
+        );
+        t.timer = 3.5;
+    }
+}
+
+/// Handles zooming from a selected cosmological JWST Little Red Dot into the 60 AU
+/// system-scale `ScenarioPreset::LittleRedDot` simulation with its evolved BH + cocoon masses.
+pub fn handle_zoom_into_lrd_system(
+    mut events: MessageReader<ZoomIntoLittleRedDotEvent>,
+    mut state: ResMut<CosmologyState>,
+    mut scenario_events: MessageWriter<LoadScenarioEvent>,
+    mut toast: Option<ResMut<NotificationToast>>,
+) {
+    let Some(ev) = events.read().last().copied() else {
+        return;
+    };
+    state.pending_lrd_zoom = Some(LrdZoomHandoff {
+        bh_mass_solar: ev.bh_mass_solar.clamp(1.0e4, 2.0e7),
+        cocoon_mass_solar: ev.cocoon_mass_solar.clamp(1.0e4, 5.0e6),
+        birth_redshift: ev.birth_redshift,
+        host_halo_mass_solar: ev.host_halo_mass_solar,
+    });
+    scenario_events.write(LoadScenarioEvent(ScenarioPreset::LittleRedDot));
+    if let Some(ref mut t) = toast {
+        t.message = format!(
+            "🔭 Zooming into JWST Little Red Dot (z = {:.1}, BH = {:.2e} M☉)!",
+            ev.birth_redshift, ev.bh_mass_solar
+        );
+        t.timer = 4.5;
+    }
+}

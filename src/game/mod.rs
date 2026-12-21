@@ -178,6 +178,9 @@ impl Plugin for GamePlugin {
                     crate::game::ui::window_frame::handle_draggable_windows_system,
                     crate::simulation::physics::handle_orbit_shaper_3d_drag_system,
                     crate::game::ui::almanac_panel::handle_almanac_panel_interactions_system,
+                    crate::game::ui::cosmology_panel::handle_cosmology_panel_interactions_system,
+                    crate::game::ui::cosmology_panel::update_cosmology_panel_ui
+                        .after(crate::game::ui::cosmology_panel::handle_cosmology_panel_interactions_system),
                     crate::game::ui::almanac_panel::update_almanac_panel_ui
                         .after(crate::game::ui::almanac_panel::handle_almanac_panel_interactions_system),
                     crate::game::ui::photo_mode::sync_photo_mode_camera_and_bar_system

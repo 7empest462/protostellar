@@ -27,6 +27,8 @@ pub enum SystemPhase {
     StellarMetamorphosis,
     /// Lin-Shu density wave organizes gas and star clusters into grand-design spiral arms
     SpiralGalaxyEvolution,
+    /// Cosmological Big Bang, Inflation, Recombination, Cosmic Web & JWST Little Red Dot genesis
+    CosmologicalGenesis,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,6 +65,14 @@ pub enum MilestoneId {
     KozaiTiltExchange,
     // High-Energy & Magnetospheric Telemetry
     MagnetarSuperflare,
+    // Cosmology & Early SMBH / Little Red Dot Genesis
+    CosmoInflation,
+    CosmoBbnHelium,
+    CosmoRecombinationCmb,
+    CosmoCosmicWeb,
+    CosmoPopIIIDawn,
+    CosmoDirectCollapseBh,
+    CosmoLittleRedDot,
     GeomagneticSuperstorm,
     BinaryInspiral,
     // Track 6A: Living Civilizations, Interplanetary Colonies & Crisis Defense
@@ -257,6 +267,61 @@ pub fn default_milestones() -> Vec<ScientificMilestone> {
             id: MilestoneId::SpiralArmsEmergence,
             title: "🌀 14. Grand Design Spiral Galaxy Evolution",
             prompt: "Lin-Shu density wave organizes gas and star clusters into grand-design logarithmic spiral arms.",
+            achieved: false,
+            achieve_timestamp: None,
+        },
+    ]
+}
+
+/// Dedicated 7 cosmological milestones for `ScenarioPreset::BigBangCosmology`.
+pub fn cosmology_milestones() -> Vec<ScientificMilestone> {
+    vec![
+        ScientificMilestone {
+            id: MilestoneId::CosmoInflation,
+            title: "✨ 1. Slow-Roll Inflation & Reheating",
+            prompt: "Complete 60 e-folds of Starobinsky inflation and freeze quantum fluctuations across the Hubble horizon.",
+            achieved: false,
+            achieve_timestamp: None,
+        },
+        ScientificMilestone {
+            id: MilestoneId::CosmoBbnHelium,
+            title: "⚛️ 2. Primordial Nucleosynthesis (BBN)",
+            prompt: "Fuse ~25% ⁴He, Deuterium, and ⁷Li in the first 20 minutes after the Big Bang.",
+            achieved: false,
+            achieve_timestamp: None,
+        },
+        ScientificMilestone {
+            id: MilestoneId::CosmoRecombinationCmb,
+            title: "🌅 3. Saha Recombination & CMB Flash",
+            prompt: "Cool through T ≈ 2970 K (z ≈ 1090) so free electrons bind and the opaque glowing plasma turns clear.",
+            achieved: false,
+            achieve_timestamp: None,
+        },
+        ScientificMilestone {
+            id: MilestoneId::CosmoCosmicWeb,
+            title: "🕸️ 4. Zel'dovich Cosmic Web Filaments",
+            prompt: "Dark-matter perturbations collapse anisotropically into sheets, filaments, and virialized NFW nodes.",
+            achieved: false,
+            achieve_timestamp: None,
+        },
+        ScientificMilestone {
+            id: MilestoneId::CosmoPopIIIDawn,
+            title: "🌟 5. Pop-III Cosmic Dawn & Reionization",
+            prompt: "Ignite the first metal-free Population III stars (z ~ 25–15) and carve Lyman-UV reionization bubbles.",
+            achieved: false,
+            achieve_timestamp: None,
+        },
+        ScientificMilestone {
+            id: MilestoneId::CosmoDirectCollapseBh,
+            title: "🕳️ 6. First Supermassive Black Hole Seeds",
+            prompt: "Form Light (Pop-III), Medium (Cluster), and Lyman-Werner Heavy Direct-Collapse BH seeds (10⁴–10⁵ M☉).",
+            achieved: false,
+            achieve_timestamp: None,
+        },
+        ScientificMilestone {
+            id: MilestoneId::CosmoLittleRedDot,
+            title: "🔴 7. JWST Little Red Dot Emergence",
+            prompt: "Grow super-Eddington crimson-cocooned Little Red Dots (>10⁵ M☉) at Cosmic Web filament intersections.",
             achieved: false,
             achieve_timestamp: None,
         },
@@ -657,7 +722,14 @@ fn evaluate_scientific_milestones(
             | MilestoneId::DysonSwarmTypeTwo
             | MilestoneId::CrisisDeflected
             | MilestoneId::InterplanetaryColony
-            | MilestoneId::GreatFilterOvercome => false,
+            | MilestoneId::GreatFilterOvercome
+            | MilestoneId::CosmoInflation
+            | MilestoneId::CosmoBbnHelium
+            | MilestoneId::CosmoRecombinationCmb
+            | MilestoneId::CosmoCosmicWeb
+            | MilestoneId::CosmoPopIIIDawn
+            | MilestoneId::CosmoDirectCollapseBh
+            | MilestoneId::CosmoLittleRedDot => false,
         };
 
         if passed {

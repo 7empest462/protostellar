@@ -165,9 +165,12 @@ pub fn update_skybox_uniforms(
 ) {
     let dt = time.delta_secs();
 
-    // 1. Determine target scenario blend: 1.0 for Little Red Dot (Early Universe), 0.0 for Milky Way
+    // 1. Determine target scenario blend: 1.0 for Little Red Dot / Big Bang (Early Universe), 0.0 for Milky Way
     let target_blend = if let Some(ref state) = scenario_state {
-        if state.current_preset == ScenarioPreset::LittleRedDot {
+        if matches!(
+            state.current_preset,
+            ScenarioPreset::LittleRedDot | ScenarioPreset::BigBangCosmology
+        ) {
             1.0_f32
         } else if state.current_preset == ScenarioPreset::GalacticCollision {
             2.0_f32

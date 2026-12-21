@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 21] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 22] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -151,6 +151,13 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 21] = [
         "Magnetized 1.45 M☉ neutron star spirals into a spinning 7.5 M☉ Kerr BH with live GW chirp, short-GRB jets & kilonova.",
         Color::srgba(0.22, 0.06, 0.28, 0.90),
         Color::srgb(1.00, 0.48, 0.88),
+    ),
+    (
+        UiButtonAction::LoadScenarioBigBangCosmology,
+        "Big Bang & Little Red Dots",
+        "10 cMpc ΛCDM comoving box from Inflation (10⁻³⁶ s), BBN & Recombination (CMB) to Cosmic Web, early SMBHs & JWST Little Red Dots.",
+        Color::srgba(0.24, 0.08, 0.14, 0.92),
+        Color::srgb(1.00, 0.52, 0.36),
     ),
 ];
 

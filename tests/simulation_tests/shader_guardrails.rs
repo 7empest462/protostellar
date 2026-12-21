@@ -259,8 +259,8 @@ fn test_all_material_shaders_use_preprocessed_bind_group() {
         "Expected 17 non-UI .wesl material shaders (plus sci_fi_panel.wesl = 18 total)"
     );
     assert_eq!(
-        checked_raw_wgsl_shaders, 7,
-        "Expected 7 standalone raw wgpu .wgsl shaders"
+        checked_raw_wgsl_shaders, 8,
+        "Expected 8 standalone raw wgpu .wgsl shaders"
     );
 }
 
@@ -434,6 +434,7 @@ fn test_gmc_far_field_wgsl_naga_validation() {
 #[test]
 fn test_nbody_galaxy_wgsl_naga_validation() {
     validate_wgsl_compute_shader_with_naga("assets/shaders/nbody_galaxy.wgsl");
+    validate_wgsl_compute_shader_with_naga("assets/shaders/cosmology_web.wgsl");
 }
 
 #[test]

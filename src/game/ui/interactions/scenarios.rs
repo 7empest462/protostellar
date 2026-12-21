@@ -141,6 +141,11 @@ fn scenario_preset_from_action(
             "🌊 Loaded Scenario: NS–BH Tidal Merger (1.45 M☉ NS + 7.5 M☉ Kerr BH, Live GW Chirp & Kilonova)",
             5.5,
         ),
+        UiButtonAction::LoadScenarioBigBangCosmology => (
+            ScenarioPreset::BigBangCosmology,
+            "💥 Loaded Scenario: Big Bang, Inflation & Early SMBH / JWST Little Red Dot Genesis (10 cMpc ΛCDM Box)",
+            6.0,
+        ),
         _ => return None,
     };
     Some(entry)

@@ -20,6 +20,7 @@ struct VolumetricNebulaUniforms {
     elapsed_years: f32,
     star_positions_and_cavities: array<vec4<f32>, 16>, // xyz: world_pos, w: cavity_radius_au
     star_colors_and_lum: array<vec4<f32>, 16>,        // rgb: emission color, w: luminosity_solar
+    cosmology_params: vec4<f32>,                      // x: is_cosmo, y: x_e, z: temp_k, w: bao_phase
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
@@ -179,11 +180,27 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let live_shock_heat = vol_sample.g * boundary_fade;
         let live_speed = vol_sample.b * boundary_fade;
 
+        let is_cosmo = neb.cosmology_params.x > 0.5;
+        let cosmo_xe = clamp(neb.cosmology_params.y, 0.0, 1.0);
+        let cosmo_temp = neb.cosmology_params.z;
+        let bao_phase = neb.cosmology_params.w;
+
         var density = 0.0;
         var fbm_turb = 0.5;
 
-        // Early exit optimization for empty space (skip procedural fbm3 when both fields are vacant)
-        if (eff_profile > 0.015 || live_rho > 0.02) {
+        if (is_cosmo) {
+            // Primordial plasma fog (pre-Recombination x_e -> 1.0) with 3D BAO acoustic ripples,
+            // clearing transparently at z ~ 1090, then faint neutral IGM haze carved by reionization bubbles.
+            let cosmo_fade = 1.0 - smoothstep(700.0, 1020.0, r_core);
+            if (cosmo_fade > 0.01) {
+                fbm_turb = fbm3(local_pos * 0.0042 + vec3<f32>(bao_phase * 0.04));
+                let bao_ring = 0.5 + 0.5 * sin(r_core * 0.028 - bao_phase * 1.25);
+                let plasma_fog = cosmo_xe * (0.28 + 0.42 * fbm_turb + 0.30 * bao_ring);
+                let igm_haze = (1.0 - cosmo_xe) * 0.14 * (0.35 + 0.65 * fbm_turb);
+                density = (plasma_fog + igm_haze) * cosmo_fade;
+            }
+        } else if (eff_profile > 0.015 || live_rho > 0.02) {
+            // Early exit optimization for empty space (skip procedural fbm3 when both fields are vacant)
             fbm_turb = fbm3(local_pos * 0.0045);
             let proc_density = eff_profile * (0.35 + 0.90 * fbm_turb);
             let live_density = live_rho * (0.68 + 0.55 * fbm_turb);
@@ -250,8 +267,23 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         // Spiral arm contrast: luminous cyan/blue arm ridges and deep amber/smoky dust lanes
         let arm_tint = mix(vec3<f32>(0.22, 0.12, 0.08), vec3<f32>(0.35, 0.95, 1.45), pow(max(spiral_modulation, 0.0), 1.8));
         let final_gas_color = mix(gas_color, arm_tint, t_spiral * 0.85);
-        let ambient_gas = final_gas_color * density * 0.11;
-        let ambient_scatter = vec3<f32>(0.25, 0.45, 0.85) * density * neb.scattering_albedo * 0.05;
+        var ambient_gas = final_gas_color * density * 0.11;
+        var ambient_scatter = vec3<f32>(0.25, 0.45, 0.85) * density * neb.scattering_albedo * 0.05;
+        if (is_cosmo) {
+            let t_log = log(max(cosmo_temp, 100.0)) / log(10.0);
+            let c_recomb = vec3<f32>(1.55, 0.52, 0.16); // 3000 K glowing last-scattering plasma
+            let c_warm = vec3<f32>(1.35, 0.96, 0.48);
+            let c_hot = vec3<f32>(0.68, 0.88, 1.55);   // Early hot radiation-era plasma
+            let plasma_rgb = mix(
+                mix(c_recomb, c_warm, smoothstep(3.45, 4.1, t_log)),
+                c_hot,
+                smoothstep(4.1, 5.6, t_log),
+            );
+            let igm_rgb = vec3<f32>(0.14, 0.10, 0.34); // Faint neutral Dark Ages / Reionization IGM
+            let cosmo_tint = mix(igm_rgb, plasma_rgb, smoothstep(0.02, 0.45, cosmo_xe));
+            ambient_gas = cosmo_tint * density * mix(0.14, 0.52, cosmo_xe);
+            ambient_scatter = cosmo_tint * density * 0.06;
+        }
         // Live GPU fluid thermal shock glow (supernova blast heating & dense collapsing Jeans cores)
         let shock_tint = mix(vec3<f32>(1.40, 0.55, 0.22), vec3<f32>(0.45, 0.95, 1.65), clamp(live_speed * 0.4, 0.0, 1.0));
         let live_thermal_glow = shock_tint * live_shock_heat * live_active * 0.32;

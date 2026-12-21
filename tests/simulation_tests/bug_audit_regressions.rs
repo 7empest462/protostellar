@@ -275,6 +275,7 @@ fn all_recent_scenario_buttons_have_tooltips() {
         UiButtonAction::LoadScenarioDyingSunExodus,
         UiButtonAction::LoadScenarioBinaryWhiteDwarfTypeIa,
         UiButtonAction::LoadScenarioNeutronStarBlackHoleMerger,
+        UiButtonAction::LoadScenarioBigBangCosmology,
     ];
     for action in actions {
         let tip = action.tooltip_description();

@@ -188,7 +188,11 @@ pub fn extract_gpu_sim_data(
         .next()
         .is_none_or(|v| *v != Visibility::Hidden);
     if scenario_state.as_ref().is_some_and(|s| {
-        s.current_preset == crate::simulation::scenarios::ScenarioPreset::GalacticCollision
+        matches!(
+            s.current_preset,
+            crate::simulation::scenarios::ScenarioPreset::GalacticCollision
+                | crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+        )
     }) {
         prev_state.prev_positions.clear();
         prev_state.prev_star_state = None;
