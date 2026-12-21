@@ -199,7 +199,14 @@ pub fn update_stellar_neighborhood_system(
     mut causal: Option<ResMut<CausalEventGraph>>,
     timeline: Option<Res<TimelineBranchTree>>,
     mut toast: Option<ResMut<NotificationToast>>,
+    scenario_state: Option<Res<super::ActiveScenarioState>>,
 ) {
+    if scenario_state
+        .as_deref()
+        .is_some_and(|s| s.current_preset == super::ScenarioPreset::BigBangCosmology)
+    {
+        return;
+    }
     if time_warp
         .as_ref()
         .is_some_and(|tw| tw.is_paused && !tw.step_once)

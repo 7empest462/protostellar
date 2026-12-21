@@ -117,13 +117,24 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let web_amp = clamp(growth_d * 4.2, 0.0, 1.0) * 0.24;
     var disp_unit = psi * web_amp;
 
-    // During Singularity & Inflation detonation, blast concentric relativistic shock shells outward
+    // During Singularity & Inflation detonation, launch explosive radial starburst streamers & shockwaves
     var shock_crest = 0.0;
-    if (exp_flash > 0.05) {
-        let wave_r = sin(q_r * 22.0 - vis_t * 5.2);
-        shock_crest = smoothstep(0.55, 0.98, q_r) + max(wave_r, 0.0) * 0.45;
+    var jet_boost = 0.0;
+    if (exp_flash > 0.04) {
         let dir = normalize(q_unit + vec3<f32>(1e-5));
-        disp_unit = disp_unit + dir * (wave_r * 0.035 * exp_flash);
+        let angular_jet = pow(
+            clamp(
+                0.5 + 0.5 * sin(dir.x * 11.0 + dir.y * 9.0) * cos(dir.z * 13.0 - dir.x * 7.0),
+                0.0,
+                1.0,
+            ),
+            2.4,
+        );
+        let wave_r = sin(q_r * 18.0 - vis_t * 6.5);
+        shock_crest = smoothstep(0.45, 0.95, q_r) + max(wave_r, 0.0) * 0.55;
+        jet_boost = angular_jet * exp_flash;
+        // Propel glowing plasma jets & shock ejecta beyond the core sphere so the blast looks visceral
+        disp_unit = disp_unit + dir * (exp_flash * (0.22 + 0.95 * angular_jet * q_r + wave_r * 0.08));
     }
 
     // Baryon Acoustic Oscillations (BAO) inside the expanding plasma sphere prior to Recombination
@@ -137,8 +148,9 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
     var pos_unit = q_unit + disp_unit;
     let r_u = length(pos_unit);
-    if (r_u > 0.98) {
-        pos_unit = pos_unit * (0.98 / r_u);
+    let max_r_u = mix(0.98, 2.25, exp_flash);
+    if (r_u > max_r_u) {
+        pos_unit = pos_unit * (max_r_u / r_u);
     }
     var pos = pos_unit * univ_r;
 
@@ -190,12 +202,15 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     var rgb = vec3<f32>(0.18, 0.14, 0.34);
 
     if (log_t < -31.5) {
-        // Magnificent Singularity & Inflation Detonation: blinding Planck core + violet-gold blast front
-        let core_glow = smoothstep(0.65, 0.0, q_r);
-        let c_core = vec3<f32>(2.4, 2.2, 2.8);
-        let c_wave = vec3<f32>(1.65, 0.72, 1.95);
-        let c_gold = vec3<f32>(1.95, 1.25, 0.45);
-        rgb = mix(mix(c_wave, c_gold, overdense), c_core, clamp(core_glow + shock_crest * 0.55, 0.0, 1.0));
+        // Magnificent Singularity & Inflation Detonation: blinding Planck core + fiery gold-violet-crimson jets
+        let core_glow = smoothstep(0.60, 0.0, q_r);
+        let c_core = vec3<f32>(4.8, 4.4, 5.6);
+        let c_gold = vec3<f32>(3.6, 1.75, 0.42);
+        let c_violet = vec3<f32>(2.4, 0.58, 3.6);
+        let c_crimson = vec3<f32>(2.8, 0.36, 0.24);
+        let outer_jet = mix(c_violet, c_crimson, smoothstep(0.35, 1.0, q_r));
+        let blast_col = mix(outer_jet, c_gold, clamp(overdense + jet_boost * 0.85, 0.0, 1.0));
+        rgb = mix(blast_col, c_core, clamp(core_glow + shock_crest * 0.45, 0.0, 1.0));
     } else if (xe > 0.06) {
         // Internal CMB / Primordial Plasma Fireball with acoustic hot/cold mottling
         let bb = plasma_blackbody_rgb(cmb_temp);

@@ -207,13 +207,14 @@ pub fn draw_orbital_effects_and_gizmos(
     opt_slingshot: Option<Res<crate::simulation::resources::SlingshotState>>,
     opt_predictor: Option<Res<crate::simulation::predictor::TrajectoryPredictorState>>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
+    scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
 ) {
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
     let cam_entry = camera_query.iter().next();
     let has_supernova = supernova_pool
         .as_deref()
         .is_some_and(|p| !p.explosions.is_empty());
-    if should_skip_orbital_gizmos(&player_state, has_supernova)
+    if should_skip_orbital_gizmos(&player_state, has_supernova, scenario_state.as_deref())
         || cam_entry.is_some_and(|(_, c)| c.is_some_and(|cam| cam.surface_horizon_mode))
     {
         return;
@@ -331,8 +332,15 @@ pub fn draw_orbital_effects_and_gizmos(
 }
 
 #[inline]
-fn should_skip_orbital_gizmos(player_state: &PlayerInteractionState, has_supernova: bool) -> bool {
-    player_state.overlay_mode == DiagnosticOverlayMode::Hidden && !has_supernova
+fn should_skip_orbital_gizmos(
+    player_state: &PlayerInteractionState,
+    has_supernova: bool,
+    scenario_state: Option<&crate::simulation::scenarios::ActiveScenarioState>,
+) -> bool {
+    (player_state.overlay_mode == DiagnosticOverlayMode::Hidden && !has_supernova)
+        || scenario_state.is_some_and(|s| {
+            s.current_preset == crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+        })
 }
 
 fn draw_interactive_tool_gizmos(

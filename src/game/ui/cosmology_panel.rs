@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::game::ui::NotificationToast;
+use crate::game::ui::types::HudButton;
 use crate::game::ui::window_frame::{
     DraggableWindowRoot, draggable_title_bar_bundle, logical_rect_contains, spawn_drag_grip_dots,
     spawn_window_dock_reset_button,
@@ -170,6 +171,7 @@ fn spawn_tiny_action_btn<C: Component>(
 ) {
     parent
         .spawn((
+            HudButton,
             marker,
             Node {
                 padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
@@ -298,6 +300,7 @@ fn spawn_cosmology_controls_section(panel: &mut ChildSpawnerCommands) {
                 Color::srgba(0.45, 0.80, 1.0, 0.65),
             );
             row.spawn((
+                HudButton,
                 CosmologyParamButton::ToggleCosmicWeb,
                 Node {
                     padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
@@ -362,6 +365,7 @@ fn spawn_cosmology_poi_strip(panel: &mut ChildSpawnerCommands) {
                     "—"
                 };
                 row.spawn((
+                    HudButton,
                     CosmologyPoiButton(slot),
                     Node {
                         display: if slot == 0 {
@@ -529,9 +533,24 @@ pub fn handle_cosmology_panel_interactions_system(
     mut toast: Option<ResMut<NotificationToast>>,
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    epoch_btns: Query<(&CosmologyEpochJumpButton, &ComputedNode, &UiGlobalTransform)>,
-    param_btns: Query<(&CosmologyParamButton, &ComputedNode, &UiGlobalTransform)>,
-    poi_btns: Query<(&CosmologyPoiButton, &ComputedNode, &UiGlobalTransform)>,
+    epoch_btns: Query<(
+        &CosmologyEpochJumpButton,
+        &ComputedNode,
+        &UiGlobalTransform,
+        Option<&bevy::picking::hover::Hovered>,
+    )>,
+    param_btns: Query<(
+        &CosmologyParamButton,
+        &ComputedNode,
+        &UiGlobalTransform,
+        Option<&bevy::picking::hover::Hovered>,
+    )>,
+    poi_btns: Query<(
+        &CosmologyPoiButton,
+        &ComputedNode,
+        &UiGlobalTransform,
+        Option<&bevy::picking::hover::Hovered>,
+    )>,
     mut camera_q: Query<&mut PanOrbitCamera>,
     lrd_q: Query<(Entity, &CosmologicalSeedTelemetry, &BlackHoleStarState)>,
     poi_bodies_q: Query<(Entity, &CelestialBody, &CosmologicalSeedTelemetry)>,
@@ -539,22 +558,23 @@ pub fn handle_cosmology_panel_interactions_system(
     if !state.active || !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    let Ok(window) = windows.single() else {
-        return;
-    };
-    let Some(cursor) = window.cursor_position() else {
-        return;
+    let cursor = windows.single().ok().and_then(Window::cursor_position);
+    let is_hit = |comp: &ComputedNode,
+                  gtf: &UiGlobalTransform,
+                  hovered: Option<&bevy::picking::hover::Hovered>| {
+        hovered.is_some_and(bevy::picking::hover::Hovered::get)
+            || cursor.is_some_and(|c| logical_rect_contains(c, comp, gtf))
     };
 
-    for (btn, comp, gtf) in &epoch_btns {
-        if logical_rect_contains(cursor, comp, gtf) {
+    for (btn, comp, gtf, hovered) in &epoch_btns {
+        if is_hit(comp, gtf, hovered) {
             jump_events.write(CosmologyJumpEpochEvent(btn.0));
         }
     }
 
     let pois = collect_top_cosmology_pois(&poi_bodies_q);
-    for (btn, comp, gtf) in &poi_btns {
-        if !logical_rect_contains(cursor, comp, gtf) {
+    for (btn, comp, gtf, hovered) in &poi_btns {
+        if !is_hit(comp, gtf, hovered) {
             continue;
         }
         if btn.0 == 0 {
@@ -575,79 +595,19 @@ pub fn handle_cosmology_panel_interactions_system(
     }
 
     let mut config_changed = false;
-    for (btn, comp, gtf) in &param_btns {
-        if !logical_rect_contains(cursor, comp, gtf) {
+    for (btn, comp, gtf, hovered) in &param_btns {
+        if !is_hit(comp, gtf, hovered) {
             continue;
         }
-        match *btn {
-            CosmologyParamButton::OmegaM(d) => {
-                config.omega_m = (config.omega_m + d).clamp(0.05, 1.65);
-                config_changed = true;
-            }
-            CosmologyParamButton::OmegaLambda(d) => {
-                config.omega_lambda = (config.omega_lambda + d).clamp(0.0, 1.80);
-                config_changed = true;
-            }
-            CosmologyParamButton::OmegaB(d) => {
-                config.omega_b = (config.omega_b + d).clamp(0.01, config.omega_m.min(0.25));
-                config_changed = true;
-            }
-            CosmologyParamButton::FluctuationAmp(d) => {
-                config.fluctuation_amp_mult = (config.fluctuation_amp_mult + d).clamp(0.2, 5.0);
-                config_changed = true;
-            }
-            CosmologyParamButton::SpectralTilt(d) => {
-                config.spectral_index_ns = (config.spectral_index_ns + d).clamp(0.85, 1.15);
-                config_changed = true;
-            }
-            CosmologyParamButton::LymanWerner(d) => {
-                config.lyman_werner_efficiency =
-                    (config.lyman_werner_efficiency + d).clamp(0.0, 3.0);
-                config_changed = true;
-            }
-            CosmologyParamButton::ResetPlanck => {
-                let keep_web = config.highlight_cosmic_web;
-                *config = CosmologyConfig::planck_2018();
-                config.highlight_cosmic_web = keep_web;
-                config_changed = true;
-            }
-            CosmologyParamButton::ToggleCosmicWeb => {
-                config.highlight_cosmic_web = !config.highlight_cosmic_web;
-                if let Some(ref mut t) = toast {
-                    t.message = if config.highlight_cosmic_web {
-                        "🕸️ Cosmic Web Filament Highlight: ON".to_string()
-                    } else {
-                        "🕸️ Cosmic Web Filament Highlight: OFF".to_string()
-                    };
-                    t.timer = 2.5;
-                }
-            }
-            CosmologyParamButton::ZoomLittleRedDot => {
-                let target_lrd = player_state
-                    .selected_entity
-                    .and_then(|e| lrd_q.get(e).ok())
-                    .filter(|(_, tele, _)| tele.is_little_red_dot)
-                    .or_else(|| {
-                        lrd_q
-                            .iter()
-                            .filter(|(_, tele, _)| tele.is_little_red_dot)
-                            .max_by(|a, b| {
-                                a.2.black_hole_mass_solar
-                                    .total_cmp(&b.2.black_hole_mass_solar)
-                            })
-                    });
-                if let Some((_, tele, bhs)) = target_lrd {
-                    zoom_events.write(ZoomIntoLittleRedDotEvent {
-                        bh_mass_solar: bhs.black_hole_mass_solar,
-                        cocoon_mass_solar: bhs.cocoon_mass_solar,
-                        birth_redshift: tele.birth_redshift,
-                        host_halo_mass_solar: tele.host_halo_mass_solar,
-                    });
-                } else if let Some(ref mut t) = toast {
-                    t.message = "⏳ Advance to z < 12 (or click '7. Little Red Dots') to form a Little Red Dot first!".to_string();
-                    t.timer = 4.0;
-                }
-            }
+        if apply_cosmology_param_action(
+            *btn,
+            &mut config,
+            &player_state,
+            &mut toast,
+            &lrd_q,
+            &mut zoom_events,
+        ) {
+            config_changed = true;
         }
     }
 
@@ -657,6 +617,87 @@ pub fn handle_cosmology_panel_interactions_system(
         state.log10_cosmic_seconds = prev_log;
         sync_friedmann_state_from_clock(&mut state, &config);
         sync_thermal_history_state(&mut state, &config);
+    }
+}
+
+fn apply_cosmology_param_action(
+    btn: CosmologyParamButton,
+    config: &mut CosmologyConfig,
+    player_state: &PlayerInteractionState,
+    toast: &mut Option<ResMut<NotificationToast>>,
+    lrd_q: &Query<(Entity, &CosmologicalSeedTelemetry, &BlackHoleStarState)>,
+    zoom_events: &mut MessageWriter<ZoomIntoLittleRedDotEvent>,
+) -> bool {
+    match btn {
+        CosmologyParamButton::OmegaM(d) => {
+            config.omega_m = (config.omega_m + d).clamp(0.05, 1.65);
+            true
+        }
+        CosmologyParamButton::OmegaLambda(d) => {
+            config.omega_lambda = (config.omega_lambda + d).clamp(0.0, 1.80);
+            true
+        }
+        CosmologyParamButton::OmegaB(d) => {
+            config.omega_b = (config.omega_b + d).clamp(0.01, config.omega_m.min(0.25));
+            true
+        }
+        CosmologyParamButton::FluctuationAmp(d) => {
+            config.fluctuation_amp_mult = (config.fluctuation_amp_mult + d).clamp(0.2, 5.0);
+            true
+        }
+        CosmologyParamButton::SpectralTilt(d) => {
+            config.spectral_index_ns = (config.spectral_index_ns + d).clamp(0.85, 1.15);
+            true
+        }
+        CosmologyParamButton::LymanWerner(d) => {
+            config.lyman_werner_efficiency = (config.lyman_werner_efficiency + d).clamp(0.0, 3.0);
+            true
+        }
+        CosmologyParamButton::ResetPlanck => {
+            let keep_web = config.highlight_cosmic_web;
+            *config = CosmologyConfig::planck_2018();
+            config.highlight_cosmic_web = keep_web;
+            true
+        }
+        CosmologyParamButton::ToggleCosmicWeb => {
+            config.highlight_cosmic_web = !config.highlight_cosmic_web;
+            if let Some(t) = toast.as_deref_mut() {
+                t.message = if config.highlight_cosmic_web {
+                    "🕸️ Cosmic Web Filament Highlight: ON".to_string()
+                } else {
+                    "🕸️ Cosmic Web Filament Highlight: OFF".to_string()
+                };
+                t.timer = 2.5;
+            }
+            false
+        }
+        CosmologyParamButton::ZoomLittleRedDot => {
+            let target_lrd = player_state
+                .selected_entity
+                .and_then(|e| lrd_q.get(e).ok())
+                .filter(|(_, tele, _)| tele.is_little_red_dot)
+                .or_else(|| {
+                    lrd_q
+                        .iter()
+                        .filter(|(_, tele, _)| tele.is_little_red_dot)
+                        .max_by(|a, b| {
+                            a.2.black_hole_mass_solar
+                                .total_cmp(&b.2.black_hole_mass_solar)
+                        })
+                });
+            if let Some((_, tele, bhs)) = target_lrd {
+                zoom_events.write(ZoomIntoLittleRedDotEvent {
+                    bh_mass_solar: bhs.black_hole_mass_solar,
+                    cocoon_mass_solar: bhs.cocoon_mass_solar,
+                    birth_redshift: tele.birth_redshift,
+                    host_halo_mass_solar: tele.host_halo_mass_solar,
+                });
+            } else if let Some(t) = toast.as_deref_mut() {
+                t.message = "⏳ Advance to z < 12 (or click '7. Little Red Dots') to form a Little Red Dot first!".to_string();
+                t.timer = 4.0;
+            }
+            false
+        }
     }
 }
 

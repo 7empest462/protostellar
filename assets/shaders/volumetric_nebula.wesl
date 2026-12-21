@@ -191,25 +191,34 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         var density = 0.0;
         var fbm_turb = 0.5;
         var cosmo_shell = 0.0;
+        var cosmo_jets = 0.0;
 
         if (is_cosmo) {
-            // Expanding observable universe sphere inside pure pitch-black primordial void:
-            // 1. Singularity detonation & inflationary shock shells (exp_flash -> 1.0)
-            // 2. Internal glowing CMB / BAO plasma fireball (x_e -> 1.0)
-            // 3. Recombination clearing -> translucent outer CMB Last-Scattering shell + faint neutral IGM
-            let horizon_fade = 1.0 - smoothstep(0.84, 0.96, r_frac);
+            // Expanding observable universe inside pure pitch-black primordial void:
+            // 1. Turbulent Singularity Detonation & Inflationary Starburst Shockwaves (exp_flash -> 1.0)
+            // 2. Internal glowing 3D CMB / BAO plasma fireball (x_e -> 1.0)
+            // 3. Recombination clearing -> translucent outer CMB Last-Scattering shell + faint IGM
+            let horizon_fade = 1.0 - smoothstep(0.86, 0.98, r_frac);
             if (horizon_fade > 0.005) {
                 let norm_p = local_pos / box_half;
-                fbm_turb = fbm3(norm_p * 5.2 + vec3<f32>(bao_phase * 0.06));
+                let dir_p = normalize(local_pos + vec3<f32>(1e-4));
+                fbm_turb = fbm3(norm_p * 5.6 + vec3<f32>(bao_phase * 0.08));
+                let ray_noise = fbm3(dir_p * 5.8 - vec3<f32>(bao_phase * 0.22, -bao_phase * 0.14, bao_phase * 0.18));
+                let ray_jets = pow(clamp(ray_noise * 1.18, 0.0, 1.0), 2.2);
+                let shock_r = mix(0.56, 0.88, fbm_turb);
+                let shock_ring = exp(-pow((r_frac - shock_r) / 0.11, 2.0)) * (0.45 + 1.45 * ray_jets) * exp_flash;
+                let inner_ring = exp(-pow((r_frac - 0.34) / 0.13, 2.0)) * (0.55 + 1.15 * fbm_turb) * exp_flash;
+                let core_burst = exp(-r_frac * r_frac * 15.0) * (1.3 + 1.8 * ray_jets) * exp_flash;
+                let jet_plumes = smoothstep(0.14, 0.88, r_frac) * ray_jets * (0.45 + 0.85 * fbm_turb) * exp_flash * 1.35;
+                cosmo_shell = core_burst + inner_ring * 0.85 + shock_ring;
+                cosmo_jets = clamp(ray_jets * 1.25 + shock_ring, 0.0, 1.5);
+
                 let bao_ring = 0.5 + 0.5 * sin(r_frac * 26.0 - bao_phase * 1.4);
-                let shock_ring = exp(-pow((r_frac - 0.84) / 0.075, 2.0)) * exp_flash;
-                let core_burst = exp(-r_frac * r_frac * 9.5) * exp_flash;
-                cosmo_shell = shock_ring + core_burst;
-                let plasma_fog = cosmo_xe * (0.32 + 0.42 * fbm_turb + 0.28 * bao_ring);
+                let plasma_fog = cosmo_xe * (1.0 - exp_flash * 0.72) * (0.28 + 0.48 * fbm_turb + 0.30 * bao_ring);
                 // Delicate outer CMB last-scattering shell right after Recombination
-                let cmb_horizon_shell = (1.0 - cosmo_xe) * exp(-pow((r_frac - 0.89) / 0.045, 2.0)) * 0.16;
-                let igm_haze = (1.0 - cosmo_xe) * 0.09 * (0.35 + 0.65 * fbm_turb);
-                density = (plasma_fog + cosmo_shell * 1.15 + cmb_horizon_shell + igm_haze) * horizon_fade;
+                let cmb_horizon_shell = (1.0 - cosmo_xe) * exp(-pow((r_frac - 0.90) / 0.04, 2.0)) * 0.14;
+                let igm_haze = (1.0 - cosmo_xe) * 0.04 * (0.35 + 0.65 * fbm_turb);
+                density = (plasma_fog + cosmo_shell * 1.35 + jet_plumes + cmb_horizon_shell + igm_haze) * horizon_fade;
             }
         } else if (eff_profile > 0.015 || live_rho > 0.02) {
             // Early exit optimization for empty space (skip procedural fbm3 when both fields are vacant)
@@ -284,23 +293,36 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         var ambient_scatter = vec3<f32>(0.25, 0.45, 0.85) * density * neb.scattering_albedo * 0.05;
         if (is_cosmo) {
             let t_log = log(max(cosmo_temp, 100.0)) / log(10.0);
-            let c_recomb = vec3<f32>(1.65, 0.50, 0.14); // 3000 K glowing CMB last-scattering orange
-            let c_cold_cmb = vec3<f32>(0.24, 0.55, 1.20); // CMB acoustic cold troughs inside sphere
-            let c_warm = vec3<f32>(1.45, 0.98, 0.45);
-            let c_hot = vec3<f32>(0.72, 0.94, 1.75);    // Early radiation-era plasma
-            let c_singularity = vec3<f32>(2.2, 1.95, 2.5); // Blinding Planck detonation core
+            let c_recomb = vec3<f32>(2.4, 0.68, 0.16);   // 3000 K glowing CMB last-scattering orange
+            let c_cold_cmb = vec3<f32>(0.24, 0.62, 1.55); // CMB acoustic cold troughs inside sphere
+            let c_warm = vec3<f32>(2.1, 1.35, 0.55);
+            let c_hot = vec3<f32>(0.85, 1.15, 2.4);      // Early radiation-era plasma
             let plasma_bb = mix(
                 mix(c_recomb, c_warm, smoothstep(3.45, 4.1, t_log)),
                 c_hot,
                 smoothstep(4.1, 5.6, t_log),
             );
-            let cmb_mottle = mix(c_cold_cmb, c_recomb, clamp(fbm_turb * 1.35, 0.0, 1.0));
-            let plasma_rgb = mix(plasma_bb, cmb_mottle, smoothstep(5000.0, 2900.0, cosmo_temp) * 0.65);
-            let igm_rgb = vec3<f32>(0.12, 0.08, 0.28);
+            let cmb_mottle = mix(c_cold_cmb, c_recomb, clamp(fbm_turb * 1.38, 0.0, 1.0));
+            let plasma_rgb = mix(plasma_bb, cmb_mottle, smoothstep(5000.0, 2900.0, cosmo_temp) * 0.72);
+            let igm_rgb = vec3<f32>(0.10, 0.07, 0.26);
             var cosmo_tint = mix(igm_rgb, plasma_rgb, smoothstep(0.02, 0.45, cosmo_xe));
-            cosmo_tint = mix(cosmo_tint, c_singularity, clamp(cosmo_shell * 0.95, 0.0, 1.0));
-            ambient_gas = cosmo_tint * density * mix(0.18, 0.72, max(cosmo_xe, exp_flash));
-            ambient_scatter = cosmo_tint * density * 0.08;
+
+            // Multi-layered HDR Singularity Detonation palette:
+            // Blinding Planck white-blue core -> molten gold shock -> electric violet-crimson tendrils
+            if (exp_flash > 0.01) {
+                let c_planck = vec3<f32>(9.5, 9.0, 11.5);
+                let c_fire = vec3<f32>(6.8, 2.4, 0.48);
+                let c_violet = vec3<f32>(3.4, 0.62, 5.2);
+                let c_crimson = vec3<f32>(3.8, 0.36, 0.22);
+                let outer_blast = mix(c_violet, c_crimson, smoothstep(0.45, 0.88, r_frac));
+                let mid_blast = mix(c_fire, outer_blast, smoothstep(0.28, 0.76, r_frac));
+                let core_w = clamp(exp(-r_frac * r_frac * 10.0) * (1.0 + cosmo_jets * 0.5), 0.0, 1.0);
+                let detonation_rgb = mix(mid_blast, c_planck, core_w);
+                cosmo_tint = mix(cosmo_tint, detonation_rgb, clamp(exp_flash * (0.72 + 0.45 * cosmo_shell), 0.0, 1.0));
+            }
+
+            ambient_gas = cosmo_tint * density * mix(0.22, 1.15, max(cosmo_xe * 0.65, exp_flash));
+            ambient_scatter = cosmo_tint * density * 0.14;
         }
         // Live GPU fluid thermal shock glow (supernova blast heating & dense collapsing Jeans cores)
         let shock_tint = mix(vec3<f32>(1.40, 0.55, 0.22), vec3<f32>(0.45, 0.95, 1.65), clamp(live_speed * 0.4, 0.0, 1.0));
@@ -313,8 +335,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         current_t = current_t + ds;
     }
 
-    let alpha = clamp(1.0 - transmittance, 0.0, 0.72);
-    let safe_color = clamp(accumulated_color, vec3<f32>(0.0), vec3<f32>(2.2));
+    let cosmo_mode = neb.cosmology_params.x > 0.5;
+    let alpha = clamp(1.0 - transmittance, 0.0, select(0.72, 0.94, cosmo_mode));
+    let max_hdr = select(2.2, 12.0, cosmo_mode);
+    let safe_color = clamp(accumulated_color, vec3<f32>(0.0), vec3<f32>(max_hdr));
     out.color = vec4<f32>(safe_color, alpha);
     return out;
 }

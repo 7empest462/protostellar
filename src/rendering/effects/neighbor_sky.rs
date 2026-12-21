@@ -166,6 +166,7 @@ fn advance_flare(flare: &mut NeighborSkyFlare, state: &StellarNeighborhoodState,
 pub fn update_neighbor_sky_star_system(
     time: Res<Time>,
     neighborhood: Option<Res<StellarNeighborhoodState>>,
+    scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
     mut flare: ResMut<NeighborSkyFlare>,
     camera_q: Query<&Transform, (With<Camera3d>, Without<NeighborSkyStar>)>,
     mut star_q: Query<
@@ -178,6 +179,15 @@ pub fn update_neighbor_sky_star_system(
     >,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    if scenario_state.as_deref().is_some_and(|s| {
+        s.current_preset == crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+    }) {
+        flare.star = None;
+        if let Ok((_, mut vis, _)) = star_q.single_mut() {
+            *vis = Visibility::Hidden;
+        }
+        return;
+    }
     let (Some(state), Ok(cam)) = (neighborhood, camera_q.single()) else {
         return;
     };

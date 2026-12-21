@@ -136,6 +136,34 @@ fn collect_nebula_ionizing_sources(
     (star_positions, star_colors, count)
 }
 
+fn compute_cosmology_nebula_params(
+    is_cosmo_active: bool,
+    cosmology_state: Option<&crate::simulation::cosmology::CosmologyState>,
+    sim_time: Option<&crate::simulation::resources::SimTime>,
+) -> (f32, f32, Vec4) {
+    if !is_cosmo_active {
+        let elapsed = sim_time.map_or(0.0, |t| t.elapsed_years as f32);
+        return (1100.0, elapsed, Vec4::ZERO);
+    }
+    let (vis_r, flash) = cosmology_state.map_or((15.0, 1.0), |c| {
+        (
+            c.universe_visual_radius as f32,
+            c.explosion_intensity as f32,
+        )
+    });
+    let half_box = (vis_r * (1.12 + 1.25 * flash.clamp(0.0, 1.0))).max(36.0);
+    let vis_t = sim_time.map_or(0.0, |t| t.visual_time_secs);
+    let cosmo_params = cosmology_state.map_or(Vec4::new(1.0, 1.0, 1.0e5, vis_t), |c| {
+        Vec4::new(
+            1.0,
+            c.ionization_xe as f32,
+            c.cmb_temp_k.min(1.0e8) as f32,
+            (c.sound_horizon_cmpc as f32) * 0.08 + vis_t * 0.65,
+        )
+    });
+    (half_box, flash, cosmo_params)
+}
+
 /// Spawns, updates, and tears down the 3D raymarching nebula bounding volume.
 #[allow(clippy::too_many_arguments, reason = "Volumetric nebula sync queries")]
 pub fn sync_volumetric_nebula(
@@ -193,14 +221,11 @@ pub fn sync_volumetric_nebula(
         None
     };
 
-    let cosmo_half_box = if is_cosmo_active {
-        let vis_r = cosmology_state
-            .as_deref()
-            .map_or(15.0, |c| c.universe_visual_radius as f32);
-        (vis_r * 1.12).max(120.0)
-    } else {
-        1100.0
-    };
+    let (cosmo_half_box, elapsed, cosmo_params) = compute_cosmology_nebula_params(
+        is_cosmo_active,
+        cosmology_state.as_deref(),
+        sim_time.as_deref(),
+    );
     let target_scale = Vec3::splat(cosmo_half_box / 1100.0);
 
     // Ensure volume exists and dynamically scales with the expanding observable universe!
@@ -237,31 +262,8 @@ pub fn sync_volumetric_nebula(
         .map_or(0.0, |c| c.reionized_fraction as f32);
     let (star_positions, star_colors, count) =
         collect_nebula_ionizing_sources(&star_query, origin, is_cosmo_active, q_hii);
-
-    let elapsed = if is_cosmo_active {
-        cosmology_state
-            .as_deref()
-            .map_or(1.0, |c| c.explosion_intensity as f32)
-    } else {
-        sim_time.as_deref().map_or(0.0, |t| t.elapsed_years as f32)
-    };
     let box_min = Vec3::splat(-cosmo_half_box) - origin_v;
     let box_max = Vec3::splat(cosmo_half_box) - origin_v;
-    let cosmo_params = if is_cosmo_active {
-        let vis_t = sim_time.as_deref().map_or(0.0, |t| t.visual_time_secs);
-        cosmology_state
-            .as_deref()
-            .map_or(Vec4::new(1.0, 1.0, 1.0e5, vis_t), |c| {
-                Vec4::new(
-                    1.0,
-                    c.ionization_xe as f32,
-                    c.cmb_temp_k.min(1.0e8) as f32,
-                    (c.sound_horizon_cmpc as f32) * 0.08 + vis_t * 0.65,
-                )
-            })
-    } else {
-        Vec4::ZERO
-    };
 
     if let Some(mat) = materials.get(&material_handle)
         && (mat.uniforms.num_stars != count
