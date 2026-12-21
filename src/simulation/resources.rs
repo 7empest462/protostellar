@@ -173,7 +173,10 @@ impl SimulationConfig {
         } else {
             1e-6
         };
-        (r * 3.5).clamp(min_r, 250.0)
+        // Keep the upper bound >= min_r * 2.5 so massive cosmological / SMBH / giant bodies
+        // (visual_radius > 178 AU) frame cleanly at ~3.5x radius instead of panicking in clamp().
+        let max_r = 250.0_f32.max(min_r * 2.5);
+        (r * 3.5).clamp(min_r, max_r)
     }
 
     /// Legacy mass-based render radius used only for accretion collision cross-sections.

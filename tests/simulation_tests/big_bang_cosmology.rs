@@ -275,3 +275,51 @@ fn test_cosmology_parameter_sensitivity_lw_off_and_high_dark_energy_freezeout() 
         0
     );
 }
+
+#[test]
+fn test_camera_framing_radius_handles_giant_and_tiny_bodies_without_panic() {
+    let config = protostellar::simulation::resources::SimulationConfig::default();
+    let gas_comp = protostellar::simulation::components::Composition {
+        silicate_frac: 0.01,
+        ice_frac: 0.0,
+        metal_frac: 0.0,
+        gas_frac: 0.99,
+        organics_frac: 0.0,
+    };
+
+    // Giant cosmological Little Red Dot / SMBH (radius > 178.57 AU previously panicked in clamp)
+    let giant_frame =
+        protostellar::rendering::bodies::scaling::compute_close_view_camera_framing_radius(
+            620.0,
+            BodyType::QuasiStar,
+            1.0e7,
+            Some(&gas_comp),
+            None,
+            true,
+            15_000.0,
+            8_500.0,
+            &config,
+        );
+    assert!(
+        giant_frame.is_finite() && giant_frame >= 620.0 * 1.4,
+        "Giant body framing must be finite and outside body radius, got {giant_frame}"
+    );
+
+    // Tiny gas-rich body with atmosphere stripping enabled (previously risked min > max clamp)
+    let tiny_frame =
+        protostellar::rendering::bodies::scaling::compute_close_view_camera_framing_radius(
+            1e-8,
+            BodyType::GasGiant,
+            1e-9,
+            Some(&gas_comp),
+            None,
+            false,
+            1.0,
+            1.0,
+            &config,
+        );
+    assert!(
+        tiny_frame.is_finite() && tiny_frame > 0.0,
+        "Tiny stripped body framing must be finite and positive, got {tiny_frame}"
+    );
+}

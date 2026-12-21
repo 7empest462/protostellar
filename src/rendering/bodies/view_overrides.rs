@@ -78,8 +78,8 @@ pub fn stripped_interior_radius_au(
     let solid_frac =
         (norm.silicate_frac + norm.organics_frac + norm.ice_frac + norm.metal_frac).clamp(0.0, 1.0);
     if solid_frac <= 1e-4 {
-        return (radius_au * 0.08)
-            .clamp(crate::utils::constants::EARTH_RADIUS_AU * 0.25, radius_au);
+        let min_r = (crate::utils::constants::EARTH_RADIUS_AU * 0.25).min(radius_au);
+        return (radius_au * 0.08).clamp(min_r, radius_au);
     }
 
     let stripped = stripped_interior_composition(comp);
@@ -94,9 +94,8 @@ pub fn stripped_interior_radius_au(
             0.0
         }
     });
-    r_volume_core
-        .max(diff_floor)
-        .clamp(crate::utils::constants::EARTH_RADIUS_AU * 0.15, radius_au)
+    let min_r = (crate::utils::constants::EARTH_RADIUS_AU * 0.15).min(radius_au);
+    r_volume_core.max(diff_floor).clamp(min_r, radius_au)
 }
 
 /// Resolves the effective physical radius (in AU) and body classification used for

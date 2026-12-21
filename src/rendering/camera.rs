@@ -487,10 +487,13 @@ fn update_camera_min_zoom_bounds(
         1e-7
     };
 
-    camera.target_radius = camera
-        .target_radius
-        .clamp(target_min_radius, camera.max_radius);
-    camera.radius = camera.radius.clamp(camera.min_radius, camera.max_radius);
+    let max_r = camera
+        .max_radius
+        .max(target_min_radius)
+        .max(camera.min_radius);
+    camera.max_radius = max_r;
+    camera.target_radius = camera.target_radius.clamp(target_min_radius, max_r);
+    camera.radius = camera.radius.clamp(camera.min_radius, max_r);
 }
 
 /// Singularity-free unit-sphere great-circle slerp from `d0` to `d1`.
