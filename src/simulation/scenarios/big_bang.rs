@@ -14,7 +14,7 @@ use crate::simulation::resources::DiskParameters;
 pub fn spawn_big_bang_cosmology_scenario(disk_params: &mut DiskParameters) -> Option<Entity> {
     disk_params.central_star_mass = 0.0;
     disk_params.inner_radius_au = 15.0;
-    disk_params.outer_radius_au = 40_000.0;
+    disk_params.outer_radius_au = 75_000.0;
     disk_params.disk_mass = 1.0;
     disk_params.gas_disk_lifetime_yr = 0.0;
     None

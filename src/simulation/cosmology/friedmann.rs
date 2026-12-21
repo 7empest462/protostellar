@@ -250,7 +250,7 @@ pub fn advance_hybrid_cosmic_clock(
     let max_log_sec = if closed_universe_turnaround_scale_factor(config).is_some() {
         17.75
     } else {
-        16.72 // Stops cleanly around z ~ 4.0 (~1.6 Gyr), well past peak Little Red Dot era
+        17.28 // Runs smoothly past LRD peak to Cosmic Noon (~6.0 Gyr, z ~ 1.0) as galaxies expand apart
     };
     state.log10_cosmic_seconds = (state.log10_cosmic_seconds
         + direction_sign * decades_per_sec * dt)
@@ -259,7 +259,7 @@ pub fn advance_hybrid_cosmic_clock(
     sync_friedmann_state_from_clock(state, config);
 }
 
-/// Computes the expanding 3D visual radius (`15` at singularity -> `40_000` at Cosmic Dawn)
+/// Computes the expanding 3D visual radius (`15` at singularity -> `75_000` at Cosmic Noon)
 /// and inflationary explosion flash intensity (`0..1`) from `log10_cosmic_seconds`.
 #[must_use]
 pub fn compute_universe_visual_expansion(
@@ -268,23 +268,24 @@ pub fn compute_universe_visual_expansion(
     a: f64,
 ) -> (f64, f64) {
     if is_contracting {
-        let r = (40_000.0 * a.clamp(0.002, 1.0)).clamp(120.0, 40_000.0);
-        let flash = (1.0 - (r / 4000.0).clamp(0.0, 1.0)).powi(2);
+        let r = (75_000.0 * a.clamp(0.002, 1.0)).clamp(120.0, 75_000.0);
+        let flash = (1.0 - (r / 5000.0).clamp(0.0, 1.0)).powi(2);
         return (r, flash);
     }
 
-    // 1. Singularity & Slow-Roll Inflation Explosion (-36 -> -31.8): 15 -> 9,500 units
+    // 1. Singularity & Slow-Roll Inflation Explosion (-36 -> -31.8): 15 -> 11,000 units
     let radius = if log10_sec < -31.8 {
         let u = ((log10_sec + 36.0) / 4.2).clamp(0.0, 1.0);
-        15.0 + 9_485.0 * u.powf(2.4)
+        15.0 + 10_985.0 * u.powf(2.4)
     } else if log10_sec < 13.1 {
-        // 2. Radiation & BAO Plasma Expansion (-31.8 -> Recombination): 9,500 -> 26,000 units
+        // 2. Radiation & BAO Plasma Expansion (-31.8 -> Recombination): 11,000 -> 28,000 units
         let u = ((log10_sec + 31.8) / 44.9).clamp(0.0, 1.0);
-        9_500.0 + 16_500.0 * u.sqrt()
+        11_000.0 + 17_000.0 * u.sqrt()
     } else {
-        // 3. Post-Recombination Dark Ages -> Cosmic Dawn -> Little Red Dots: 26,000 -> 40,000 units
-        let u = ((log10_sec - 13.1) / 3.6).clamp(0.0, 1.0);
-        26_000.0 + 14_000.0 * u
+        // 3. Post-Recombination Hubble Expansion (Dark Ages -> LRDs -> Cosmic Noon): 28,000 -> 75,000 units
+        // Galaxies continue separating smoothly throughout the late era as a(t) grows!
+        let u = ((log10_sec - 13.1) / 4.18).clamp(0.0, 1.0);
+        28_000.0 + 47_000.0 * u.powf(1.25)
     };
 
     // Blinding detonation flash peaks right at Singularity & Inflation reheating, fading smoothly

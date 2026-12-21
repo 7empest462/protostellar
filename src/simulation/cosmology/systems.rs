@@ -9,7 +9,6 @@ use crate::simulation::components::*;
 use crate::simulation::relativity::kerr::KerrBlackHole;
 use crate::simulation::resources::*;
 use crate::simulation::scenarios::{ActiveScenarioState, LoadScenarioEvent, ScenarioPreset};
-use crate::utils::constants::SOLAR_RADIUS_AU;
 
 use super::bbn_recombination::sync_thermal_history_state;
 use super::friedmann::{advance_hybrid_cosmic_clock, sync_friedmann_state_from_clock};
@@ -19,13 +18,106 @@ use super::structure_seeds::{
 };
 use super::types::{
     COSMOLOGY_BOX_HALF_EXTENT, CosmologicalSeedTelemetry, CosmologyConfig, CosmologyHaloNode,
-    CosmologyJumpEpochEvent, CosmologyState, LrdZoomHandoff, SmhbSeedChannel,
-    ZoomIntoLittleRedDotEvent,
+    CosmologyJumpEpochEvent, CosmologyState, LrdZoomHandoff, ProtogalacticOrbitStar,
+    SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
 };
 
 fn halo_render_position(node: &CosmologyHaloNode, universe_visual_radius: f64) -> DVec3 {
-    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(0.01, 1.25);
+    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(0.01, 1.35);
     node.comoving_pos * scale
+}
+
+fn protogalactic_star_offset(orbit: &ProtogalacticOrbitStar) -> DVec3 {
+    let r = orbit.semi_major_radius;
+    let c_p = orbit.phase_rad.cos();
+    let s_p = orbit.phase_rad.sin();
+    let c_i = orbit.inclination_rad.cos();
+    let s_i = orbit.inclination_rad.sin();
+    let c_o = orbit.asc_node_rad.cos();
+    let s_o = orbit.asc_node_rad.sin();
+    // 3D inclined Keplerian ring in XZ galactic plane rotated by ascending node & inclination
+    let x_orb = r * c_p;
+    let z_orb = r * s_p;
+    let y_inc = z_orb * s_i;
+    let z_inc = z_orb * c_i;
+    DVec3::new(x_orb * c_o - z_inc * s_o, y_inc, x_orb * s_o + z_inc * c_o)
+}
+
+fn spawn_protogalactic_orbit_stars(
+    commands: &mut Commands,
+    node_id: u32,
+    host_pos: DVec3,
+    channel: SmhbSeedChannel,
+) {
+    let star_count: u32 = match channel {
+        SmhbSeedChannel::LymanWernerDirectCollapse => 8,
+        SmhbSeedChannel::ClusterRunawayMedium => 6,
+        SmhbSeedChannel::PrimordialBlackHole => 5,
+        SmhbSeedChannel::PopIIILightSeed => 3,
+    };
+    let galaxy_tilt = ((f64::from(node_id) * 1.37).sin()) * 0.42;
+    let galaxy_node = f64::from(node_id) * 2.13;
+    for k in 0..star_count {
+        let frac = (f64::from(k) + 0.5) / f64::from(star_count);
+        let semi_major = 180.0 + frac * frac * 1_850.0;
+        let inc = galaxy_tilt + ((f64::from(node_id * 13 + k * 7) * 0.91).sin()) * 0.24;
+        let asc = galaxy_node + f64::from(k) * 0.35;
+        let phase = f64::from(k) * (std::f64::consts::TAU / f64::from(star_count))
+            + f64::from(node_id) * 0.7;
+        // Inner stars orbit faster (Keplerian differential rotation ~ r^-1/2)
+        let omega = (0.58 * (240.0 / semi_major).sqrt()).clamp(0.10, 0.72);
+        let orbit = ProtogalacticOrbitStar {
+            host_node_id: node_id,
+            semi_major_radius: semi_major,
+            inclination_rad: inc,
+            asc_node_rad: asc,
+            phase_rad: phase,
+            angular_speed_rad_per_sec: omega,
+        };
+        let pos = host_pos + protogalactic_star_offset(&orbit);
+        let is_hot_ob = !(k + node_id).is_multiple_of(3);
+        let (body_type, temp, mass_s, radius_u) = if is_hot_ob {
+            (
+                BodyType::MainSequenceStar,
+                22_000.0 + f64::from((k * 5) % 4) * 5_500.0,
+                14.0 + f64::from(k) * 2.5,
+                4.2 + frac * 2.0,
+            )
+        } else {
+            (
+                BodyType::MainSequenceStar,
+                6_800.0 + f64::from((k * 3) % 4) * 1_400.0,
+                2.2 + f64::from(k) * 0.6,
+                3.4 + frac * 1.4,
+            )
+        };
+        commands.spawn((
+            CelestialBody {
+                name: format!("Protogalactic Star G{}-{}", node_id + 1, k + 1),
+                body_type,
+            },
+            Mass(mass_s),
+            SimPosition(pos),
+            SimVelocity(DVec3::ZERO),
+            SimAcceleration::default(),
+            Radius(radius_u),
+            Temperature(temp),
+            Luminosity(2.5e3 * (mass_s / 5.0)),
+            Composition::pure_hydrogen(),
+            SpinState::default(),
+            IgnitionState {
+                core_temperature: 3.5e7,
+                fusion_fraction: 1.0,
+                is_ignited: true,
+                shockwave_radius: 0.0,
+            },
+            StellarEvolutionState {
+                phase: StellarEvolutionPhase::MainSequence,
+                ..Default::default()
+            },
+            orbit,
+        ));
+    }
 }
 
 fn spawn_little_red_dot_node(
@@ -48,7 +140,7 @@ fn spawn_little_red_dot_node(
             SimPosition(pos),
             SimVelocity(vel),
             SimAcceleration::default(),
-            Radius(320.0),
+            Radius(22.0),
             Temperature(3_850.0),
             Luminosity(8.0e9),
             Composition::pure_hydrogen(),
@@ -66,7 +158,7 @@ fn spawn_little_red_dot_node(
             BlackHoleStarState {
                 black_hole_mass_solar: bh_seed,
                 cocoon_mass_solar: cocoon_m,
-                cocoon_radius_au: 320.0,
+                cocoon_radius_au: 22.0,
                 eddington_ratio: 4.2,
                 blowout_progress: 0.0,
                 super_eddington_active: true,
@@ -111,7 +203,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(140.0),
+                    Radius(12.0),
                     Temperature(12_000.0),
                     Luminosity(4.0e4),
                     Composition::pure_hydrogen(),
@@ -141,7 +233,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(SOLAR_RADIUS_AU * 18_000.0),
+                    Radius(12.0),
                     Temperature(85_000.0),
                     Luminosity(1.2e6 * (mass_s / 100.0)),
                     Composition::pure_hydrogen(),
@@ -180,7 +272,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(180.0),
+                    Radius(16.0),
                     Temperature(22_000.0),
                     Luminosity(2.5e5),
                     Composition::pure_hydrogen(),
@@ -245,6 +337,8 @@ fn spawn_virialized_halos_and_update_census(
             z,
             state.universe_visual_radius,
         );
+        let host_pos = halo_render_position(node, state.universe_visual_radius);
+        spawn_protogalactic_orbit_stars(commands, node.node_id, host_pos, effective_channel);
         node.entity = Some(ent);
         node.has_spawned = true;
         node.seed_channel = effective_channel;
@@ -296,7 +390,7 @@ fn grow_early_smbhs_and_collapse_pop3(
             body.body_type = BodyType::BlackHole;
             body.name = format!("Pop-III Light BH Seed #{}", tele.node_id + 1);
             mass.0 = (mass.0 * 0.72).max(95.0);
-            rad.0 = 130.0;
+            rad.0 = 10.0;
             state.light_seed_bh_count += 1;
             if let Some(node) = state.halos.iter_mut().find(|h| h.entity == Some(ent)) {
                 node.has_collapsed_to_bh = true;
@@ -313,7 +407,7 @@ fn grow_early_smbhs_and_collapse_pop3(
                 bhs.cocoon_mass_solar = (bhs.cocoon_mass_solar + dm_bh * 0.35).clamp(2.5e4, 4.5e6);
                 bhs.accreted_envelope_mass += dm_bh;
                 bhs.cocoon_radius_au =
-                    (280.0 + (bhs.black_hole_mass_solar / 1.0e5).cbrt() * 95.0).clamp(280.0, 620.0);
+                    (22.0 + (bhs.black_hole_mass_solar / 1.0e5).cbrt() * 4.5).clamp(22.0, 44.0);
                 rad.0 = bhs.cocoon_radius_au;
                 mass.0 = bhs.total_mass_solar();
                 tele.hydrogen_column_density_cm2 =
@@ -370,6 +464,10 @@ pub fn step_cosmology_evolution_system(
     config: Res<CosmologyConfig>,
     mut state: ResMut<CosmologyState>,
     mut seeds_q: CosmologySeedsQuery<'_, '_>,
+    mut orbit_stars_q: Query<
+        (&mut ProtogalacticOrbitStar, &mut SimPosition),
+        Without<CosmologicalSeedTelemetry>,
+    >,
 ) {
     let is_active = scenario_state
         .as_deref()
@@ -384,8 +482,9 @@ pub fn step_cosmology_evolution_system(
     }
 
     let prev_years = state.cosmic_time_years;
-    if !time_warp.is_paused || time_warp.step_once {
-        let real_dt = f64::from(time.delta_secs()).clamp(1.0 / 120.0, 0.05);
+    let is_advancing = !time_warp.is_paused || time_warp.step_once;
+    let real_dt = f64::from(time.delta_secs()).clamp(1.0 / 120.0, 0.05);
+    if is_advancing {
         // Map Protostellar's TimeWarp multiplier cleanly to a smooth visual cosmology pace
         let warp_factor = if time_warp.multiplier <= 1.0 {
             0.35 + 0.65 * time_warp.multiplier.max(0.05)
@@ -409,6 +508,21 @@ pub fn step_cosmology_evolution_system(
     let dt_myr = ((state.cosmic_time_years - prev_years) / 1.0e6).max(0.0);
     spawn_virialized_halos_and_update_census(&mut commands, &mut state, &config);
     grow_early_smbhs_and_collapse_pop3(&mut state, dt_myr, &mut seeds_q);
+
+    // Advance protogalactic stars orbiting each expanding Little Red Dot / SMBH host
+    let orbit_dt = if is_advancing {
+        real_dt * time_warp.direction_sign()
+    } else {
+        0.0
+    };
+    for (mut orbit, mut pos) in &mut orbit_stars_q {
+        orbit.phase_rad = (orbit.phase_rad + orbit.angular_speed_rad_per_sec * orbit_dt)
+            .rem_euclid(std::f64::consts::TAU);
+        if let Some(node) = state.halos.iter().find(|h| h.node_id == orbit.host_node_id) {
+            let host_pos = halo_render_position(node, state.universe_visual_radius);
+            pos.0 = host_pos + protogalactic_star_offset(&orbit);
+        }
+    }
 }
 
 /// Handles one-click epoch jumps from the Cosmology Lab UI drawer, cleanly despawning future
@@ -424,7 +538,13 @@ pub fn handle_cosmology_epoch_jump_system(
     mut state: ResMut<CosmologyState>,
     mut sim_time: ResMut<SimTime>,
     mut toast: Option<ResMut<NotificationToast>>,
-    existing_seeds: Query<Entity, With<CosmologicalSeedTelemetry>>,
+    existing_seeds: Query<
+        Entity,
+        Or<(
+            With<CosmologicalSeedTelemetry>,
+            With<ProtogalacticOrbitStar>,
+        )>,
+    >,
 ) {
     let Some(target_epoch) = events.read().last().map(|e| e.0) else {
         return;

@@ -146,17 +146,21 @@ fn test_big_bang_ecs_forms_pop3_dcbh_little_red_dots_and_zoom_handoff() {
 
     let mut found_lrd: Option<(f64, f64, f64, f64)> = None;
     let mut lrd_positions = Vec::new();
+    let mut max_lrd_radius = 0.0_f64;
+    let orbiting_star_count;
     {
         let world = app.world_mut();
         let mut q = world.query::<(
             &CelestialBody,
             &SimPosition,
+            &protostellar::simulation::components::Radius,
             &CosmologicalSeedTelemetry,
             &BlackHoleStarState,
         )>();
-        for (body, pos, tele, bhs) in q.iter(world) {
+        for (body, pos, rad, tele, bhs) in q.iter(world) {
             if body.body_type == BodyType::QuasiStar && tele.is_little_red_dot {
                 lrd_positions.push(pos.0);
+                max_lrd_radius = max_lrd_radius.max(rad.0);
                 found_lrd = Some((
                     bhs.black_hole_mass_solar,
                     bhs.cocoon_mass_solar,
@@ -165,7 +169,18 @@ fn test_big_bang_ecs_forms_pop3_dcbh_little_red_dots_and_zoom_handoff() {
                 ));
             }
         }
+        let mut star_q =
+            world.query::<&protostellar::simulation::cosmology::ProtogalacticOrbitStar>();
+        orbiting_star_count = star_q.iter(world).count();
     }
+    assert!(
+        max_lrd_radius > 0.0 && max_lrd_radius <= 60.0,
+        "Little Red Dots must keep compact core radii (<=60 units), got {max_lrd_radius:.1}"
+    );
+    assert!(
+        orbiting_star_count >= 12,
+        "Protogalactic stars must spawn orbiting around Little Red Dots & SMBHs, got {orbiting_star_count}"
+    );
     assert!(
         lrd_positions.len() >= 2,
         "Multiple Little Red Dots must remain distinct instead of merging into one black hole"

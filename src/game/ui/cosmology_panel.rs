@@ -428,7 +428,7 @@ pub fn spawn_cosmology_panel(parent: &mut ChildSpawnerCommands) {
                 .with_children(|bar| {
                     spawn_drag_grip_dots(bar, Color::srgb(1.0, 0.68, 0.45));
                     bar.spawn((
-                        Text::new("💥 COSMOLOGY LAB (100 cMpc ΛCDM)"),
+                        Text::new("💥 COSMOLOGY LAB (200 cMpc ΛCDM)"),
                         TextFont {
                             font_size: FontSize::Px(10.5),
                             ..default()
@@ -583,13 +583,13 @@ pub fn handle_cosmology_panel_interactions_system(
                 cam.target_entity = None;
                 cam.target_focus = Vec3::ZERO;
                 cam.target_radius =
-                    ((state.universe_visual_radius as f32) * 1.48).clamp(1_600.0, 78_000.0);
+                    ((state.universe_visual_radius as f32) * 1.48).clamp(1_600.0, 135_000.0);
             }
         } else if let Some(&(ent, _)) = pois.get((btn.0 - 1) as usize) {
             player_state.selected_entity = Some(ent);
             if let Some(mut cam) = camera_q.iter_mut().next() {
                 cam.target_entity = Some(ent);
-                cam.target_radius = 2_600.0;
+                cam.target_radius = 1_450.0;
             }
         }
     }

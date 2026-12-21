@@ -213,11 +213,15 @@ pub fn draw_habitable_zone_gizmos(
     camera_query: Query<&crate::rendering::camera::PanOrbitCamera>,
     star_query: StarHabitableZoneQuery<'_, '_>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
+    scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
 ) {
     if !hz_config.is_enabled
         || player_state.overlay_mode == DiagnosticOverlayMode::Hidden
         || player_state.orbit_mode == OrbitVisualizationMode::Off
         || camera_query.iter().any(|c| c.surface_horizon_mode)
+        || scenario_state.as_deref().is_some_and(|s| {
+            s.current_preset == crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+        })
     {
         return;
     }

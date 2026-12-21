@@ -4,11 +4,11 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// Half-width of the comoving cosmological simulation box in render units (`[-40_000, +40_000]`).
-pub const COSMOLOGY_BOX_HALF_EXTENT: f64 = 40_000.0;
+/// Half-width of the comoving cosmological simulation box in render units (`[-75_000, +75_000]`).
+pub const COSMOLOGY_BOX_HALF_EXTENT: f64 = 75_000.0;
 
 /// Physical comoving side length of the simulated cosmological volume in comoving Mpc.
-pub const COSMOLOGY_BOX_SIZE_CMPC: f64 = 100.0;
+pub const COSMOLOGY_BOX_SIZE_CMPC: f64 = 200.0;
 
 /// Number of deterministic 3D Fourier perturbation modes shared between CPU halo peak detection
 /// and the GPU Zel'dovich Cosmic Web compute shader.
@@ -348,6 +348,18 @@ impl Default for CosmologyState {
             halos: Vec::new(),
         }
     }
+}
+
+/// Attached to young protogalactic stars orbiting a cosmological SMBH / Little Red Dot host.
+#[derive(Component, Debug, Clone, Copy, Reflect, Serialize, Deserialize)]
+#[reflect(Component)]
+pub struct ProtogalacticOrbitStar {
+    pub host_node_id: u32,
+    pub semi_major_radius: f64,
+    pub inclination_rad: f64,
+    pub asc_node_rad: f64,
+    pub phase_rad: f64,
+    pub angular_speed_rad_per_sec: f64,
 }
 
 /// Message requesting an instant jump to a target cosmological epoch in `BigBangCosmology`.
