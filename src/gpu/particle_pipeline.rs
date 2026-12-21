@@ -216,7 +216,7 @@ fn resolve_active_pull_source<'a>(
                 source_uid: ce.buffer_uid,
                 instance_count: ce.num_particles.min(MAX_GPU_PARTICLES),
                 is_galaxy: true,
-                outer_radius_au: 1100.0,
+                outer_radius_au: cp.universe_visual_radius.clamp(600.0, 22_000.0),
                 render_scale: cp.particle_render_scale,
                 base_mass: 1.0,
             });

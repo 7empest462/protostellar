@@ -101,9 +101,9 @@ fn collect_nebula_ionizing_sources(
             let lum_val = (lum.0 as f32).clamp(0.1, 5000.0);
             let cavity_r = if is_cosmo_active {
                 let base_r = if body.body_type == BodyType::QuasiStar {
-                    190.0
+                    5_800.0
                 } else {
-                    125.0
+                    3_600.0
                 };
                 base_r * (0.45 + 1.15 * q_hii)
             } else {
@@ -193,11 +193,24 @@ pub fn sync_volumetric_nebula(
         None
     };
 
-    // Ensure volume exists and stay centered at `-origin_v` in render space
+    let cosmo_half_box = if is_cosmo_active {
+        let vis_r = cosmology_state
+            .as_deref()
+            .map_or(15.0, |c| c.universe_visual_radius as f32);
+        (vis_r * 1.12).max(120.0)
+    } else {
+        1100.0
+    };
+    let target_scale = Vec3::splat(cosmo_half_box / 1100.0);
+
+    // Ensure volume exists and dynamically scales with the expanding observable universe!
     let material_handle = if let Some((_, mat_handle, mut tf)) = nebula_query.iter_mut().next() {
         let target_t = -origin_v;
         if tf.translation != target_t {
             tf.translation = target_t;
+        }
+        if tf.scale != target_scale {
+            tf.scale = target_scale;
         }
         mat_handle.0.clone()
     } else {
@@ -211,7 +224,7 @@ pub fn sync_volumetric_nebula(
             VolumetricNebulaVolume,
             Mesh3d(mesh),
             MeshMaterial3d(mat.clone()),
-            Transform::from_translation(-origin_v),
+            Transform::from_translation(-origin_v).with_scale(target_scale),
             bevy::light::NotShadowCaster,
             bevy::light::NotShadowReceiver,
         ));
@@ -225,9 +238,15 @@ pub fn sync_volumetric_nebula(
     let (star_positions, star_colors, count) =
         collect_nebula_ionizing_sources(&star_query, origin, is_cosmo_active, q_hii);
 
-    let elapsed = sim_time.as_deref().map_or(0.0, |t| t.elapsed_years as f32);
-    let box_min = Vec3::splat(-1100.0) - origin_v;
-    let box_max = Vec3::splat(1100.0) - origin_v;
+    let elapsed = if is_cosmo_active {
+        cosmology_state
+            .as_deref()
+            .map_or(1.0, |c| c.explosion_intensity as f32)
+    } else {
+        sim_time.as_deref().map_or(0.0, |t| t.elapsed_years as f32)
+    };
+    let box_min = Vec3::splat(-cosmo_half_box) - origin_v;
+    let box_max = Vec3::splat(cosmo_half_box) - origin_v;
     let cosmo_params = if is_cosmo_active {
         let vis_t = sim_time.as_deref().map_or(0.0, |t| t.visual_time_secs);
         cosmology_state

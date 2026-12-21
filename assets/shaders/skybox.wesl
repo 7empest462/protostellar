@@ -922,6 +922,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         base_color = mix(base_color, gc_color, gc_blend);
     }
 
+    // Pure pitch-black primordial void outside the expanding universe in BigBangCosmology
+    let void_blend = clamp(skybox.scenario_params.y, 0.0, 1.0);
+    if (void_blend > 0.001) {
+        base_color = base_color * (1.0 - void_blend);
+    }
+
     // Exposure tone multiplier
     let final_color = base_color * skybox.params.z;
 

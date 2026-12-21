@@ -220,7 +220,9 @@ pub fn classify_cosmology_epoch(
 }
 
 /// Advances the hybrid cosmic clock by one frame (`real_dt_secs` scaled by `warp_speed_factor`)
-/// and refreshes Friedmann expansion metrics on `state`.
+/// with slow, dramatic pacing during key physical events (Singularity & Inflation explosion,
+/// BBN fusion, Saha Recombination CMB flash, and Pop-III / Little Red Dot emergence) and brisk
+/// cruising across quiet intermediate stretches.
 pub fn advance_hybrid_cosmic_clock(
     state: &mut CosmologyState,
     config: &CosmologyConfig,
@@ -229,20 +231,20 @@ pub fn advance_hybrid_cosmic_clock(
     direction_sign: f64,
 ) {
     let dt = real_dt_secs.clamp(0.0, 0.1) * warp_speed_factor.clamp(0.05, 16.0);
-    // Pacing in decades of cosmic time per real second, slowing at key visual milestones
-    // (Inflation, Recombination Flash, and Cosmic Dawn -> Little Red Dots) so each phase shines.
-    let decades_per_sec = if state.log10_cosmic_seconds < -31.5 {
-        0.55 // ~7 s across Slow-Roll Inflation & Reheating
-    } else if state.log10_cosmic_seconds < 4.0 {
-        4.2 // Smooth sweep from 10^-31 s through QGP & BBN (3 min)
-    } else if state.log10_cosmic_seconds < 12.5 {
-        1.4 // BAO Plasma ripples
+    let decades_per_sec = if state.log10_cosmic_seconds < -31.8 {
+        0.26 // ~16 s to watch the singularity detonate and inflate magnificently
+    } else if state.log10_cosmic_seconds < 0.4 {
+        8.5 // Fast cruise across quiet early radiation era (10^-31 s -> 2 s)
+    } else if state.log10_cosmic_seconds < 3.4 {
+        0.48 // ~6 s to watch BBN nucleosynthesis fuse H/4He/D/7Li
+    } else if state.log10_cosmic_seconds < 10.8 {
+        3.4 // Brisk sweep through quiet mid-radiation era
     } else if state.log10_cosmic_seconds < 13.45 {
-        0.22 // Slow dramatic Saha Recombination & CMB Fog Clearing (z ~ 1300 -> 800)
-    } else if state.log10_cosmic_seconds < 15.4 {
-        0.48 // Dark Ages & Zel'dovich filament collapse
+        0.22 // ~12 s to watch BAO ripples and the dramatic Saha Recombination CMB flash
+    } else if state.log10_cosmic_seconds < 15.1 {
+        0.72 // Smooth cruise through early Dark Ages
     } else {
-        0.16 // Cosmic Dawn Pop-III -> First SMBHs -> JWST Little Red Dots (z = 25 -> 4.5)
+        0.095 // ~17 s to watch Cosmic Web filaments, Pop-III ignition & Little Red Dots form
     };
 
     let max_log_sec = if closed_universe_turnaround_scale_factor(config).is_some() {
@@ -255,6 +257,46 @@ pub fn advance_hybrid_cosmic_clock(
         .clamp(-36.0, max_log_sec);
 
     sync_friedmann_state_from_clock(state, config);
+}
+
+/// Computes the expanding 3D visual radius (`15` at singularity -> `40_000` at Cosmic Dawn)
+/// and inflationary explosion flash intensity (`0..1`) from `log10_cosmic_seconds`.
+#[must_use]
+pub fn compute_universe_visual_expansion(
+    log10_sec: f64,
+    is_contracting: bool,
+    a: f64,
+) -> (f64, f64) {
+    if is_contracting {
+        let r = (40_000.0 * a.clamp(0.002, 1.0)).clamp(120.0, 40_000.0);
+        let flash = (1.0 - (r / 4000.0).clamp(0.0, 1.0)).powi(2);
+        return (r, flash);
+    }
+
+    // 1. Singularity & Slow-Roll Inflation Explosion (-36 -> -31.8): 15 -> 9,500 units
+    let radius = if log10_sec < -31.8 {
+        let u = ((log10_sec + 36.0) / 4.2).clamp(0.0, 1.0);
+        15.0 + 9_485.0 * u.powf(2.4)
+    } else if log10_sec < 13.1 {
+        // 2. Radiation & BAO Plasma Expansion (-31.8 -> Recombination): 9,500 -> 26,000 units
+        let u = ((log10_sec + 31.8) / 44.9).clamp(0.0, 1.0);
+        9_500.0 + 16_500.0 * u.sqrt()
+    } else {
+        // 3. Post-Recombination Dark Ages -> Cosmic Dawn -> Little Red Dots: 26,000 -> 40,000 units
+        let u = ((log10_sec - 13.1) / 3.6).clamp(0.0, 1.0);
+        26_000.0 + 14_000.0 * u
+    };
+
+    // Blinding detonation flash peaks right at Singularity & Inflation reheating, fading smoothly
+    let flash = if log10_sec < -30.0 {
+        let u = ((log10_sec + 36.0) / 6.0).clamp(0.0, 1.0);
+        (1.0 - 0.55 * u).clamp(0.0, 1.0)
+    } else {
+        let fade = ((log10_sec + 30.0) / 14.0).clamp(0.0, 1.0);
+        (0.45 * (1.0 - fade) * (1.0 - fade)).clamp(0.0, 1.0)
+    };
+
+    (radius, flash)
 }
 
 /// Recomputes all Friedmann quantities on `state` from its current `log10_cosmic_seconds`.
@@ -271,4 +313,8 @@ pub fn sync_friedmann_state_from_clock(state: &mut CosmologyState, config: &Cosm
     state.cmb_temp_k = (CMB_T0_KELVIN * (1.0 + state.redshift)).min(1.0e28);
     state.epoch =
         classify_cosmology_epoch(state.log10_cosmic_seconds, state.redshift, is_contracting);
+    let (vis_r, exp_flash) =
+        compute_universe_visual_expansion(state.log10_cosmic_seconds, is_contracting, a);
+    state.universe_visual_radius = vis_r;
+    state.explosion_intensity = exp_flash;
 }

@@ -4,11 +4,11 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// Half-width of the comoving cosmological simulation box in render units (`[-900, +900]`).
-pub const COSMOLOGY_BOX_HALF_EXTENT: f64 = 900.0;
+/// Half-width of the comoving cosmological simulation box in render units (`[-40_000, +40_000]`).
+pub const COSMOLOGY_BOX_HALF_EXTENT: f64 = 40_000.0;
 
 /// Physical comoving side length of the simulated cosmological volume in comoving Mpc.
-pub const COSMOLOGY_BOX_SIZE_CMPC: f64 = 10.0;
+pub const COSMOLOGY_BOX_SIZE_CMPC: f64 = 100.0;
 
 /// Number of deterministic 3D Fourier perturbation modes shared between CPU halo peak detection
 /// and the GPU Zel'dovich Cosmic Web compute shader.
@@ -44,6 +44,8 @@ pub struct CosmologyConfig {
     pub lyman_werner_efficiency: f64,
     /// Deterministic PRNG seed for the 3D Gaussian primordial density field.
     pub seed: u64,
+    /// Highlights the 3D Cosmic Web filamentary skeleton & boosts dark-matter web contrast.
+    pub highlight_cosmic_web: bool,
 }
 
 impl Default for CosmologyConfig {
@@ -66,6 +68,7 @@ impl CosmologyConfig {
             fluctuation_amp_mult: 1.0,
             lyman_werner_efficiency: 1.0,
             seed: 2026_0001,
+            highlight_cosmic_web: false,
         }
     }
 
@@ -286,6 +289,10 @@ pub struct CosmologyState {
     pub max_smbh_mass_solar: f64,
     /// Monotonic generation incremented when modes/halos are regenerated (e.g. parameter reset).
     pub field_generation: u64,
+    /// Current expanding 3D visual radius of the observable universe sphere (`15` at singularity -> `40_000`).
+    pub universe_visual_radius: f64,
+    /// Normalized intensity of the primordial singularity detonation & inflationary flash (`0..1`).
+    pub explosion_intensity: f64,
     /// Pending handoff override when zooming from a formed LRD into system-scale `LittleRedDot`.
     pub pending_lrd_zoom: Option<LrdZoomHandoff>,
     /// Deterministic 3D Fourier perturbation modes shared with the GPU Cosmic Web kernel.
@@ -334,6 +341,8 @@ impl Default for CosmologyState {
             lrd_count: 0,
             max_smbh_mass_solar: 0.0,
             field_generation: 0,
+            universe_visual_radius: 15.0,
+            explosion_intensity: 1.0,
             pending_lrd_zoom: None,
             modes: Vec::new(),
             halos: Vec::new(),

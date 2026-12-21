@@ -165,6 +165,10 @@ fn register_rendering_update_systems(app: &mut App) {
     )
     .add_systems(
         Update,
+        draw_cosmic_web_overlay_system.after(update_pan_orbit_camera),
+    )
+    .add_systems(
+        Update,
         (
             draw_orbital_effects_and_gizmos.after(sync_camera_adaptive_body_scales),
             draw_habitable_zone_gizmos.after(update_pan_orbit_camera),

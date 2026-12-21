@@ -105,10 +105,14 @@ pub fn generate_cosmology_halos(
 
     candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-    // Select up to 24 well-separated overdensity peaks (min separation 165 comoving units)
+    // Select up to 24 well-separated overdensity peaks (min separation 8,500 units = ~21 cMpc)
+    // so every Little Red Dot / SMBH has its own huge isolated protogalactic domain.
+    let min_sep = COSMOLOGY_BOX_HALF_EXTENT * 0.2125;
     let mut selected: Vec<(DVec3, f64)> = Vec::with_capacity(24);
     for (pos, delta) in candidates {
-        if selected.iter().all(|(p, _)| p.distance(pos) >= 165.0) {
+        if pos.length() <= COSMOLOGY_BOX_HALF_EXTENT * 0.86
+            && selected.iter().all(|(p, _)| p.distance(pos) >= min_sep)
+        {
             selected.push((pos, delta));
             if selected.len() >= 24 {
                 break;
@@ -120,8 +124,8 @@ pub fn generate_cosmology_halos(
     if selected.len() < 8 {
         for i in selected.len()..12 {
             let angle = (i as f64 / 12.0) * std::f64::consts::TAU;
-            let r = 240.0 + (i % 3) as f64 * 170.0;
-            let y = ((i % 5) as f64 - 2.0) * 95.0;
+            let r = COSMOLOGY_BOX_HALF_EXTENT * (0.28 + (i % 3) as f64 * 0.19);
+            let y = ((i % 5) as f64 - 2.0) * COSMOLOGY_BOX_HALF_EXTENT * 0.11;
             selected.push((
                 DVec3::new(r * angle.cos(), y, r * angle.sin()),
                 0.45 + 0.08 * (12 - i) as f64,
@@ -235,11 +239,14 @@ pub fn evaluate_local_lyman_werner_j21(
             h.seed_channel,
             SmhbSeedChannel::PopIIILightSeed | SmhbSeedChannel::ClusterRunawayMedium
         ) {
-            let d_units = h.comoving_pos.distance(target_pos).max(120.0);
-            // Normalized so 2–3 nearby Pop-III starbursts within ~400 render units (~2 cMpc)
+            let d_units = h
+                .comoving_pos
+                .distance(target_pos)
+                .max(COSMOLOGY_BOX_HALF_EXTENT * 0.13);
+            // Normalized so 2–3 nearby Pop-III starbursts within ~0.35 box half-width
             // yield J_21 ~ 40–120 (> J_crit = 30), triggering H2 photodissociation -> DCBH.
-            let dist_norm = d_units / 320.0;
-            flux += 18.0 / (dist_norm * dist_norm);
+            let dist_norm = d_units / (COSMOLOGY_BOX_HALF_EXTENT * 0.55);
+            flux += 22.0 / (dist_norm * dist_norm);
         }
     }
     flux * config.lyman_werner_efficiency.clamp(0.0, 5.0)

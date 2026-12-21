@@ -753,6 +753,19 @@ fn recompute_inertial_transition_accelerations(
     );
 }
 
+fn has_active_shkadov_star(bodies_query: &PhysicsBodiesQuery<'_, '_>) -> bool {
+    bodies_query
+        .iter()
+        .any(|(_, _, _, vel, _, _, _, _, opt_c, _, opt_shk)| {
+            opt_c.is_some()
+                && opt_shk.is_some_and(|t| {
+                    (t.mode != crate::simulation::economy::ShkadovThrustMode::Hold
+                        && t.throttle > 0.0)
+                        || vel.0.length_squared() > 1e-10
+                })
+        })
+}
+
 #[allow(
     clippy::type_complexity,
     clippy::too_many_arguments,
@@ -780,6 +793,18 @@ pub fn step_physics_simulation(
         return;
     }
 
+    // In BigBangCosmology, multi-Mpc halos expand with the Hubble flow in their own
+    // galactic domains (`step_cosmology_evolution_system`) rather than free-falling into
+    // a single Newtonian point merger.
+    if scenario_state
+        .as_deref()
+        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology)
+    {
+        sim_time.current_dt_yr = 0.0;
+        sim_time.step_count += 1;
+        return;
+    }
+
     let dt = config.base_dt_yr;
     let target_dt = calculate_target_dt(&config, &time_warp, time.as_deref(), !windows.is_empty());
     let eff_softening_au =
@@ -802,17 +827,7 @@ pub fn step_physics_simulation(
     }
 
     let scratch = &mut *scratch;
-    let has_shkadov_star =
-        bodies_query
-            .iter()
-            .any(|(_, _, _, vel, _, _, _, _, opt_c, _, opt_shk)| {
-                opt_c.is_some()
-                    && opt_shk.is_some_and(|t| {
-                        (t.mode != crate::simulation::economy::ShkadovThrustMode::Hold
-                            && t.throttle > 0.0)
-                            || vel.0.length_squared() > 1e-10
-                    })
-            });
+    let has_shkadov_star = has_active_shkadov_star(&bodies_query);
     let mut ctx = analyze_physics_system(
         &mut scratch.body_data,
         scenario_state.as_deref(),

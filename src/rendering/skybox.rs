@@ -165,12 +165,13 @@ pub fn update_skybox_uniforms(
 ) {
     let dt = time.delta_secs();
 
-    // 1. Determine target scenario blend: 1.0 for Little Red Dot / Big Bang (Early Universe), 0.0 for Milky Way
+    // 1. Determine target scenario blend: 1.0 for Little Red Dot (Early Universe), 0.0 for Milky Way.
+    // BigBangCosmology renders pure pitch-black void outside the expanding universe (`scenario_params.y = 1.0`).
+    let is_big_bang = scenario_state
+        .as_ref()
+        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
     let target_blend = if let Some(ref state) = scenario_state {
-        if matches!(
-            state.current_preset,
-            ScenarioPreset::LittleRedDot | ScenarioPreset::BigBangCosmology
-        ) {
+        if state.current_preset == ScenarioPreset::LittleRedDot {
             1.0_f32
         } else if state.current_preset == ScenarioPreset::GalacticCollision {
             2.0_f32
@@ -180,6 +181,7 @@ pub fn update_skybox_uniforms(
     } else {
         0.0_f32
     };
+    let target_void_blend = if is_big_bang { 1.0_f32 } else { 0.0_f32 };
 
     let target_gc_blend = if let Some(ref state) = scenario_state {
         if state.current_preset == ScenarioPreset::SagittariusAStar {
@@ -223,11 +225,17 @@ pub fn update_skybox_uniforms(
             // Smooth exponential lerp toward target mode (transition speed ~ 2.2 / sec)
             let current_blend = mat.uniforms.params.y;
             let current_gc_blend = mat.uniforms.scenario_params.x;
+            let current_void_blend = mat.uniforms.scenario_params.y;
             let blend_speed = 2.2;
             let new_blend =
                 current_blend + (target_blend - current_blend) * (dt * blend_speed).min(1.0);
             let new_gc_blend = current_gc_blend
                 + (target_gc_blend - current_gc_blend) * (dt * blend_speed).min(1.0);
+            let new_void_blend = if is_big_bang {
+                1.0_f32 // Snap immediately to pitch-black void at Big Bang singularity
+            } else {
+                current_void_blend + (target_void_blend - current_void_blend) * (dt * 4.0).min(1.0)
+            };
 
             let is_paused = time_warp.as_deref().is_some_and(|tw| tw.is_paused);
             let mut new_uniforms = mat.uniforms.clone();
@@ -236,6 +244,7 @@ pub fn update_skybox_uniforms(
             }
             new_uniforms.params.y = new_blend; // Mode blend: 0.0 = Milky Way, 1.0 = Early Universe
             new_uniforms.scenario_params.x = new_gc_blend; // 1.0 = Galactic Center
+            new_uniforms.scenario_params.y = new_void_blend; // 1.0 = Primordial Black Void (Big Bang)
             new_uniforms.params.z = 1.30; // Exposure
             new_uniforms.params.w = 1.0; // Star twinkle intensity
 

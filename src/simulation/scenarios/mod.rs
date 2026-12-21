@@ -150,7 +150,7 @@ pub fn scenario_preset_camera_pose(preset: ScenarioPreset) -> (f32, f32, f32) {
         ScenarioPreset::DyingSunExodus => (18.0, 0.785, 0.62),
         ScenarioPreset::BinaryWhiteDwarfTypeIa => (0.00055, 0.785, 0.65),
         ScenarioPreset::NeutronStarBlackHoleMerger => (0.00042, 0.785, 0.65),
-        ScenarioPreset::BigBangCosmology => (1850.0, 0.62, 0.48),
+        ScenarioPreset::BigBangCosmology => (4_200.0, 0.62, 0.44),
     }
 }
 

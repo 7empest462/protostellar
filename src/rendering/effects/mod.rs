@@ -30,7 +30,7 @@ pub mod volcanism;
 
 pub use civilizations::*;
 pub use constellations::*;
-pub use dark_matter::draw_dark_matter_halos;
+pub use dark_matter::{draw_cosmic_web_overlay_system, draw_dark_matter_halos};
 pub use gravity_well::*;
 pub use habitable_zone::*;
 pub use impact_debris::*;

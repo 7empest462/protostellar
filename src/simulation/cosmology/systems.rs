@@ -18,9 +18,15 @@ use super::structure_seeds::{
     rebuild_cosmology_field,
 };
 use super::types::{
-    CosmologicalSeedTelemetry, CosmologyConfig, CosmologyHaloNode, CosmologyJumpEpochEvent,
-    CosmologyState, LrdZoomHandoff, SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
+    COSMOLOGY_BOX_HALF_EXTENT, CosmologicalSeedTelemetry, CosmologyConfig, CosmologyHaloNode,
+    CosmologyJumpEpochEvent, CosmologyState, LrdZoomHandoff, SmhbSeedChannel,
+    ZoomIntoLittleRedDotEvent,
 };
+
+fn halo_render_position(node: &CosmologyHaloNode, universe_visual_radius: f64) -> DVec3 {
+    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(0.01, 1.25);
+    node.comoving_pos * scale
+}
 
 fn spawn_little_red_dot_node(
     commands: &mut Commands,
@@ -42,7 +48,7 @@ fn spawn_little_red_dot_node(
             SimPosition(pos),
             SimVelocity(vel),
             SimAcceleration::default(),
-            Radius(22.0),
+            Radius(320.0),
             Temperature(3_850.0),
             Luminosity(8.0e9),
             Composition::pure_hydrogen(),
@@ -60,7 +66,7 @@ fn spawn_little_red_dot_node(
             BlackHoleStarState {
                 black_hole_mass_solar: bh_seed,
                 cocoon_mass_solar: cocoon_m,
-                cocoon_radius_au: 22.0,
+                cocoon_radius_au: 320.0,
                 eddington_ratio: 4.2,
                 blowout_progress: 0.0,
                 super_eddington_active: true,
@@ -87,10 +93,10 @@ fn spawn_cosmology_node_entity(
     node: &CosmologyHaloNode,
     effective_channel: SmhbSeedChannel,
     redshift: f64,
+    universe_visual_radius: f64,
 ) -> Entity {
-    let pos = node.comoving_pos;
-    // Gentle peculiar infall velocity toward the comoving origin so filaments converge organically
-    let vel = -pos.normalize_or_zero() * 0.02;
+    let pos = halo_render_position(node, universe_visual_radius);
+    let vel = DVec3::ZERO;
 
     match effective_channel {
         SmhbSeedChannel::PrimordialBlackHole => {
@@ -105,7 +111,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(8.0),
+                    Radius(140.0),
                     Temperature(12_000.0),
                     Luminosity(4.0e4),
                     Composition::pure_hydrogen(),
@@ -135,7 +141,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(SOLAR_RADIUS_AU * 45.0),
+                    Radius(SOLAR_RADIUS_AU * 18_000.0),
                     Temperature(85_000.0),
                     Luminosity(1.2e6 * (mass_s / 100.0)),
                     Composition::pure_hydrogen(),
@@ -174,7 +180,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(10.0),
+                    Radius(180.0),
                     Temperature(22_000.0),
                     Luminosity(2.5e5),
                     Composition::pure_hydrogen(),
@@ -232,7 +238,13 @@ fn spawn_virialized_halos_and_update_census(
             node.seed_channel
         };
 
-        let ent = spawn_cosmology_node_entity(commands, node, effective_channel, z);
+        let ent = spawn_cosmology_node_entity(
+            commands,
+            node,
+            effective_channel,
+            z,
+            state.universe_visual_radius,
+        );
         node.entity = Some(ent);
         node.has_spawned = true;
         node.seed_channel = effective_channel;
@@ -246,23 +258,35 @@ fn spawn_virialized_halos_and_update_census(
     }
 }
 
+type CosmologySeedsQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut CelestialBody,
+        &'static mut SimPosition,
+        &'static mut Mass,
+        &'static mut Radius,
+        &'static mut CosmologicalSeedTelemetry,
+        Option<&'static mut BlackHoleStarState>,
+        Option<&'static mut KerrBlackHole>,
+    ),
+>;
+
 fn grow_early_smbhs_and_collapse_pop3(
     state: &mut CosmologyState,
     dt_myr: f64,
-    seeds_q: &mut Query<(
-        Entity,
-        &mut CelestialBody,
-        &mut Mass,
-        &mut Radius,
-        &mut CosmologicalSeedTelemetry,
-        Option<&mut BlackHoleStarState>,
-        Option<&mut KerrBlackHole>,
-    )>,
+    seeds_q: &mut CosmologySeedsQuery<'_, '_>,
 ) {
     let mut max_bh = 0.0_f64;
     let mut active_ionizers = 0u32;
 
-    for (ent, mut body, mut mass, mut rad, mut tele, opt_bhs, opt_kerr) in seeds_q.iter_mut() {
+    for (ent, mut body, mut sim_pos, mut mass, mut rad, mut tele, opt_bhs, opt_kerr) in
+        seeds_q.iter_mut()
+    {
+        if let Some(node) = state.halos.iter().find(|h| h.entity == Some(ent)) {
+            sim_pos.0 = halo_render_position(node, state.universe_visual_radius);
+        }
         active_ionizers += 1;
         // Short-lived Pop-III stars (~3 Myr lifetime) collapse into Light-Seed BHs once z drops by ~2.5
         if tele.seed_channel == SmhbSeedChannel::PopIIILightSeed
@@ -272,7 +296,7 @@ fn grow_early_smbhs_and_collapse_pop3(
             body.body_type = BodyType::BlackHole;
             body.name = format!("Pop-III Light BH Seed #{}", tele.node_id + 1);
             mass.0 = (mass.0 * 0.72).max(95.0);
-            rad.0 = 6.5;
+            rad.0 = 130.0;
             state.light_seed_bh_count += 1;
             if let Some(node) = state.halos.iter_mut().find(|h| h.entity == Some(ent)) {
                 node.has_collapsed_to_bh = true;
@@ -289,7 +313,7 @@ fn grow_early_smbhs_and_collapse_pop3(
                 bhs.cocoon_mass_solar = (bhs.cocoon_mass_solar + dm_bh * 0.35).clamp(2.5e4, 4.5e6);
                 bhs.accreted_envelope_mass += dm_bh;
                 bhs.cocoon_radius_au =
-                    (18.0 + (bhs.black_hole_mass_solar / 1.0e5).cbrt() * 7.5).clamp(18.0, 48.0);
+                    (280.0 + (bhs.black_hole_mass_solar / 1.0e5).cbrt() * 95.0).clamp(280.0, 620.0);
                 rad.0 = bhs.cocoon_radius_au;
                 mass.0 = bhs.total_mass_solar();
                 tele.hydrogen_column_density_cm2 =
@@ -345,15 +369,7 @@ pub fn step_cosmology_evolution_system(
     scenario_state: Option<Res<ActiveScenarioState>>,
     config: Res<CosmologyConfig>,
     mut state: ResMut<CosmologyState>,
-    mut seeds_q: Query<(
-        Entity,
-        &mut CelestialBody,
-        &mut Mass,
-        &mut Radius,
-        &mut CosmologicalSeedTelemetry,
-        Option<&mut BlackHoleStarState>,
-        Option<&mut KerrBlackHole>,
-    )>,
+    mut seeds_q: CosmologySeedsQuery<'_, '_>,
 ) {
     let is_active = scenario_state
         .as_deref()

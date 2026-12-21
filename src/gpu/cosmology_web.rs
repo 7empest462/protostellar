@@ -13,8 +13,8 @@ use crate::gpu::buffers::GpuParticle;
 use crate::gpu::compute_node::MAX_GPU_PARTICLES;
 use crate::simulation::components::*;
 use crate::simulation::cosmology::{
-    COSMOLOGY_MODE_COUNT, CosmologicalSeedTelemetry, CosmologyEpoch, CosmologyState,
-    SmhbSeedChannel,
+    COSMOLOGY_MODE_COUNT, CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch,
+    CosmologyState, SmhbSeedChannel,
 };
 use crate::simulation::resources::*;
 use crate::simulation::scenarios::{ActiveScenarioState, ScenarioPreset, ScenarioReloadGeneration};
@@ -28,6 +28,7 @@ pub struct CosmologyGpuUniforms {
     pub epoch_index: u32,
     pub cosmo_params: [f32; 4],
     pub time_params: [f32; 4],
+    pub expansion_params: [f32; 4],
     pub mode_k_amp: [[f32; 4]; COSMOLOGY_MODE_COUNT],
     pub mode_phase: [[f32; 4]; COSMOLOGY_MODE_COUNT],
     pub nodes_pos_kind: [[f32; 4]; 32],
@@ -54,6 +55,7 @@ pub struct GpuCosmologyExtractedParams {
     pub enable_gpu_compute: bool,
     pub is_swarm_visible: bool,
     pub particle_render_scale: f32,
+    pub universe_visual_radius: f32,
     pub reload_generation: u64,
     pub uniforms: Option<CosmologyGpuUniforms>,
 }
@@ -91,6 +93,7 @@ pub fn extract_cosmology_sim_data(
     sim_time: Extract<Res<SimTime>>,
     scenario_state: Extract<Option<Res<ActiveScenarioState>>>,
     reload_gen: Extract<Option<Res<ScenarioReloadGeneration>>>,
+    cosmo_config: Extract<Option<Res<CosmologyConfig>>>,
     cosmo_state: Extract<Option<Res<CosmologyState>>>,
     swarm_vis_query: Extract<
         Query<&Visibility, With<crate::rendering::particle_swarm::ParticleSwarmMesh>>,
@@ -155,6 +158,9 @@ pub fn extract_cosmology_sim_data(
         }
     }
 
+    let highlight_web = cosmo_config
+        .as_deref()
+        .is_some_and(|c| c.highlight_cosmic_web);
     let uniforms = CosmologyGpuUniforms {
         num_particles: count,
         num_modes: num_modes as u32,
@@ -172,6 +178,12 @@ pub fn extract_cosmology_sim_data(
             cosmo.redshift.min(1.0e9) as f32,
             sim_time.visual_time_secs,
         ],
+        expansion_params: [
+            cosmo.universe_visual_radius as f32,
+            cosmo.explosion_intensity as f32,
+            if highlight_web { 1.0 } else { 0.0 },
+            0.0,
+        ],
         mode_k_amp,
         mode_phase,
         nodes_pos_kind,
@@ -183,6 +195,7 @@ pub fn extract_cosmology_sim_data(
         enable_gpu_compute: config.enable_gpu_compute,
         is_swarm_visible,
         particle_render_scale: config.particle_render_scale,
+        universe_visual_radius: cosmo.universe_visual_radius as f32,
         reload_generation: reload_gen.as_deref().map_or(0, |g| g.0),
         uniforms: Some(uniforms),
     });

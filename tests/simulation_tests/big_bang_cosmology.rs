@@ -1,6 +1,8 @@
 //! Scientific accuracy & end-to-end ECS regression tests for `ScenarioPreset::BigBangCosmology`.
 
-use protostellar::simulation::components::{BlackHoleStarState, BodyType, CelestialBody};
+use protostellar::simulation::components::{
+    BlackHoleStarState, BodyType, CelestialBody, SimPosition,
+};
 use protostellar::simulation::cosmology::{
     CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch, CosmologyJumpEpochEvent,
     CosmologyState, SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
@@ -103,7 +105,13 @@ fn test_big_bang_ecs_forms_pop3_dcbh_little_red_dots_and_zoom_handoff() {
         app.world().resource::<ActiveScenarioState>().current_preset,
         ScenarioPreset::BigBangCosmology
     );
-    assert!(app.world().resource::<CosmologyState>().active);
+    let init_cosmo = app.world().resource::<CosmologyState>();
+    assert!(init_cosmo.active);
+    assert!(
+        init_cosmo.universe_visual_radius <= 250.0,
+        "Big Bang must start near a pinpoint singularity, got R={}",
+        init_cosmo.universe_visual_radius
+    );
 
     // Step through Pop-III Dawn (z ~ 18.5) first so Pop-III stars ignite and produce Lyman-Werner J_21
     app.world_mut()
@@ -126,21 +134,29 @@ fn test_big_bang_ecs_forms_pop3_dcbh_little_red_dots_and_zoom_handoff() {
 
     let cosmo = app.world().resource::<CosmologyState>();
     assert!(
-        cosmo.lrd_count >= 1,
-        "Planck 2018 cosmology with Lyman-Werner DCBH must form >= 1 Little Red Dot, got {}",
+        cosmo.universe_visual_radius > 25_000.0,
+        "Universe must expand to grand 40,000-unit scale by Little Red Dot era, got R={}",
+        cosmo.universe_visual_radius
+    );
+    assert!(
+        cosmo.lrd_count >= 2,
+        "Planck 2018 cosmology with Lyman-Werner DCBH must form >= 2 isolated Little Red Dots, got {}",
         cosmo.lrd_count
     );
 
     let mut found_lrd: Option<(f64, f64, f64, f64)> = None;
+    let mut lrd_positions = Vec::new();
     {
         let world = app.world_mut();
         let mut q = world.query::<(
             &CelestialBody,
+            &SimPosition,
             &CosmologicalSeedTelemetry,
             &BlackHoleStarState,
         )>();
-        for (body, tele, bhs) in q.iter(world) {
+        for (body, pos, tele, bhs) in q.iter(world) {
             if body.body_type == BodyType::QuasiStar && tele.is_little_red_dot {
+                lrd_positions.push(pos.0);
                 found_lrd = Some((
                     bhs.black_hole_mass_solar,
                     bhs.cocoon_mass_solar,
@@ -148,6 +164,19 @@ fn test_big_bang_ecs_forms_pop3_dcbh_little_red_dots_and_zoom_handoff() {
                     tele.host_halo_mass_solar,
                 ));
             }
+        }
+    }
+    assert!(
+        lrd_positions.len() >= 2,
+        "Multiple Little Red Dots must remain distinct instead of merging into one black hole"
+    );
+    for i in 0..lrd_positions.len() {
+        for j in (i + 1)..lrd_positions.len() {
+            let sep = lrd_positions[i].distance(lrd_positions[j]);
+            assert!(
+                sep >= 4_000.0,
+                "Little Red Dots must keep separate galactic domains (>=4000 units), got {sep:.1}"
+            );
         }
     }
     let (bh_m, coc_m, z_birth, halo_m) =

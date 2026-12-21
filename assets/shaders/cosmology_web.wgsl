@@ -1,11 +1,12 @@
-// WGSL Comoving ΛCDM Cosmic Web Compute Kernel (500k Zero-Readback GPU Vertex Pulling)
-// Evolves 75% Cold Dark Matter + 25% Primordial Baryon tracers from Slow-Roll Inflation
-// through BAO Plasma Ripples, Saha Recombination, Zel'dovich Filament Collapse, Pop-III
-// Cosmic Dawn, and converging cold-gas inflows into JWST Little Red Dots.
+// WGSL Expanding Big Bang & Comoving ΛCDM Cosmic Web Compute Kernel (500k Zero-Readback GPU)
+// Starts as an ultra-dense blinding singularity, erupts through Slow-Roll Inflation & Reheating
+// into an expanding 80,000-unit observable universe with internal BAO/CMB plasma waves, then
+// condenses into 3D Zel'dovich Cosmic Web filaments and distinct protogalactic spiral domains
+// around every isolated JWST Little Red Dot and Pop-III cluster.
 
 struct Particle {
-    pos_mass: vec4<f32>,    // xyz: comoving pos in [-900, +900], w: mass (> 0 alive)
-    vel_temp: vec4<f32>,    // xyz: peculiar velocity, w: temperature in K
+    pos_mass: vec4<f32>,    // xyz: world pos, w: mass (> 0 alive)
+    vel_temp: vec4<f32>,    // xyz: velocity, w: temperature in K
     composition: vec4<f32>, // Direct linear RGB color + alpha weight in Galaxy pull mode
 };
 
@@ -18,11 +19,13 @@ struct CosmologyUniforms {
     cosmo_params: vec4<f32>,
     // x: log10_cosmic_sec, y: sound_horizon_cmpc, z: redshift, w: visual_time
     time_params: vec4<f32>,
+    // x: universe_visual_radius, y: explosion_intensity, z: highlight_web (0/1), w: reserved
+    expansion_params: vec4<f32>,
     // xyz: wavevector k, w: amplitude
     mode_k_amp: array<vec4<f32>, 24>,
     // x: phase, yzw: reserved
     mode_phase: array<vec4<f32>, 24>,
-    // xyz: comoving node pos, w: node_type (0=PBH, 1=PopIII, 2=MediumBH, 3=LittleRedDot)
+    // xyz: halo world pos, w: node_type (0=PBH, 1=PopIII, 2=MediumBH, 3=LittleRedDot)
     nodes_pos_kind: array<vec4<f32>, 32>,
     // x: mass_solar, y: radius_units, z: halo_mass, w: reserved
     nodes_mass_rad: array<vec4<f32>, 32>,
@@ -35,7 +38,6 @@ var<storage, read_write> particles: array<Particle>;
 var<uniform> u: CosmologyUniforms;
 
 const PI: f32 = 3.14159265359;
-const BOX_HALF: f32 = 860.0;
 
 fn hash_u32(n: u32) -> u32 {
     var x = n;
@@ -49,25 +51,25 @@ fn rand01(seed: u32) -> f32 {
     return f32(hash_u32(seed) & 0x00ffffffu) / 16777216.0;
 }
 
-fn lagrangian_pos(idx: u32) -> vec3<f32> {
-    // Quasi-random 3D glass distribution inside [-BOX_HALF, +BOX_HALF]^3
-    let r1 = fract(f32(idx) * 0.7548776662 + rand01(idx * 3u + 1u) * 0.08);
-    let r2 = fract(f32(idx) * 0.5698402909 + rand01(idx * 3u + 2u) * 0.08);
-    let r3 = fract(f32(idx) * 0.4301597090 + rand01(idx * 3u + 3u) * 0.08);
-    let p = (vec3<f32>(r1, r2, r3) * 2.0 - vec3<f32>(1.0)) * BOX_HALF;
-    // Soft spherical envelope so the comoving volume sits gracefully in deep space
-    let r = length(p);
-    let soft = select(1.0, BOX_HALF * 1.04 / max(r, 1.0), r > BOX_HALF * 1.04);
-    return p * soft;
+fn unit_sphere_lagrangian(idx: u32) -> vec3<f32> {
+    // Uniform spherical 3D distribution in unit ball (radius <= 0.96) so the observable universe
+    // expands as a crisp 3D sphere inside pure black primordial void.
+    let u1 = fract(f32(idx) * 0.7548776662 + rand01(idx * 3u + 1u) * 0.09);
+    let u2 = fract(f32(idx) * 0.5698402909 + rand01(idx * 3u + 2u) * 0.09);
+    let u3 = fract(f32(idx) * 0.4301597090 + rand01(idx * 3u + 3u) * 0.09);
+    let cos_th = u1 * 2.0 - 1.0;
+    let sin_th = sqrt(max(1.0 - cos_th * cos_th, 0.0));
+    let phi = u2 * 2.0 * PI;
+    let rad = pow(max(u3, 1e-5), 0.3333333) * 0.95;
+    return vec3<f32>(sin_th * cos(phi), cos_th, sin_th * sin(phi)) * rad;
 }
 
 fn plasma_blackbody_rgb(temp_k: f32) -> vec3<f32> {
     let t_log = log(max(temp_k, 100.0)) / log(10.0);
-    // 10^8+ K: electric violet-white; 10^5 K: blue-white; 6000 K: solar gold; 3000 K: orange-amber
-    let c_ultra = vec3<f32>(0.85, 0.90, 1.45);
-    let c_hot = vec3<f32>(0.55, 0.80, 1.35);
-    let c_warm = vec3<f32>(1.25, 0.88, 0.42);
-    let c_recomb = vec3<f32>(1.35, 0.48, 0.16);
+    let c_ultra = vec3<f32>(1.15, 1.20, 1.85);
+    let c_hot = vec3<f32>(0.62, 0.90, 1.55);
+    let c_warm = vec3<f32>(1.40, 0.95, 0.42);
+    let c_recomb = vec3<f32>(1.55, 0.48, 0.14);
     let f1 = smoothstep(3.45, 4.1, t_log);
     let f2 = smoothstep(4.1, 5.5, t_log);
     let f3 = smoothstep(5.5, 8.0, t_log);
@@ -81,8 +83,9 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         return;
     }
 
-    let is_baryon = (idx & 3u) == 0u; // 25% baryons, 75% cold dark matter
-    let q = lagrangian_pos(idx);
+    let is_baryon = (idx & 3u) == 0u;
+    let q_unit = unit_sphere_lagrangian(idx);
+    let q_r = length(q_unit);
     let growth_d = clamp(u.cosmo_params.x, 0.0, 2.5);
     let xe = clamp(u.cosmo_params.y, 0.0, 1.0);
     let cmb_temp = u.cosmo_params.z;
@@ -91,9 +94,11 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let r_s_cmpc = u.time_params.y;
     let redshift = u.time_params.z;
     let vis_t = u.time_params.w;
+    let univ_r = max(u.expansion_params.x, 15.0);
+    let exp_flash = clamp(u.expansion_params.y, 0.0, 1.0);
+    let highlight_web = u.expansion_params.z > 0.5;
 
-    // 1. Evaluate 3D Zel'dovich displacement Psi(q) and local overdensity delta(q)
-    let inv_box = PI / 900.0;
+    // 1. Evaluate 3D Zel'dovich displacement Psi(q) and primordial overdensity delta(q)
     var psi = vec3<f32>(0.0);
     var delta = 0.0;
     let mode_count = min(u.num_modes, 24u);
@@ -102,94 +107,120 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         let k = ka.xyz;
         let amp = ka.w;
         let phase = u.mode_phase[m].x;
-        let arg = dot(k, q) * inv_box + phase;
+        let arg = dot(k, q_unit) * PI + phase;
         let k2 = max(dot(k, k), 0.25);
         delta = delta + amp * cos(arg);
-        // Gradient of potential: particles flow along -grad(Phi) toward overdensity sheets/filaments
         psi = psi - (k / k2) * (amp * sin(arg));
     }
 
-    // 2. Smooth growth scaling from Inflation -> Dark Ages -> Cosmic Web Filaments
-    let inflation_stretch = smoothstep(-36.0, -32.0, log_t);
-    let web_factor = clamp(growth_d * 3.8, 0.0, 1.0) * 195.0;
-    var disp = psi * web_factor;
+    // 2. Physical expansion from Singularity (R=15) -> 40,000-unit Observable Universe
+    let web_amp = clamp(growth_d * 4.2, 0.0, 1.0) * 0.24;
+    var disp_unit = psi * web_amp;
 
-    // 3. Baryon Acoustic Oscillations (BAO) ripples for baryons prior to Recombination
-    var bao_crest = 0.0;
-    if (is_baryon && xe > 0.05) {
-        let r_q = max(length(q), 1.0);
-        let sound_r_units = clamp(r_s_cmpc * 2.2, 20.0, 380.0);
-        let wave = sin(r_q * 0.032 - sound_r_units * 0.065 - vis_t * 1.4);
-        bao_crest = wave * xe;
-        disp = disp + normalize(q) * (wave * 24.0 * xe);
+    // During Singularity & Inflation detonation, blast concentric relativistic shock shells outward
+    var shock_crest = 0.0;
+    if (exp_flash > 0.05) {
+        let wave_r = sin(q_r * 22.0 - vis_t * 5.2);
+        shock_crest = smoothstep(0.55, 0.98, q_r) + max(wave_r, 0.0) * 0.45;
+        let dir = normalize(q_unit + vec3<f32>(1e-5));
+        disp_unit = disp_unit + dir * (wave_r * 0.035 * exp_flash);
     }
 
-    // During slow-roll inflation (log_t < -32), visualize exponential horizon expansion
-    let inf_scale = mix(0.18, 1.0, inflation_stretch);
-    var pos = (q + disp) * inf_scale;
+    // Baryon Acoustic Oscillations (BAO) inside the expanding plasma sphere prior to Recombination
+    var bao_crest = 0.0;
+    if (is_baryon && xe > 0.04) {
+        let wave = sin(q_r * 28.0 - r_s_cmpc * 0.14 - vis_t * 1.5);
+        bao_crest = wave * xe;
+        let dir = normalize(q_unit + vec3<f32>(1e-5));
+        disp_unit = disp_unit + dir * (wave * 0.025 * xe);
+    }
 
-    // 4. Local gravitational infall toward top collapsed NFW halos, Pop-III stars & Little Red Dots
+    var pos_unit = q_unit + disp_unit;
+    let r_u = length(pos_unit);
+    if (r_u > 0.98) {
+        pos_unit = pos_unit * (0.98 / r_u);
+    }
+    var pos = pos_unit * univ_r;
+
+    // 3. Protogalactic domain capture: each isolated Little Red Dot / IMBH / Pop-III halo
+    // forms its own swirling protogalactic spiral disk & filamentary inflow streams!
     var near_lrd = 0.0;
     var near_pop3 = 0.0;
-    var min_node_dist = 1e6;
     let node_count = min(u.num_nodes, 32u);
     if (node_count > 0u && redshift < 45.0) {
-        var infall = vec3<f32>(0.0);
+        var best_idx = 0u;
+        var best_dist = 1e9;
         for (var n = 0u; n < node_count; n = n + 1u) {
-            let np = u.nodes_pos_kind[n];
-            let nm = u.nodes_mass_rad[n];
-            let to_node = np.xyz - pos;
-            let dist = max(length(to_node), 12.0);
-            if (dist < min_node_dist) {
-                min_node_dist = dist;
-            }
-            let pull_r = select(175.0, 290.0, np.w >= 2.5);
-            if (dist < pull_r) {
-                let w = pow(1.0 - dist / pull_r, 1.8);
-                let baryon_boost = select(0.55, 1.15, is_baryon);
-                let swirl = cross(vec3<f32>(0.0, 1.0, 0.0), to_node / dist) * (w * 28.0 * sin(vis_t * 0.6 + f32(n)));
-                infall = infall + to_node * (w * 0.36 * baryon_boost) + swirl * select(0.15, 0.65, is_baryon);
-                if (np.w >= 2.5) {
-                    near_lrd = max(near_lrd, w);
-                } else {
-                    near_pop3 = max(near_pop3, w);
-                }
+            let d = length(u.nodes_pos_kind[n].xyz - pos);
+            if (d < best_dist) {
+                best_dist = d;
+                best_idx = n;
             }
         }
-        pos = pos + infall;
+        let np = u.nodes_pos_kind[best_idx];
+        let domain_r = select(4200.0, 6800.0, np.w >= 2.5);
+        if (best_dist < domain_r) {
+            let to_node = np.xyz - pos;
+            let w = pow(1.0 - best_dist / domain_r, 1.55);
+            let radial = to_node / max(best_dist, 1.0);
+            // Flatten baryons gently toward an equatorial protogalactic disk + spiral swirl
+            let spin_axis = normalize(vec3<f32>(
+                sin(f32(best_idx) * 1.7),
+                1.2,
+                cos(f32(best_idx) * 2.3),
+            ));
+            let tangent = normalize(cross(spin_axis, radial) + vec3<f32>(1e-4));
+            let orbital_angle = vis_t * (0.35 + 1.2 * w) + f32(best_idx);
+            let swirl_mag = domain_r * 0.16 * w * select(0.28, 0.85, is_baryon);
+            let disk_flatten = -spin_axis * (dot(pos - np.xyz, spin_axis) * w * select(0.15, 0.52, is_baryon));
+            pos = pos
+                + to_node * (w * select(0.26, 0.42, is_baryon))
+                + tangent * (swirl_mag * (0.7 + 0.3 * sin(orbital_angle)))
+                + disk_flatten;
+            if (np.w >= 2.5) {
+                near_lrd = w;
+            } else {
+                near_pop3 = w;
+            }
+        }
     }
 
-    // Wrap/clamp softly inside comoving box
-    pos = clamp(pos, vec3<f32>(-910.0), vec3<f32>(910.0));
-
-    // 5. Epoch-driven physically grounded RGB coloring
-    let overdense = smoothstep(-0.2, 1.6, delta);
+    // 4. Epoch-driven physically grounded RGB coloring
+    let overdense = smoothstep(-0.15, 1.45, delta);
     var rgb = vec3<f32>(0.18, 0.14, 0.34);
 
     if (log_t < -31.5) {
-        // Slow-roll inflation quantum vacuum fluctuations: electric violet/cyan/white lattice
-        rgb = mix(vec3<f32>(0.35, 0.18, 0.85), vec3<f32>(0.95, 0.96, 1.40), overdense);
-    } else if (xe > 0.08) {
-        // Primordial plasma & BAO era: blackbody temperature glow modulated by acoustic waves
+        // Magnificent Singularity & Inflation Detonation: blinding Planck core + violet-gold blast front
+        let core_glow = smoothstep(0.65, 0.0, q_r);
+        let c_core = vec3<f32>(2.4, 2.2, 2.8);
+        let c_wave = vec3<f32>(1.65, 0.72, 1.95);
+        let c_gold = vec3<f32>(1.95, 1.25, 0.45);
+        rgb = mix(mix(c_wave, c_gold, overdense), c_core, clamp(core_glow + shock_crest * 0.55, 0.0, 1.0));
+    } else if (xe > 0.06) {
+        // Internal CMB / Primordial Plasma Fireball with acoustic hot/cold mottling
         let bb = plasma_blackbody_rgb(cmb_temp);
-        let mod_val = clamp(0.65 + 0.35 * overdense + 0.25 * bao_crest, 0.25, 1.5);
-        let dm_hint = vec3<f32>(0.30, 0.22, 0.62);
-        rgb = select(mix(dm_hint, bb * 0.55, xe), bb * mod_val, is_baryon);
+        let cmb_hot = vec3<f32>(1.65, 0.62, 0.16);
+        let cmb_cold = vec3<f32>(0.24, 0.52, 1.15);
+        let cmb_mottle = mix(cmb_cold, cmb_hot, clamp(overdense + 0.35 * bao_crest, 0.0, 1.0));
+        let recomb_blend = smoothstep(5000.0, 2900.0, cmb_temp);
+        let base_p = mix(bb * (0.72 + 0.45 * overdense), cmb_mottle * 1.25, recomb_blend * 0.75);
+        rgb = select(base_p * 0.72, base_p * 1.15, is_baryon);
     } else {
-        // Post-Recombination Dark Ages -> Cosmic Web -> Pop-III & JWST Little Red Dots
-        let dm_void = vec3<f32>(0.09, 0.07, 0.20);
-        let dm_filament = vec3<f32>(0.32, 0.20, 0.78);
-        let dm_node = vec3<f32>(0.52, 0.38, 1.15);
-        let dm_col = mix(dm_void, mix(dm_filament, dm_node, overdense), smoothstep(0.05, 0.65, growth_d * 4.5));
+        // Post-Recombination Dark Ages -> 3D Cosmic Web -> Isolated Protogalaxies & Little Red Dots
+        let web_boost = select(1.0, 2.35, highlight_web);
+        let dm_void = vec3<f32>(0.05, 0.04, 0.14);
+        let dm_filament = vec3<f32>(0.36, 0.22, 0.92) * web_boost;
+        let dm_node = vec3<f32>(0.68, 0.48, 1.45) * web_boost;
+        let dm_col = mix(dm_void, mix(dm_filament, dm_node, overdense), smoothstep(0.05, 0.58, growth_d * 4.5));
 
-        let gas_neutral = vec3<f32>(0.16, 0.22, 0.34) * (0.45 + 0.65 * overdense);
-        let gas_ionized = mix(vec3<f32>(0.22, 0.68, 1.05), vec3<f32>(0.95, 0.82, 0.45), overdense);
-        let baryon_base = mix(gas_neutral, gas_ionized, clamp(q_hii * 0.85 + near_pop3 * 0.9, 0.0, 1.0));
-        // Converging cold-stream inflows into JWST Little Red Dots glow deep ruby-crimson
-        let lrd_crimson = vec3<f32>(1.45, 0.22, 0.18);
-        let baryon_col = mix(baryon_base, lrd_crimson, clamp(near_lrd * 1.35, 0.0, 1.0));
+        let gas_neutral = vec3<f32>(0.14, 0.20, 0.34) * (0.45 + 0.70 * overdense);
+        let gas_ionized = mix(vec3<f32>(0.28, 0.78, 1.25), vec3<f32>(1.15, 0.88, 0.42), overdense);
+        let baryon_base = mix(gas_neutral, gas_ionized, clamp(q_hii * 0.85 + near_pop3 * 1.1, 0.0, 1.0));
+        // Protogalactic crimson-gold spiral streams feeding each JWST Little Red Dot
+        let lrd_crimson = mix(vec3<f32>(1.55, 0.20, 0.18), vec3<f32>(1.85, 0.72, 0.28), near_lrd * 0.5);
+        let baryon_col = mix(baryon_base, lrd_crimson, clamp(near_lrd * 1.4, 0.0, 1.0));
 
-        rgb = select(mix(dm_col, vec3<f32>(0.78, 0.28, 0.85), near_lrd * 0.45), baryon_col, is_baryon);
+        rgb = select(mix(dm_col, vec3<f32>(0.92, 0.34, 0.95), near_lrd * 0.55), baryon_col, is_baryon);
     }
 
     particles[idx].pos_mass = vec4<f32>(pos, 1.0);

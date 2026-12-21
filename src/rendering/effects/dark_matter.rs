@@ -516,3 +516,88 @@ pub fn draw_dark_matter_halos(
 
     draw_tidal_bridge_and_wake(&mut gizmos, &halos, visual_time, 1.0);
 }
+
+/// Renders the highlighted 3D Cosmic Web filamentary skeleton & Observable Universe Horizon
+/// rings when `ScenarioPreset::BigBangCosmology` is active and `highlight_cosmic_web` is enabled.
+pub fn draw_cosmic_web_overlay_system(
+    mut gizmos: Gizmos,
+    scenario_state: Option<Res<ActiveScenarioState>>,
+    cosmo_config: Option<Res<crate::simulation::cosmology::CosmologyConfig>>,
+    cosmo_state: Option<Res<crate::simulation::cosmology::CosmologyState>>,
+    opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
+) {
+    let is_cosmo = scenario_state
+        .as_deref()
+        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
+    if !is_cosmo {
+        return;
+    }
+    let (Some(cfg), Some(state)) = (cosmo_config.as_deref(), cosmo_state.as_deref()) else {
+        return;
+    };
+    if !cfg.highlight_cosmic_web {
+        return;
+    }
+
+    let origin = opt_origin.as_deref().copied().unwrap_or_default();
+    let center = origin.to_render(bevy::math::DVec3::ZERO);
+    let r_vis = (state.universe_visual_radius as f32).max(20.0);
+    let scale =
+        state.universe_visual_radius / crate::simulation::cosmology::COSMOLOGY_BOX_HALF_EXTENT;
+
+    // 1. Observable Universe Horizon rings against the pitch-black primordial void
+    let horizon_col = Color::srgba(0.38, 0.62, 1.0, 0.35);
+    gizmos.circle(
+        Isometry3d::new(center, Quat::from_rotation_x(FRAC_PI_2)),
+        r_vis,
+        horizon_col,
+    );
+    gizmos.circle(Isometry3d::new(center, Quat::IDENTITY), r_vis, horizon_col);
+    gizmos.circle(
+        Isometry3d::new(center, Quat::from_rotation_y(FRAC_PI_2)),
+        r_vis,
+        horizon_col,
+    );
+
+    // 2. 3D Cosmic Web filament bridges connecting each halo node to its 3 nearest neighbors
+    let node_positions: Vec<(Vec3, bool)> = state
+        .halos
+        .iter()
+        .map(|h| {
+            let p = origin.to_render(h.comoving_pos * scale);
+            let is_lrd = h.seed_channel
+                == crate::simulation::cosmology::SmhbSeedChannel::LymanWernerDirectCollapse;
+            (p, is_lrd)
+        })
+        .collect();
+
+    for (i, &(pi, lrd_i)) in node_positions.iter().enumerate() {
+        let mut neighbors: Vec<(usize, f32)> = node_positions
+            .iter()
+            .enumerate()
+            .filter(|&(j, _)| j != i)
+            .map(|(j, &(pj, _))| (j, pi.distance_squared(pj)))
+            .collect();
+        neighbors.sort_by(|a, b| a.1.total_cmp(&b.1));
+        for &(j, _) in neighbors.iter().take(3) {
+            if j > i
+                && let Some(&(pj, lrd_j)) = node_positions.get(j)
+            {
+                let col = if lrd_i || lrd_j {
+                    Color::srgba(0.95, 0.35, 0.48, 0.72)
+                } else {
+                    Color::srgba(0.52, 0.32, 1.0, 0.58)
+                };
+                gizmos.line(pi, pj, col);
+            }
+        }
+        // Subtle virial halo domain ring around every Little Red Dot intersection
+        if lrd_i {
+            gizmos.circle(
+                Isometry3d::new(pi, Quat::from_rotation_x(FRAC_PI_2)),
+                (r_vis * 0.085).clamp(250.0, 3_600.0),
+                Color::srgba(1.0, 0.42, 0.36, 0.65),
+            );
+        }
+    }
+}

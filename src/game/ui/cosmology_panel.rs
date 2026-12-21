@@ -15,10 +15,11 @@ use crate::game::ui::window_frame::{
     DraggableWindowRoot, draggable_title_bar_bundle, logical_rect_contains, spawn_drag_grip_dots,
     spawn_window_dock_reset_button,
 };
-use crate::simulation::components::BlackHoleStarState;
+use crate::rendering::camera::PanOrbitCamera;
+use crate::simulation::components::{BlackHoleStarState, CelestialBody};
 use crate::simulation::cosmology::{
     CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch, CosmologyJumpEpochEvent,
-    CosmologyState, ZoomIntoLittleRedDotEvent, rebuild_cosmology_field,
+    CosmologyState, SmhbSeedChannel, ZoomIntoLittleRedDotEvent, rebuild_cosmology_field,
     sync_friedmann_state_from_clock, sync_thermal_history_state,
 };
 use crate::simulation::resources::PlayerInteractionState;
@@ -42,11 +43,21 @@ pub enum CosmologyParamButton {
     SpectralTilt(f64),
     LymanWerner(f64),
     ResetPlanck,
+    ToggleCosmicWeb,
     ZoomLittleRedDot,
 }
 
 #[derive(Component, Clone, Copy)]
 pub struct CosmologyParamReadout(pub u8);
+
+#[derive(Component, Clone, Copy)]
+pub struct CosmologyWebToggleText;
+
+#[derive(Component, Clone, Copy)]
+pub struct CosmologyPoiButton(pub u8);
+
+#[derive(Component, Clone, Copy)]
+pub struct CosmologyPoiText(pub u8);
 
 /// Formats cosmic proper time cleanly across all 53 orders of magnitude ($10^{-36}\text{ s} \to \text{Gyr}$).
 #[must_use]
@@ -267,12 +278,14 @@ fn spawn_cosmology_controls_section(panel: &mut ChildSpawnerCommands) {
         "Lyman-Werner DCBH: 1.00×",
     );
 
-    // Bottom action strip: Reset Planck 2018 + Zoom Into Little Red Dot
+    // Bottom action strip: Reset Planck 2018 + Highlight Cosmic Web + Zoom Into Little Red Dot
     panel
         .spawn(Node {
             flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
             justify_content: JustifyContent::SpaceBetween,
-            column_gap: Val::Px(6.0),
+            column_gap: Val::Px(4.0),
+            row_gap: Val::Px(4.0),
             margin: UiRect::top(Val::Px(3.0)),
             ..default()
         })
@@ -280,17 +293,103 @@ fn spawn_cosmology_controls_section(panel: &mut ChildSpawnerCommands) {
             spawn_tiny_action_btn(
                 row,
                 CosmologyParamButton::ResetPlanck,
-                "↺ Planck 2018",
+                "↺ Planck",
                 Color::srgba(0.10, 0.16, 0.28, 0.95),
                 Color::srgba(0.45, 0.80, 1.0, 0.65),
             );
+            row.spawn((
+                CosmologyParamButton::ToggleCosmicWeb,
+                Node {
+                    padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(3.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.16, 0.08, 0.30, 0.95)),
+                BorderColor::all(Color::srgba(0.68, 0.45, 1.0, 0.78)),
+            ))
+            .with_children(|b| {
+                b.spawn((
+                    CosmologyWebToggleText,
+                    Text::new("🕸️ Web: OFF"),
+                    TextFont {
+                        font_size: FontSize::Px(9.5),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.92, 0.88, 1.0)),
+                    Pickable::IGNORE,
+                ));
+            });
             spawn_tiny_action_btn(
                 row,
                 CosmologyParamButton::ZoomLittleRedDot,
-                "🔭 Zoom Into Little Red Dot",
+                "🔭 Zoom LRD",
                 Color::srgba(0.32, 0.06, 0.10, 0.96),
                 Color::srgba(1.0, 0.42, 0.36, 0.85),
             );
+        });
+
+    spawn_cosmology_poi_strip(panel);
+}
+
+fn spawn_cosmology_poi_strip(panel: &mut ChildSpawnerCommands) {
+    // Dynamic Points of Interest (POIs) populated as Singularity / Pop-III / Little Red Dots emerge
+    panel.spawn((
+        Text::new("📍 POINTS OF INTEREST (CLICK TO FLY TO DOMAIN):"),
+        TextFont {
+            font_size: FontSize::Px(9.0),
+            ..default()
+        },
+        TextColor(Color::srgb(0.68, 0.86, 1.0)),
+        Node {
+            margin: UiRect::top(Val::Px(3.0)),
+            ..default()
+        },
+    ));
+    panel
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: Val::Px(4.0),
+            row_gap: Val::Px(3.0),
+            ..default()
+        })
+        .with_children(|row| {
+            for slot in 0u8..6u8 {
+                let init_lbl = if slot == 0 {
+                    "✨ Full Universe"
+                } else {
+                    "—"
+                };
+                row.spawn((
+                    CosmologyPoiButton(slot),
+                    Node {
+                        display: if slot == 0 {
+                            Display::Flex
+                        } else {
+                            Display::None
+                        },
+                        padding: UiRect::axes(Val::Px(6.0), Val::Px(2.5)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        border_radius: BorderRadius::all(Val::Px(3.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.08, 0.12, 0.22, 0.92)),
+                    BorderColor::all(Color::srgba(0.45, 0.72, 1.0, 0.55)),
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        CosmologyPoiText(slot),
+                        Text::new(init_lbl),
+                        TextFont {
+                            font_size: FontSize::Px(9.0),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.92, 0.96, 1.0)),
+                        Pickable::IGNORE,
+                    ));
+                });
+            }
         });
 }
 
@@ -325,7 +424,7 @@ pub fn spawn_cosmology_panel(parent: &mut ChildSpawnerCommands) {
                 .with_children(|bar| {
                     spawn_drag_grip_dots(bar, Color::srgb(1.0, 0.68, 0.45));
                     bar.spawn((
-                        Text::new("💥 COSMOLOGY LAB (10 cMpc ΛCDM)"),
+                        Text::new("💥 COSMOLOGY LAB (100 cMpc ΛCDM)"),
                         TextFont {
                             font_size: FontSize::Px(10.5),
                             ..default()
@@ -380,24 +479,62 @@ pub fn spawn_cosmology_panel(parent: &mut ChildSpawnerCommands) {
         });
 }
 
+fn collect_top_cosmology_pois(
+    bodies_q: &Query<(Entity, &CelestialBody, &CosmologicalSeedTelemetry)>,
+) -> Vec<(Entity, String)> {
+    let mut items: Vec<(u8, u32, Entity, String)> = bodies_q
+        .iter()
+        .map(|(ent, body, tele)| {
+            let prio = match tele.seed_channel {
+                SmhbSeedChannel::LymanWernerDirectCollapse => 0,
+                SmhbSeedChannel::PrimordialBlackHole => 1,
+                SmhbSeedChannel::ClusterRunawayMedium => 2,
+                SmhbSeedChannel::PopIIILightSeed => 3,
+            };
+            let icon = match tele.seed_channel {
+                SmhbSeedChannel::LymanWernerDirectCollapse => "🔴",
+                SmhbSeedChannel::PrimordialBlackHole => "⚫",
+                SmhbSeedChannel::ClusterRunawayMedium => "🕳️",
+                SmhbSeedChannel::PopIIILightSeed => "🌟",
+            };
+            let short = body
+                .name
+                .replace("JWST Little Red Dot", "LRD")
+                .replace("Cluster IMBH Seed", "IMBH")
+                .replace("Pop-III Light BH Seed", "Light BH")
+                .replace("Pop-III Halo", "Pop-III");
+            (prio, tele.node_id, ent, format!("{icon} {short}"))
+        })
+        .collect();
+    items.sort_by_key(|(prio, id, _, _)| (*prio, *id));
+    items
+        .into_iter()
+        .take(5)
+        .map(|(_, _, e, lbl)| (e, lbl))
+        .collect()
+}
+
 /// Handles button presses inside the `COSMOLOGY LAB` drawer.
 #[allow(
     clippy::too_many_arguments,
     clippy::type_complexity,
-    reason = "Handles epoch jump pills, live ΛCDM parameter tuning, and LRD system zoom handoff"
+    reason = "Handles epoch jump pills, live ΛCDM parameter tuning, Cosmic Web highlight, POI focus, and LRD zoom"
 )]
 pub fn handle_cosmology_panel_interactions_system(
     mut jump_events: MessageWriter<CosmologyJumpEpochEvent>,
     mut zoom_events: MessageWriter<ZoomIntoLittleRedDotEvent>,
     mut config: ResMut<CosmologyConfig>,
     mut state: ResMut<CosmologyState>,
-    player_state: Res<PlayerInteractionState>,
+    mut player_state: ResMut<PlayerInteractionState>,
     mut toast: Option<ResMut<NotificationToast>>,
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     epoch_btns: Query<(&CosmologyEpochJumpButton, &ComputedNode, &UiGlobalTransform)>,
     param_btns: Query<(&CosmologyParamButton, &ComputedNode, &UiGlobalTransform)>,
+    poi_btns: Query<(&CosmologyPoiButton, &ComputedNode, &UiGlobalTransform)>,
+    mut camera_q: Query<&mut PanOrbitCamera>,
     lrd_q: Query<(Entity, &CosmologicalSeedTelemetry, &BlackHoleStarState)>,
+    poi_bodies_q: Query<(Entity, &CelestialBody, &CosmologicalSeedTelemetry)>,
 ) {
     if !state.active || !mouse.just_pressed(MouseButton::Left) {
         return;
@@ -412,6 +549,28 @@ pub fn handle_cosmology_panel_interactions_system(
     for (btn, comp, gtf) in &epoch_btns {
         if logical_rect_contains(cursor, comp, gtf) {
             jump_events.write(CosmologyJumpEpochEvent(btn.0));
+        }
+    }
+
+    let pois = collect_top_cosmology_pois(&poi_bodies_q);
+    for (btn, comp, gtf) in &poi_btns {
+        if !logical_rect_contains(cursor, comp, gtf) {
+            continue;
+        }
+        if btn.0 == 0 {
+            player_state.selected_entity = None;
+            if let Some(mut cam) = camera_q.iter_mut().next() {
+                cam.target_entity = None;
+                cam.target_focus = Vec3::ZERO;
+                cam.target_radius =
+                    ((state.universe_visual_radius as f32) * 1.48).clamp(1_600.0, 78_000.0);
+            }
+        } else if let Some(&(ent, _)) = pois.get((btn.0 - 1) as usize) {
+            player_state.selected_entity = Some(ent);
+            if let Some(mut cam) = camera_q.iter_mut().next() {
+                cam.target_entity = Some(ent);
+                cam.target_radius = 2_600.0;
+            }
         }
     }
 
@@ -447,8 +606,21 @@ pub fn handle_cosmology_panel_interactions_system(
                 config_changed = true;
             }
             CosmologyParamButton::ResetPlanck => {
+                let keep_web = config.highlight_cosmic_web;
                 *config = CosmologyConfig::planck_2018();
+                config.highlight_cosmic_web = keep_web;
                 config_changed = true;
+            }
+            CosmologyParamButton::ToggleCosmicWeb => {
+                config.highlight_cosmic_web = !config.highlight_cosmic_web;
+                if let Some(ref mut t) = toast {
+                    t.message = if config.highlight_cosmic_web {
+                        "🕸️ Cosmic Web Filament Highlight: ON".to_string()
+                    } else {
+                        "🕸️ Cosmic Web Filament Highlight: OFF".to_string()
+                    };
+                    t.timer = 2.5;
+                }
             }
             CosmologyParamButton::ZoomLittleRedDot => {
                 let target_lrd = player_state
@@ -488,18 +660,53 @@ pub fn handle_cosmology_panel_interactions_system(
     }
 }
 
-/// Syncs `COSMOLOGY LAB` visibility, live telemetry text, and parameter readouts with zero churn.
+/// Syncs `COSMOLOGY LAB` visibility, live telemetry text, Cosmic Web toggle, POIs, and readouts.
 #[allow(
+    clippy::too_many_arguments,
     clippy::type_complexity,
-    reason = "Disjoint queries for Cosmology Lab root visibility, telemetry text, and parameter readouts"
+    reason = "Disjoint queries for Cosmology Lab root, telemetry, parameter readouts, web toggle, and POI slots"
 )]
 pub fn update_cosmology_panel_ui(
     scenario_state: Option<Res<ActiveScenarioState>>,
     config: Res<CosmologyConfig>,
     state: Res<CosmologyState>,
-    mut root_q: Query<&mut Node, With<CosmologyPanelRoot>>,
-    mut tele_q: Query<&mut Text, (With<CosmologyTelemetryText>, Without<CosmologyParamReadout>)>,
-    mut param_q: Query<(&CosmologyParamReadout, &mut Text), Without<CosmologyTelemetryText>>,
+    mut root_q: Query<&mut Node, (With<CosmologyPanelRoot>, Without<CosmologyPoiButton>)>,
+    mut poi_btn_q: Query<(&CosmologyPoiButton, &mut Node), Without<CosmologyPanelRoot>>,
+    mut tele_q: Query<
+        &mut Text,
+        (
+            With<CosmologyTelemetryText>,
+            Without<CosmologyParamReadout>,
+            Without<CosmologyWebToggleText>,
+            Without<CosmologyPoiText>,
+        ),
+    >,
+    mut param_q: Query<
+        (&CosmologyParamReadout, &mut Text),
+        (
+            Without<CosmologyTelemetryText>,
+            Without<CosmologyWebToggleText>,
+            Without<CosmologyPoiText>,
+        ),
+    >,
+    mut web_txt_q: Query<
+        &mut Text,
+        (
+            With<CosmologyWebToggleText>,
+            Without<CosmologyTelemetryText>,
+            Without<CosmologyParamReadout>,
+            Without<CosmologyPoiText>,
+        ),
+    >,
+    mut poi_txt_q: Query<
+        (&CosmologyPoiText, &mut Text),
+        (
+            Without<CosmologyTelemetryText>,
+            Without<CosmologyParamReadout>,
+            Without<CosmologyWebToggleText>,
+        ),
+    >,
+    poi_bodies_q: Query<(Entity, &CelestialBody, &CosmologicalSeedTelemetry)>,
 ) {
     let show = scenario_state
         .as_deref()
@@ -521,6 +728,17 @@ pub fn update_cosmology_panel_ui(
         }
     }
 
+    let web_lbl = if config.highlight_cosmic_web {
+        "🕸️ Web: ON"
+    } else {
+        "🕸️ Web: OFF"
+    };
+    for mut t in &mut web_txt_q {
+        if t.0 != web_lbl {
+            t.0 = web_lbl.to_string();
+        }
+    }
+
     let labels = [
         format!("Matter Ω_m: {:.3}", config.omega_m),
         format!("Dark Energy Ω_Λ: {:.3}", config.omega_lambda),
@@ -534,6 +752,30 @@ pub fn update_cosmology_panel_ui(
             && t.0 != *expected
         {
             t.0.clone_from(expected);
+        }
+    }
+
+    let pois = collect_top_cosmology_pois(&poi_bodies_q);
+    for (btn, mut node) in &mut poi_btn_q {
+        let vis = if btn.0 == 0 || pois.get((btn.0 - 1) as usize).is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != vis {
+            node.display = vis;
+        }
+    }
+    for (txt, mut t) in &mut poi_txt_q {
+        let next = if txt.0 == 0 {
+            "✨ Full Universe".to_string()
+        } else if let Some((_, lbl)) = pois.get((txt.0 - 1) as usize) {
+            lbl.clone()
+        } else {
+            "—".to_string()
+        };
+        if t.0 != next {
+            t.0 = next;
         }
     }
 }
