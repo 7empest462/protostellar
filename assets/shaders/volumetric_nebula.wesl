@@ -42,6 +42,51 @@ fn hash3(p: vec3<f32>) -> f32 {
     return fract(sin(dot(q, vec3<f32>(1.0, 1.0, 1.0))) * 43758.5453123);
 }
 
+fn hash3_vec(p: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        hash3(p + vec3<f32>(1.13, 5.71, 2.39)),
+        hash3(p + vec3<f32>(7.43, 2.17, 9.11)),
+        hash3(p + vec3<f32>(3.89, 8.23, 4.61)),
+    );
+}
+
+// 3D Voronoi Cosmic Web cellular evaluator:
+// returns (wall_sheet, filament_ridge, supercluster_knot) enclosing dark 3D cosmic voids.
+fn eval_cosmic_web_3d(p: vec3<f32>) -> vec3<f32> {
+    let base = floor(p);
+    let frac = fract(p);
+    var d1 = 8.0;
+    var d2 = 8.0;
+    var d3 = 8.0;
+
+    for (var z = -1; z <= 1; z = z + 1) {
+        for (var y = -1; y <= 1; y = y + 1) {
+            for (var x = -1; x <= 1; x = x + 1) {
+                let g = vec3<f32>(f32(x), f32(y), f32(z));
+                let jitter = 0.14 + 0.72 * hash3_vec(base + g);
+                let diff = g + jitter - frac;
+                let d = length(diff);
+                if (d < d1) {
+                    d3 = d2;
+                    d2 = d1;
+                    d1 = d;
+                } else if (d < d2) {
+                    d3 = d2;
+                    d2 = d;
+                } else if (d < d3) {
+                    d3 = d;
+                }
+            }
+        }
+    }
+
+    // 2D cosmic sheets (d2 - d1 small), 1D Voronoi filament edges (d3 - d1 small), and dense knots
+    let wall = exp(-pow((d2 - d1) / 0.13, 2.0));
+    let filament = exp(-pow((d3 - d1) / 0.17, 2.0));
+    let knot = exp(-pow((d3 - d1) / 0.085, 2.0));
+    return vec3<f32>(wall, filament, knot);
+}
+
 fn noise3(p: vec3<f32>) -> f32 {
     let i = floor(p);
     let f = fract(p);
@@ -181,6 +226,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let live_speed = vol_sample.b * boundary_fade;
 
         let is_cosmo = neb.cosmology_params.x > 0.5;
+        let highlight_web = neb.cosmology_params.x > 1.5;
         let cosmo_xe = clamp(neb.cosmology_params.y, 0.0, 1.0);
         let cosmo_temp = neb.cosmology_params.z;
         let bao_phase = neb.cosmology_params.w;
@@ -192,12 +238,13 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         var fbm_turb = 0.5;
         var cosmo_shell = 0.0;
         var cosmo_jets = 0.0;
+        var web_vals = vec3<f32>(0.0);
 
         if (is_cosmo) {
             // Expanding observable universe inside pure pitch-black primordial void:
             // 1. Turbulent Singularity Detonation & Inflationary Starburst Shockwaves (exp_flash -> 1.0)
             // 2. Internal glowing 3D CMB / BAO plasma fireball (x_e -> 1.0)
-            // 3. Recombination clearing -> translucent outer CMB Last-Scattering shell + faint IGM
+            // 3. Post-Recombination 3D Voronoi Cosmic Web (voids, sheets, filaments & supercluster knots)
             let horizon_fade = 1.0 - smoothstep(0.86, 0.98, r_frac);
             if (horizon_fade > 0.005) {
                 let norm_p = local_pos / box_half;
@@ -216,9 +263,26 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
                 let bao_ring = 0.5 + 0.5 * sin(r_frac * 26.0 - bao_phase * 1.4);
                 let plasma_fog = cosmo_xe * (1.0 - exp_flash * 0.72) * (0.28 + 0.48 * fbm_turb + 0.30 * bao_ring);
                 // Delicate outer CMB last-scattering shell right after Recombination
-                let cmb_horizon_shell = (1.0 - cosmo_xe) * exp(-pow((r_frac - 0.90) / 0.04, 2.0)) * 0.14;
-                let igm_haze = (1.0 - cosmo_xe) * 0.04 * (0.35 + 0.65 * fbm_turb);
-                density = (plasma_fog + cosmo_shell * 1.35 + jet_plumes + cmb_horizon_shell + igm_haze) * horizon_fade;
+                let cmb_horizon_shell = (1.0 - cosmo_xe) * exp(-pow((r_frac - 0.90) / 0.04, 2.0)) * select(0.08, 0.16, highlight_web);
+
+                // Full 3D Voronoi Cosmic Web (emerges as x_e drops after Recombination)
+                var cosmic_web_density = 0.0;
+                let post_recomb = 1.0 - smoothstep(0.02, 0.38, cosmo_xe);
+                if (post_recomb > 0.01) {
+                    let warp = vec3<f32>(
+                        fbm_turb - 0.5,
+                        fbm3(norm_p * 3.4 + vec3<f32>(4.2, -2.7, 1.9)) - 0.5,
+                        fbm3(norm_p * 3.4 + vec3<f32>(-3.1, 5.4, -2.3)) - 0.5,
+                    ) * 0.55;
+                    web_vals = eval_cosmic_web_3d(norm_p * 3.4 + warp + vec3<f32>(2.5));
+                    let web_gain = select(0.32, 1.45, highlight_web);
+                    let sheet_d = web_vals.x * select(0.04, 0.14, highlight_web);
+                    let fil_d = web_vals.y * 0.58;
+                    let knot_d = web_vals.z * 0.95;
+                    cosmic_web_density = post_recomb * web_gain * (sheet_d + fil_d + knot_d);
+                }
+
+                density = (plasma_fog + cosmo_shell * 1.35 + jet_plumes + cmb_horizon_shell + cosmic_web_density) * horizon_fade;
             }
         } else if (eff_profile > 0.015 || live_rho > 0.02) {
             // Early exit optimization for empty space (skip procedural fbm3 when both fields are vacant)
@@ -304,8 +368,17 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             );
             let cmb_mottle = mix(c_cold_cmb, c_recomb, clamp(fbm_turb * 1.38, 0.0, 1.0));
             let plasma_rgb = mix(plasma_bb, cmb_mottle, smoothstep(5000.0, 2900.0, cosmo_temp) * 0.72);
-            let igm_rgb = vec3<f32>(0.10, 0.07, 0.26);
-            var cosmo_tint = mix(igm_rgb, plasma_rgb, smoothstep(0.02, 0.45, cosmo_xe));
+            // Rich IllustrisTNG / Millennium-style 3D Cosmic Web palette:
+            // Deep indigo sheets -> luminous violet-sapphire filaments -> incandescent gold-crimson knots
+            let c_sheet = vec3<f32>(0.24, 0.16, 0.68);
+            let c_fil = vec3<f32>(0.78, 0.42, 1.85);
+            let c_knot = vec3<f32>(3.2, 1.45, 0.55);
+            let web_rgb = mix(
+                mix(c_sheet, c_fil, clamp(web_vals.y * 1.45, 0.0, 1.0)),
+                c_knot,
+                clamp(web_vals.z * 1.35, 0.0, 1.0),
+            ) * select(0.75, 1.65, highlight_web);
+            var cosmo_tint = mix(web_rgb, plasma_rgb, smoothstep(0.02, 0.45, cosmo_xe));
 
             // Multi-layered HDR Singularity Detonation palette:
             // Blinding Planck white-blue core -> molten gold shock -> electric violet-crimson tendrils
@@ -321,7 +394,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
                 cosmo_tint = mix(cosmo_tint, detonation_rgb, clamp(exp_flash * (0.72 + 0.45 * cosmo_shell), 0.0, 1.0));
             }
 
-            ambient_gas = cosmo_tint * density * mix(0.22, 1.15, max(cosmo_xe * 0.65, exp_flash));
+            let web_emit = select(0.42, 1.05, highlight_web);
+            ambient_gas = cosmo_tint * density * mix(web_emit, 1.15, max(cosmo_xe * 0.65, exp_flash));
             ambient_scatter = cosmo_tint * density * 0.14;
         }
         // Live GPU fluid thermal shock glow (supernova blast heating & dense collapsing Jeans cores)

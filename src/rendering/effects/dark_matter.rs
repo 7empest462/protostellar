@@ -545,21 +545,17 @@ pub fn draw_cosmic_web_overlay_system(
     let scale =
         state.universe_visual_radius / crate::simulation::cosmology::COSMOLOGY_BOX_HALF_EXTENT;
 
-    // 1. Observable Universe Horizon rings against the pitch-black primordial void
-    let horizon_col = Color::srgba(0.38, 0.62, 1.0, 0.35);
-    gizmos.circle(
-        Isometry3d::new(center, Quat::from_rotation_x(FRAC_PI_2)),
-        r_vis,
-        horizon_col,
-    );
-    gizmos.circle(Isometry3d::new(center, Quat::IDENTITY), r_vis, horizon_col);
-    gizmos.circle(
-        Isometry3d::new(center, Quat::from_rotation_y(FRAC_PI_2)),
-        r_vis,
-        horizon_col,
-    );
+    // 1. Subtle equatorial Observable Universe Horizon ring (volumetric shader renders the full 3D web)
+    let horizon_col = Color::srgba(0.38, 0.58, 1.0, 0.22);
+    gizmos
+        .circle(
+            Isometry3d::new(center, Quat::from_rotation_x(FRAC_PI_2)),
+            r_vis,
+            horizon_col,
+        )
+        .resolution(128);
 
-    // 2. 3D Cosmic Web filament bridges connecting each halo node to its 3 nearest neighbors
+    // 2. Curved organic gravitational filament bridges connecting major halo clusters
     let node_positions: Vec<(Vec3, bool)> = state
         .halos
         .iter()
@@ -583,20 +579,32 @@ pub fn draw_cosmic_web_overlay_system(
             if j > i
                 && let Some(&(pj, lrd_j)) = node_positions.get(j)
             {
+                let delta = pj - pi;
+                let dist = delta.length().max(1.0);
+                let arch = delta.normalize_or_zero().any_orthogonal_vector()
+                    * (dist * 0.14 * if (i + j).is_multiple_of(2) { 1.0 } else { -1.0 });
+                let ctrl = pi.midpoint(pj) + arch;
                 let col = if lrd_i || lrd_j {
-                    Color::srgba(0.95, 0.35, 0.48, 0.72)
+                    Color::srgba(1.0, 0.42, 0.52, 0.45)
                 } else {
-                    Color::srgba(0.52, 0.32, 1.0, 0.58)
+                    Color::srgba(0.58, 0.36, 1.0, 0.35)
                 };
-                gizmos.line(pi, pj, col);
+                let mut prev = pi;
+                for step in 1..=12 {
+                    let t = step as f32 / 12.0;
+                    let omt = 1.0 - t;
+                    let next = pi * (omt * omt) + ctrl * (2.0 * omt * t) + pj * (t * t);
+                    gizmos.line(prev, next, col);
+                    prev = next;
+                }
             }
         }
         // Subtle virial halo domain ring around every Little Red Dot intersection
         if lrd_i {
             gizmos.circle(
                 Isometry3d::new(pi, Quat::from_rotation_x(FRAC_PI_2)),
-                (r_vis * 0.085).clamp(250.0, 3_600.0),
-                Color::srgba(1.0, 0.42, 0.36, 0.65),
+                (r_vis * 0.045).clamp(250.0, 2_800.0),
+                Color::srgba(1.0, 0.45, 0.38, 0.52),
             );
         }
     }

@@ -138,6 +138,7 @@ fn collect_nebula_ionizing_sources(
 
 fn compute_cosmology_nebula_params(
     is_cosmo_active: bool,
+    cosmology_config: Option<&crate::simulation::cosmology::CosmologyConfig>,
     cosmology_state: Option<&crate::simulation::cosmology::CosmologyState>,
     sim_time: Option<&crate::simulation::resources::SimTime>,
 ) -> (f32, f32, Vec4) {
@@ -153,9 +154,14 @@ fn compute_cosmology_nebula_params(
     });
     let half_box = (vis_r * (1.12 + 1.25 * flash.clamp(0.0, 1.0))).max(36.0);
     let vis_t = sim_time.map_or(0.0, |t| t.visual_time_secs);
-    let cosmo_params = cosmology_state.map_or(Vec4::new(1.0, 1.0, 1.0e5, vis_t), |c| {
+    let mode_flag = if cosmology_config.is_some_and(|c| c.highlight_cosmic_web) {
+        2.0
+    } else {
+        1.0
+    };
+    let cosmo_params = cosmology_state.map_or(Vec4::new(mode_flag, 1.0, 1.0e5, vis_t), |c| {
         Vec4::new(
-            1.0,
+            mode_flag,
             c.ionization_xe as f32,
             c.cmb_temp_k.min(1.0e8) as f32,
             (c.sound_horizon_cmpc as f32) * 0.08 + vis_t * 0.65,
@@ -169,6 +175,7 @@ fn compute_cosmology_nebula_params(
 pub fn sync_volumetric_nebula(
     mut commands: Commands,
     scenario_state: Option<Res<ActiveScenarioState>>,
+    cosmology_config: Option<Res<crate::simulation::cosmology::CosmologyConfig>>,
     cosmology_state: Option<Res<crate::simulation::cosmology::CosmologyState>>,
     sim_time: Option<Res<crate::simulation::resources::SimTime>>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
@@ -223,6 +230,7 @@ pub fn sync_volumetric_nebula(
 
     let (cosmo_half_box, elapsed, cosmo_params) = compute_cosmology_nebula_params(
         is_cosmo_active,
+        cosmology_config.as_deref(),
         cosmology_state.as_deref(),
         sim_time.as_deref(),
     );
