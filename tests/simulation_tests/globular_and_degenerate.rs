@@ -32,13 +32,13 @@ fn test_globular_cluster_spawns_64_bodies_and_evolves_core_collapse() {
         "Globular Cluster must spawn 64 self-gravitating Plummer-sphere members"
     );
 
-    // Unpause and step 20 ticks to verify gravothermal dynamics run cleanly with finite metrics
+    // Unpause at high time warp (1000x) and verify the cluster stays bound around the central IMBH
     {
         let mut tw = app.world_mut().resource_mut::<TimeWarp>();
         tw.is_paused = false;
-        tw.multiplier = 10.0;
+        tw.multiplier = 1000.0;
     }
-    for _ in 0..20 {
+    for _ in 0..30 {
         app.update();
     }
     let state = app.world().resource::<GlobularClusterState>();
@@ -47,6 +47,16 @@ fn test_globular_cluster_spawns_64_bodies_and_evolves_core_collapse() {
         state.current_core_radius_au.is_finite() && state.current_core_radius_au > 0.0,
         "Core radius must stay finite and positive, got {}",
         state.current_core_radius_au
+    );
+    assert!(
+        state.half_mass_radius_au < 2_500.0,
+        "Globular cluster must remain gravitationally bound at high warp, got r_h = {:.1} AU",
+        state.half_mass_radius_au
+    );
+    assert!(
+        state.runaway_ejection_count <= 6,
+        "Runaway ejections must stay rare instead of unbinding the whole cluster, got {}",
+        state.runaway_ejection_count
     );
     assert!(
         state.central_imbh_mass_solar >= 45.0,

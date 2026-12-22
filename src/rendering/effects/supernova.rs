@@ -631,48 +631,24 @@ pub fn draw_supernova_explosions(
         let is_quasar_blowout = exp.explosion_type == SupernovaType::QuasarBlowout;
         let center = origin.shift_vec3(exp.center);
 
-        // 1. Prompt Core Detonation Flash (Shock Breakout Fireball)
-        // QuasarBlowout renders real 3D multi-shell volumetric WGSL meshes + HDR shards instead of wireframe cages.
+        // 1. Prompt Core Detonation Flash (Anisotropic Starburst Light Rays instead of wireframe cages)
         if !is_quasar_blowout && exp.flash_intensity > 0.01 {
-            let max_flash = (exp.max_radius_au * 0.08).clamp(1e-5, 2.5);
-            let flash_r = (exp.timer * max_flash * 2.2).min(max_flash);
-            gizmos.sphere(
-                Isometry3d::from_translation(center),
-                flash_r,
-                Color::srgba(1.0, 1.0, 1.0, exp.flash_intensity * 0.95),
-            );
-            gizmos.sphere(
-                Isometry3d::from_translation(center),
-                flash_r * 1.8,
-                Color::srgba(0.5, 0.85, 1.0, exp.flash_intensity * 0.60),
-            );
-        }
-
-        // 2. Supersonic Forward Shockwave Shell
-        if !is_quasar_blowout {
-            let shock_col = match exp.explosion_type {
-                SupernovaType::QuasarBlowout => Color::srgba(1.0, 0.42, 0.22, alpha * 0.85),
-                SupernovaType::Hypernova => Color::srgba(0.85, 0.45, 1.0, alpha * 0.85),
-                SupernovaType::TypeII => Color::srgba(0.40, 0.90, 1.0, alpha * 0.75),
-                SupernovaType::TypeIa => Color::srgba(1.0, 0.95, 0.80, alpha * 0.80),
-                SupernovaType::PlanetaryNebula => Color::srgba(0.25, 0.95, 0.75, alpha * 0.70),
-            };
-
-            gizmos.circle(
-                Isometry3d::new(center, Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
-                exp.current_radius_au,
-                shock_col,
-            );
-            gizmos.circle(
-                Isometry3d::new(center, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-                exp.current_radius_au * 0.95,
-                Color::srgba(
-                    shock_col.to_srgba().red,
-                    shock_col.to_srgba().green,
-                    shock_col.to_srgba().blue,
-                    alpha * 0.45,
-                ),
-            );
+            let ray_len = (exp.current_radius_au * 1.85).max(4.0);
+            let flash_col = Color::srgba(0.95, 0.98, 1.0, exp.flash_intensity * 0.95);
+            let gold_col = Color::srgba(1.0, 0.82, 0.45, exp.flash_intensity * 0.75);
+            for k in 0..14u32 {
+                let phi = f32::from(k as u16) * 2.399_963;
+                let z = 1.0 - (f32::from(k as u16) + 0.5) / 7.0;
+                let r_xy = (1.0 - z * z).max(0.0).sqrt();
+                let dir = Vec3::new(r_xy * phi.cos(), z, r_xy * phi.sin());
+                let len = ray_len * (0.55 + 0.65 * ((k * 7) % 5) as f32 / 4.0);
+                let col = if k.is_multiple_of(2) {
+                    flash_col
+                } else {
+                    gold_col
+                };
+                gizmos.line(center, center + dir * len, col);
+            }
         }
 
         // 3. 3D Filamentary Matter Ejecta Knots and Streamers

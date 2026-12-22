@@ -247,30 +247,26 @@ pub fn draw_persistent_supernova_remnants(
         let r = rem.current_radius_au;
         let center = origin.shift_vec3(rem.center);
 
-        // 1. Forward Shock Boundary Rings (Multi-planar circles)
+        // 1. Asymmetric Rayleigh-Taylor Ejecta Filament Streaks (replaces artificial wireframe rings)
         let rim_col = match rem.remnant_type {
-            SupernovaType::QuasarBlowout => Color::srgba(1.0, 0.30, 0.55, op * 0.65),
-            SupernovaType::Hypernova => Color::srgba(0.85, 0.40, 1.0, op * 0.55),
-            SupernovaType::TypeII => Color::srgba(0.35, 0.90, 0.95, op * 0.60),
-            SupernovaType::TypeIa => Color::srgba(1.0, 0.92, 0.75, op * 0.50),
-            SupernovaType::PlanetaryNebula => Color::srgba(0.20, 0.95, 0.70, op * 0.65),
+            SupernovaType::QuasarBlowout => Color::srgba(1.0, 0.35, 0.55, op * 0.62),
+            SupernovaType::Hypernova => Color::srgba(0.88, 0.48, 1.0, op * 0.58),
+            SupernovaType::TypeII => Color::srgba(0.32, 0.92, 0.95, op * 0.58),
+            SupernovaType::TypeIa => Color::srgba(1.0, 0.85, 0.50, op * 0.55),
+            SupernovaType::PlanetaryNebula => Color::srgba(0.25, 0.95, 0.72, op * 0.60),
         };
-
-        gizmos.circle(
-            Isometry3d::new(center, Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
-            r,
-            rim_col,
-        );
-        gizmos.circle(
-            Isometry3d::new(center, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-            r * 0.98,
-            Color::srgba(
-                rim_col.to_srgba().red,
-                rim_col.to_srgba().green,
-                rim_col.to_srgba().blue,
-                op * 0.35,
-            ),
-        );
+        let seed_phase = center.x * 0.031 + center.y * 0.047 + center.z * 0.019;
+        for k in 0..18u32 {
+            let kf = k as f32;
+            let phi = kf * 2.399_963 + seed_phase;
+            let y_u = 1.0 - (kf + 0.5) / 9.0;
+            let r_xz = (1.0 - y_u * y_u).max(0.0).sqrt();
+            let dir = Vec3::new(r_xz * phi.cos(), y_u, r_xz * phi.sin());
+            let lobe_scale = 0.68 + 0.52 * (phi * 2.1 + y_u * 3.7).sin().abs();
+            let inner = center + dir * (r * lobe_scale * 0.52);
+            let outer = center + dir * (r * lobe_scale * 1.14);
+            gizmos.line(inner, outer, rim_col);
+        }
 
         // 2. Pulsar Wind Nebula (PWN) Synchrotron Core
         // If a rotating Pulsar or Magnetar is powering the interior (e.g. Crab Nebula)

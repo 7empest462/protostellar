@@ -322,32 +322,47 @@ fn update_cluster_metrics_and_segregation(
         return;
     }
 
-    // Apply Chandrasekhar dynamical friction (heavy bodies sink) & relaxation heating (light stars evaporate)
-    let df_rate = (dt_yr * 1.8e-4).clamp(0.0, 0.045);
-    let esc_r = (state.half_mass_radius_au * 2.5).max(500.0);
+    let df_rate = (dt_yr * 6.0e-5).clamp(0.0, 0.008);
+    let esc_r = (state.half_mass_radius_au * 2.8).max(650.0);
     let mut new_runaway_name: Option<String> = None;
 
     for (_, body, m, pos, mut vel, _, mut member, opt_central, _) in members.iter_mut() {
         if opt_central.is_some() {
+            // Keep the central IMBH anchored near the cluster's gravitational center of mass
+            let to_com = com - pos.0;
+            vel.0 = vel.0 * 0.85 + to_com * (df_rate * 0.4).min(0.01);
             continue;
         }
         let rel = pos.0 - com;
         let r = rel.length().max(1.0);
+        let v_esc_sq = 2.0 * G_ASTRO * total_m / r;
+        let v_sq = vel.0.length_squared();
+
         if m.0 >= 2.0 {
-            // Dynamical friction drags heavy stars & BHs into the collapsing core
-            let drag = (df_rate * (m.0 / 3.0).clamp(0.5, 4.0)).min(0.08);
+            // Dynamical friction gently drags heavy stars & BHs into the collapsing core
+            let drag = (df_rate * (m.0 / 4.0).clamp(0.4, 2.5)).min(0.018);
             vel.0 *= 1.0 - drag;
-        } else if m.0 < 0.75 && r > state.current_core_radius_au * 0.6 {
-            // 2-body energy equipartition pumps light red dwarfs outward
-            let kick = (df_rate * 0.35).min(0.015);
+        } else if m.0 < 0.75
+            && r > state.current_core_radius_au * 0.6
+            && r < state.half_mass_radius_au * 1.4
+            && v_sq < v_esc_sq * 0.48
+        {
+            // Gentle 2-body equipartition lifts light red dwarfs into the outer halo without ejecting the cluster
+            let kick = (df_rate * 0.12).min(0.003);
             vel.0 *= 1.0 + kick;
         }
 
-        let v_esc_sq = 2.0 * G_ASTRO * total_m / r;
-        if !member.is_runaway && r > esc_r && vel.0.length_squared() > v_esc_sq * 1.05 {
-            member.is_runaway = true;
-            state.runaway_ejection_count += 1;
-            new_runaway_name = Some(body.name.clone());
+        // Prevent numerical high-warp overshoot from unbinding the whole cluster
+        if !member.is_runaway && r > esc_r && v_sq > v_esc_sq * 1.35 {
+            if state.runaway_ejection_count < 6 {
+                member.is_runaway = true;
+                state.runaway_ejection_count += 1;
+                new_runaway_name = Some(body.name.clone());
+            } else {
+                // Softly damp extreme high-warp numerical scatter back into the bound halo
+                let v_cap = (v_esc_sq * 0.55).sqrt();
+                vel.0 = vel.0.normalize_or_zero() * v_cap;
+            }
         }
     }
 
