@@ -181,6 +181,18 @@ fn test_big_bang_ecs_forms_pop3_dcbh_little_red_dots_and_zoom_handoff() {
         orbiting_star_count >= 12,
         "Protogalactic stars must spawn orbiting around Little Red Dots & SMBHs, got {orbiting_star_count}"
     );
+    let mut octant_mask = 0u8;
+    for h in &app.world().resource::<CosmologyState>().halos {
+        let oct = u8::from(h.comoving_pos.x >= 0.0)
+            | (u8::from(h.comoving_pos.y >= 0.0) << 1)
+            | (u8::from(h.comoving_pos.z >= 0.0) << 2);
+        octant_mask |= 1u8 << oct;
+    }
+    assert_eq!(
+        octant_mask.count_ones(),
+        8,
+        "Cosmological halos must populate all 8 3D octants of the Cosmic Web"
+    );
     assert!(
         lrd_positions.len() >= 2,
         "Multiple Little Red Dots must remain distinct instead of merging into one black hole"

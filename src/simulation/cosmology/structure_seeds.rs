@@ -84,9 +84,9 @@ pub fn generate_cosmology_halos(
     config: &CosmologyConfig,
     modes: &[CosmologyMode],
 ) -> Vec<CosmologyHaloNode> {
-    let mut candidates: Vec<(DVec3, f64)> = Vec::with_capacity(512);
-    let grid_n = 7i32;
-    let span = COSMOLOGY_BOX_HALF_EXTENT * 0.78;
+    let mut octants: [Vec<(DVec3, f64)>; 8] = std::array::from_fn(|_| Vec::with_capacity(64));
+    let grid_n = 9i32;
+    let span = COSMOLOGY_BOX_HALF_EXTENT * 0.84;
 
     for ix in 0..grid_n {
         for iy in 0..grid_n {
@@ -95,56 +95,74 @@ pub fn generate_cosmology_halos(
                 let fy = (f64::from(iy) / f64::from(grid_n - 1)) * 2.0 - 1.0;
                 let fz = (f64::from(iz) / f64::from(grid_n - 1)) * 2.0 - 1.0;
                 let pos = DVec3::new(fx * span, fy * span * 0.82, fz * span);
+                let r = pos.length();
+                if r < COSMOLOGY_BOX_HALF_EXTENT * 0.14 || r > COSMOLOGY_BOX_HALF_EXTENT * 0.86 {
+                    continue;
+                }
                 let delta = sample_overdensity_field(pos, modes);
-                if delta > 0.15 {
-                    candidates.push((pos, delta));
+                let oct = usize::from(pos.x >= 0.0)
+                    | (usize::from(pos.y >= 0.0) << 1)
+                    | (usize::from(pos.z >= 0.0) << 2);
+                if let Some(bucket) = octants.get_mut(oct) {
+                    bucket.push((pos, delta));
                 }
             }
         }
     }
 
-    candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for bucket in &mut octants {
+        bucket.sort_by(|a, b| b.1.total_cmp(&a.1));
+    }
 
-    // Select up to 24 well-separated overdensity peaks (min separation 8,500 units = ~21 cMpc)
-    // so every Little Red Dot / SMBH has its own huge isolated protogalactic domain.
-    let min_sep = COSMOLOGY_BOX_HALF_EXTENT * 0.2125;
+    // Round-robin across all 8 octants (3 waves = 24 nodes) so Little Red Dots, SMBHs,
+    // and Pop-III galaxies span the ENTIRE 3D Cosmic Web sphere instead of clustering in one lobe.
+    let min_sep = COSMOLOGY_BOX_HALF_EXTENT * 0.21;
     let mut selected: Vec<(DVec3, f64)> = Vec::with_capacity(24);
-    for (pos, delta) in candidates {
-        if pos.length() <= COSMOLOGY_BOX_HALF_EXTENT * 0.86
-            && selected.iter().all(|(p, _)| p.distance(pos) >= min_sep)
-        {
-            selected.push((pos, delta));
+    for _wave in 0..3 {
+        for bucket in &octants {
             if selected.len() >= 24 {
                 break;
+            }
+            if let Some(&(pos, delta)) = bucket
+                .iter()
+                .find(|&&(p, _)| selected.iter().all(|(s, _)| s.distance(p) >= min_sep))
+            {
+                selected.push((pos, delta.max(0.22)));
             }
         }
     }
 
-    // Fallback deterministic ring if extreme low-amplitude config produced fewer than 8 peaks
-    if selected.len() < 8 {
-        for i in selected.len()..12 {
-            let angle = (i as f64 / 12.0) * std::f64::consts::TAU;
-            let r = COSMOLOGY_BOX_HALF_EXTENT * (0.28 + (i % 3) as f64 * 0.19);
-            let y = ((i % 5) as f64 - 2.0) * COSMOLOGY_BOX_HALF_EXTENT * 0.11;
+    // Fallback deterministic Fibonacci sphere if extreme config left fewer than 16 nodes
+    if selected.len() < 16 {
+        let golden_angle = std::f64::consts::PI * (3.0 - 5.0_f64.sqrt());
+        for i in selected.len()..24 {
+            let y_unit = 1.0 - (i as f64 + 0.5) / 12.0;
+            let r_xz = (1.0 - y_unit * y_unit).max(0.0).sqrt();
+            let theta = golden_angle * (i as f64);
+            let rad = COSMOLOGY_BOX_HALF_EXTENT * (0.35 + ((i % 3) as f64) * 0.20);
             selected.push((
-                DVec3::new(r * angle.cos(), y, r * angle.sin()),
-                0.45 + 0.08 * (12 - i) as f64,
+                DVec3::new(
+                    rad * r_xz * theta.cos(),
+                    rad * y_unit * 0.8,
+                    rad * r_xz * theta.sin(),
+                ),
+                0.45 + 0.05 * (24 - i) as f64,
             ));
         }
     }
 
-    let max_delta = selected.first().map_or(1.0, |(_, d)| *d).max(0.25);
+    let max_delta = selected.iter().map(|(_, d)| *d).fold(0.25_f64, f64::max);
 
     let mut halos = Vec::with_capacity(selected.len());
     for (idx, (pos, delta)) in selected.into_iter().enumerate() {
         let norm_rank = (delta / max_delta).clamp(0.25, 1.0);
         let sigma_peak = (2.1 + 2.6 * norm_rank) * config.fluctuation_amp_mult.clamp(0.2, 5.0);
 
-        // Assign channel hierarchy across the 24 cosmic web nodes:
-        // - Top 4 major 3-filament intersections: candidate Heavy Direct-Collapse BH -> LRD
+        // Assign channel hierarchy across the 24 full-web cosmic nodes:
+        // - Top 6 multi-octant junctions: candidate Heavy Direct-Collapse BH -> LRD
         //   (or Primordial BH if fluctuation_amp_mult >= 2.8)
-        // - Next 5 secondary junctions: Runaway Cluster Medium Seeds
-        // - Remaining 15 minihalos: Pop-III Cosmic Dawn stars -> Light-Seed BHs
+        // - Next 6 secondary junctions: Runaway Cluster Medium Seeds
+        // - Remaining 12 minihalos: Pop-III Cosmic Dawn stars -> Light-Seed BHs
         let (seed_channel, base_z_vir, host_halo_mass_solar) =
             if idx < 2 && config.fluctuation_amp_mult >= 2.8 {
                 (
@@ -152,22 +170,22 @@ pub fn generate_cosmology_halos(
                     4500.0 + (2 - idx) as f64 * 1200.0,
                     2.5e7 * norm_rank,
                 )
-            } else if idx < 4 {
+            } else if idx < 6 {
                 (
                     SmhbSeedChannel::LymanWernerDirectCollapse,
-                    12.8 - idx as f64 * 0.75,
+                    12.8 - idx as f64 * 0.55,
                     (1.2e8 + 2.8e8 * norm_rank) * (config.omega_m / 0.315).clamp(0.2, 3.0),
                 )
-            } else if idx < 9 {
+            } else if idx < 12 {
                 (
                     SmhbSeedChannel::ClusterRunawayMedium,
-                    16.2 - (idx - 4) as f64 * 0.9,
+                    16.2 - (idx - 6) as f64 * 0.75,
                     (1.8e7 + 2.2e7 * norm_rank) * (config.omega_m / 0.315).clamp(0.2, 3.0),
                 )
             } else {
                 (
                     SmhbSeedChannel::PopIIILightSeed,
-                    25.5 - (idx - 9) as f64 * 0.85,
+                    25.5 - (idx - 12) as f64 * 0.85,
                     (8.0e5 + 3.5e6 * norm_rank) * (config.omega_m / 0.315).clamp(0.2, 3.0),
                 )
             };

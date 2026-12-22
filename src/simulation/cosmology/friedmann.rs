@@ -243,14 +243,16 @@ pub fn advance_hybrid_cosmic_clock(
         0.22 // ~12 s to watch BAO ripples and the dramatic Saha Recombination CMB flash
     } else if state.log10_cosmic_seconds < 15.1 {
         0.72 // Smooth cruise through early Dark Ages
+    } else if state.log10_cosmic_seconds < 17.28 {
+        0.095 // ~22 s to watch Cosmic Web filaments, Pop-III ignition & Little Red Dots form
     } else {
-        0.095 // ~17 s to watch Cosmic Web filaments, Pop-III ignition & Little Red Dots form
+        0.012 // Endless post-Cosmic-Noon sandbox: slow, steady Dark-Energy expansion
     };
 
     let max_log_sec = if closed_universe_turnaround_scale_factor(config).is_some() {
         17.75
     } else {
-        17.28 // Runs smoothly past LRD peak to Cosmic Noon (~6.0 Gyr, z ~ 1.0) as galaxies expand apart
+        19.50 // Endless sandbox expansion up to ~1,000 Gyr so players can experiment freely
     };
     state.log10_cosmic_seconds = (state.log10_cosmic_seconds
         + direction_sign * decades_per_sec * dt)
@@ -281,11 +283,15 @@ pub fn compute_universe_visual_expansion(
         // 2. Radiation & BAO Plasma Expansion (-31.8 -> Recombination): 11,000 -> 28,000 units
         let u = ((log10_sec + 31.8) / 44.9).clamp(0.0, 1.0);
         11_000.0 + 17_000.0 * u.sqrt()
-    } else {
+    } else if log10_sec < 17.28 {
         // 3. Post-Recombination Hubble Expansion (Dark Ages -> LRDs -> Cosmic Noon): 28,000 -> 75,000 units
         // Galaxies continue separating smoothly throughout the late era as a(t) grows!
         let u = ((log10_sec - 13.1) / 4.18).clamp(0.0, 1.0);
         28_000.0 + 47_000.0 * u.powf(1.25)
+    } else {
+        // 4. Endless Dark-Energy Sandbox Expansion (> 6 Gyr): continues stretching smoothly
+        let extra = ((log10_sec - 17.28) * 32_000.0).clamp(0.0, 180_000.0);
+        75_000.0 + extra
     };
 
     // Blinding detonation flash peaks right at Singularity & Inflation reheating, fading smoothly

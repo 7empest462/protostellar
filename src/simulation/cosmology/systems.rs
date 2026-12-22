@@ -23,7 +23,7 @@ use super::types::{
 };
 
 fn halo_render_position(node: &CosmologyHaloNode, universe_visual_radius: f64) -> DVec3 {
-    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(0.01, 1.35);
+    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(0.01, 3.6);
     node.comoving_pos * scale
 }
 
@@ -485,9 +485,13 @@ pub fn step_cosmology_evolution_system(
     let is_advancing = !time_warp.is_paused || time_warp.step_once;
     let real_dt = f64::from(time.delta_secs()).clamp(1.0 / 120.0, 0.05);
     if is_advancing {
-        // Map Protostellar's TimeWarp multiplier cleanly to a smooth visual cosmology pace
-        let warp_factor = if time_warp.multiplier <= 1.0 {
-            0.35 + 0.65 * time_warp.multiplier.max(0.05)
+        // Map Protostellar's TimeWarp multiplier cleanly to a smooth visual cosmology pace:
+        // Real-Time (multiplier << 1) -> ultra-gentle sandbox pace; 11d/s (1.0) -> standard pace;
+        // higher warps -> faster cosmic evolution & expansion.
+        let warp_factor = if time_warp.multiplier <= 1.0e-3 {
+            0.12
+        } else if time_warp.multiplier <= 1.0 {
+            0.18 + 0.82 * time_warp.multiplier.max(0.05)
         } else {
             (1.0 + time_warp.multiplier.log10() * 0.75).clamp(1.0, 8.0)
         };

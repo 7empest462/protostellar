@@ -820,7 +820,7 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
             "Switch displayed temperatures between Kelvin (K), Celsius (°C), and Fahrenheit (°F)."
         }
         UiButtonAction::CycleDistanceUnit => {
-            "Switch scale bar units: Auto (AU → km) → Auto (AU → mi) → km → mi → R⊕ → AU."
+            "Switch scale bar units: Auto (ly / AU / km) → Auto (ly / AU / mi) → km → mi → R⊕ → AU → ly."
         }
         UiButtonAction::CycleSpacecraftFailureMode => {
             "Cycle Probe Degradation Mode: Realistic Wear → Harsh Hazards (2.2×) → Relaxed (No Wear)."

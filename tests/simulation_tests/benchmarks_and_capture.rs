@@ -146,6 +146,19 @@ fn auto_scale_bar_switches_to_km_or_miles_closeup_and_temperature_units_convert(
         "close imperial should be mi, got {close_imperial}"
     );
 
+    // Interstellar / Cosmological scale: Auto switches to light-years, and explicit LightYears works!
+    let (interstellar_auto, _) =
+        compute_astronomical_scale_bar(200_000.0, ScaleBarUnit::AutoMetric);
+    assert!(
+        interstellar_auto.ends_with("ly"),
+        "interstellar AutoMetric should be ly, got {interstellar_auto}"
+    );
+    let (explicit_ly, ly_au) = compute_astronomical_scale_bar(632_410.0, ScaleBarUnit::LightYears);
+    assert!(
+        explicit_ly.ends_with("ly") && ly_au > 60_000.0,
+        "explicit LightYears should format in ly with positive AU width, got {explicit_ly} ({ly_au})"
+    );
+
     // Temperature unit conversions
     assert_eq!(TemperatureUnit::Kelvin.format_temp(288.15), "288 K");
     assert_eq!(TemperatureUnit::Celsius.format_temp(273.15), "0 °C");

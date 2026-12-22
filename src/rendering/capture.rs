@@ -22,15 +22,19 @@ use crate::utils::constants::{AU_TO_KM, EARTH_RADIUS_KM};
 /// Conversion factor from kilometers to statute miles.
 pub const KM_TO_MILES: f64 = 0.621_371_192_237_334;
 
+/// Astronomical Units per Julian light-year (`9.4607304725808e12 km / 1.495978707e8 km`).
+pub const AU_PER_LIGHT_YEAR: f64 = 63_241.077_084_266_28;
+
 /// Physical unit displayed on the publication astronomical scale bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ScaleBarUnit {
-    /// Automatically uses AU at orbital scales and switches to km when zoomed close (`< 0.01 AU`).
+    /// Automatically uses km when zoomed close (`< 0.01 AU`), AU at orbital scales, and ly at interstellar scales (`>= 0.1 ly`).
     #[default]
     AutoMetric,
-    /// Automatically uses AU at orbital scales and switches to miles when zoomed close (`< 0.01 AU`).
+    /// Automatically uses miles when zoomed close (`< 0.01 AU`), AU at orbital scales, and ly at interstellar scales (`>= 0.1 ly`).
     AutoImperial,
     AstronomicalUnits,
+    LightYears,
     Kilometers,
     Miles,
     EarthRadii,
@@ -39,9 +43,10 @@ pub enum ScaleBarUnit {
 impl ScaleBarUnit {
     pub const fn label(self) -> &'static str {
         match self {
-            Self::AutoMetric => "Auto (AU → km)",
-            Self::AutoImperial => "Auto (AU → mi)",
+            Self::AutoMetric => "Auto (ly / AU / km)",
+            Self::AutoImperial => "Auto (ly / AU / mi)",
             Self::AstronomicalUnits => "AU",
+            Self::LightYears => "ly",
             Self::Kilometers => "km",
             Self::Miles => "mi",
             Self::EarthRadii => "R⊕",
@@ -55,7 +60,8 @@ impl ScaleBarUnit {
             Self::Kilometers => Self::Miles,
             Self::Miles => Self::EarthRadii,
             Self::EarthRadii => Self::AstronomicalUnits,
-            Self::AstronomicalUnits => Self::AutoMetric,
+            Self::AstronomicalUnits => Self::LightYears,
+            Self::LightYears => Self::AutoMetric,
         }
     }
 }
@@ -73,6 +79,8 @@ pub fn compute_astronomical_scale_bar(camera_radius_au: f64, unit: ScaleBarUnit)
         ScaleBarUnit::AutoMetric => {
             if raw_au < 0.01 {
                 ScaleBarUnit::Kilometers
+            } else if raw_au >= AU_PER_LIGHT_YEAR * 0.1 {
+                ScaleBarUnit::LightYears
             } else {
                 ScaleBarUnit::AstronomicalUnits
             }
@@ -80,6 +88,8 @@ pub fn compute_astronomical_scale_bar(camera_radius_au: f64, unit: ScaleBarUnit)
         ScaleBarUnit::AutoImperial => {
             if raw_au < 0.01 {
                 ScaleBarUnit::Miles
+            } else if raw_au >= AU_PER_LIGHT_YEAR * 0.1 {
+                ScaleBarUnit::LightYears
             } else {
                 ScaleBarUnit::AstronomicalUnits
             }
@@ -92,6 +102,7 @@ pub fn compute_astronomical_scale_bar(camera_radius_au: f64, unit: ScaleBarUnit)
         ScaleBarUnit::AstronomicalUnits | ScaleBarUnit::AutoMetric | ScaleBarUnit::AutoImperial => {
             (raw_au, 1.0)
         }
+        ScaleBarUnit::LightYears => (raw_au / AU_PER_LIGHT_YEAR, AU_PER_LIGHT_YEAR),
         ScaleBarUnit::Kilometers => (raw_au * AU_TO_KM, 1.0 / AU_TO_KM),
         ScaleBarUnit::Miles => (raw_au * au_to_mi, 1.0 / au_to_mi),
         ScaleBarUnit::EarthRadii => (
@@ -111,6 +122,19 @@ pub fn compute_astronomical_scale_bar(camera_radius_au: f64, unit: ScaleBarUnit)
                 format!("{nice_val:.2} AU")
             } else {
                 format!("{nice_val:.1e} AU")
+            }
+        }
+        ScaleBarUnit::LightYears => {
+            if nice_val >= 1.0e6 {
+                format!("{:.1}M ly", nice_val / 1.0e6)
+            } else if nice_val >= 1.0e3 {
+                format!("{:.0}k ly", nice_val / 1.0e3)
+            } else if nice_val >= 1.0 {
+                format!("{nice_val:.0} ly")
+            } else if nice_val >= 0.01 {
+                format!("{nice_val:.2} ly")
+            } else {
+                format!("{nice_val:.1e} ly")
             }
         }
         ScaleBarUnit::Kilometers => {
