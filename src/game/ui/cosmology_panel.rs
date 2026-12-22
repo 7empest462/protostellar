@@ -820,3 +820,58 @@ pub fn update_cosmology_panel_ui(
         }
     }
 }
+
+/// Appends live Globular Cluster Core Collapse or Degenerate & Black Hole Era telemetry
+/// to the top-left `HudHeaderStatsText` card whenever either scenario is active.
+pub fn append_special_scenario_hud_telemetry(
+    scenario_state: Option<Res<ActiveScenarioState>>,
+    globular: Option<Res<crate::simulation::scenarios::GlobularClusterState>>,
+    degenerate: Option<Res<crate::simulation::scenarios::DegenerateEraState>>,
+    mut header_q: Query<&mut Text, With<crate::game::ui::types::HudHeaderStatsText>>,
+) {
+    let Some(preset) = scenario_state.as_deref().map(|s| s.current_preset) else {
+        return;
+    };
+    let line = match preset {
+        ScenarioPreset::GlobularClusterCoreCollapse => {
+            let Some(g) = globular.as_deref() else {
+                return;
+            };
+            format!(
+                "\n🌟 GLOBULAR CORE: r_c={:.0} AU ({:.0}% collapse) | σ={:.1} km/s | Seg={:.2}\n🕳️ IMBH: {:.1} M☉ | 💙 Stragglers: {} | 💨 Runaways: {} | Mergers: {}",
+                g.current_core_radius_au,
+                g.core_collapse_progress * 100.0,
+                g.velocity_dispersion_km_s,
+                g.mass_segregation_ratio,
+                g.central_imbh_mass_solar,
+                g.blue_straggler_count,
+                g.runaway_ejection_count,
+                g.merger_count,
+            )
+        }
+        ScenarioPreset::DegenerateBlackHoleEra => {
+            let Some(d) = degenerate.as_deref() else {
+                return;
+            };
+            format!(
+                "\n⚫ {} (t = 10^{:.1} yr)\nWD: {} | Black Dwarfs: {} | Iron Stars: {} | 🔥 BD Ignitions: {}\n🕳️ Active BHs: {} | ⚡ Hawking Flashes: {} | Max T_H: {:.2e} K",
+                d.epoch.label(),
+                d.log10_years,
+                d.white_dwarf_count,
+                d.black_dwarf_count,
+                d.iron_star_count,
+                d.brown_dwarf_ignitions,
+                d.active_black_holes,
+                d.hawking_evaporations,
+                d.hottest_hawking_temp_k,
+            )
+        }
+        _ => return,
+    };
+    if let Ok(mut text) = header_q.single_mut()
+        && !text.0.contains("🌟 GLOBULAR CORE:")
+        && !text.0.contains("⚡ Hawking Flashes:")
+    {
+        text.0.push_str(&line);
+    }
+}

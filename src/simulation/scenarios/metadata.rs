@@ -29,6 +29,8 @@ impl ScenarioPreset {
             | ScenarioPreset::StellarFlybyDiskTheft
             | ScenarioPreset::BinaryWhiteDwarfTypeIa
             | ScenarioPreset::NeutronStarBlackHoleMerger => 4.5e9,
+            ScenarioPreset::GlobularClusterCoreCollapse => 1.2e10,
+            ScenarioPreset::DegenerateBlackHoleEra => 1.0e14,
         }
     }
 
@@ -56,6 +58,8 @@ impl ScenarioPreset {
             ScenarioPreset::BinaryWhiteDwarfTypeIa => "Binary White Dwarf Merger (Type Ia)",
             ScenarioPreset::NeutronStarBlackHoleMerger => "NS–BH Tidal Merger (Kilonova + GRB)",
             ScenarioPreset::BigBangCosmology => "Big Bang, Inflation & Little Red Dots",
+            ScenarioPreset::GlobularClusterCoreCollapse => "Globular Cluster Core Collapse",
+            ScenarioPreset::DegenerateBlackHoleEra => "Degenerate & Black Hole Era",
         }
     }
 
@@ -125,7 +129,13 @@ impl ScenarioPreset {
                 "Magnetized 1.45 M☉ neutron star inspiraling into a rapidly spinning 7.5 M☉ Kerr black hole (a* = 0.88): live GW chirp, tidal disruption outside ISCO, collimated short-GRB polar jets, and an r-process kilonova fireball."
             }
             ScenarioPreset::BigBangCosmology => {
-                "10 cMpc ΛCDM comoving box from Slow-Roll Inflation (10⁻³⁶ s), BBN & Saha Recombination (z=1090 CMB flash) through Zel'dovich Cosmic Web collapse, Pop-III Dawn, and the 3 early SMBH seeding pathways culminating in JWST Little Red Dots."
+                "200 cMpc ΛCDM comoving box from Slow-Roll Inflation (10⁻³⁶ s), BBN & Saha Recombination (z=1090 CMB flash) through 3D Cosmic Web collapse, Pop-III Dawn, and JWST Little Red Dots."
+            }
+            ScenarioPreset::GlobularClusterCoreCollapse => {
+                "Dense 64-body 3D Plummer globular cluster undergoing gravothermal catastrophe: Chandrasekhar mass segregation, blue straggler mergers, hypervelocity runaway ejections, and central IMBH growth."
+            }
+            ScenarioPreset::DegenerateBlackHoleEra => {
+                "Far-future deep-time cosmology (10¹⁴ → 10¹⁰⁰+ yr): cooling white dwarfs crystallizing into black dwarfs & Iron Stars, rogue brown-dwarf collision ignitions, and accelerated Hawking evaporation flashes."
             }
         }
     }
@@ -155,6 +165,8 @@ impl ScenarioPreset {
             ScenarioPreset::BinaryWhiteDwarfTypeIa => "binary_wd_type_ia",
             ScenarioPreset::NeutronStarBlackHoleMerger => "ns_bh_merger",
             ScenarioPreset::BigBangCosmology => "big_bang_cosmology",
+            ScenarioPreset::GlobularClusterCoreCollapse => "globular_cluster",
+            ScenarioPreset::DegenerateBlackHoleEra => "degenerate_black_hole_era",
         }
     }
 
@@ -183,6 +195,8 @@ impl ScenarioPreset {
             ScenarioPreset::BinaryWhiteDwarfTypeIa => "WD Type Ia",
             ScenarioPreset::NeutronStarBlackHoleMerger => "NS–BH Merger",
             ScenarioPreset::BigBangCosmology => "Big Bang",
+            ScenarioPreset::GlobularClusterCoreCollapse => "Globular Cluster",
+            ScenarioPreset::DegenerateBlackHoleEra => "Degenerate Era",
         }
     }
 }

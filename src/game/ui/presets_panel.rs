@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 22] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 24] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -155,9 +155,23 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 22] = [
     (
         UiButtonAction::LoadScenarioBigBangCosmology,
         "Big Bang & Little Red Dots",
-        "10 cMpc ΛCDM comoving box from Inflation (10⁻³⁶ s), BBN & Recombination (CMB) to Cosmic Web, early SMBHs & JWST Little Red Dots.",
+        "200 cMpc ΛCDM comoving box from Inflation (10⁻³⁶ s), BBN & Recombination (CMB) to 3D Cosmic Web, early SMBHs & JWST Little Red Dots.",
         Color::srgba(0.24, 0.08, 0.14, 0.92),
         Color::srgb(1.00, 0.52, 0.36),
+    ),
+    (
+        UiButtonAction::LoadScenarioGlobularClusterCoreCollapse,
+        "Globular Cluster Core Collapse",
+        "Dense 64-body 3D Plummer cluster undergoing gravothermal catastrophe, mass segregation, runaway ejections & central IMBH mergers.",
+        Color::srgba(0.08, 0.14, 0.28, 0.92),
+        Color::srgb(0.45, 0.88, 1.00),
+    ),
+    (
+        UiButtonAction::LoadScenarioDegenerateBlackHoleEra,
+        "Degenerate & Black Hole Era",
+        "Deep-time far future (10¹⁴ → 10¹⁰⁰+ yr): black dwarfs, brown-dwarf ignitions, Iron Stars & accelerated Hawking evaporation flashes.",
+        Color::srgba(0.14, 0.06, 0.24, 0.92),
+        Color::srgb(0.78, 0.52, 1.00),
     ),
 ];
 

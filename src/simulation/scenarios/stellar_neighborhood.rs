@@ -201,10 +201,12 @@ pub fn update_stellar_neighborhood_system(
     mut toast: Option<ResMut<NotificationToast>>,
     scenario_state: Option<Res<super::ActiveScenarioState>>,
 ) {
-    if scenario_state
-        .as_deref()
-        .is_some_and(|s| s.current_preset == super::ScenarioPreset::BigBangCosmology)
-    {
+    if scenario_state.as_deref().is_some_and(|s| {
+        matches!(
+            s.current_preset,
+            super::ScenarioPreset::BigBangCosmology | super::ScenarioPreset::DegenerateBlackHoleEra
+        )
+    }) {
         return;
     }
     if time_warp

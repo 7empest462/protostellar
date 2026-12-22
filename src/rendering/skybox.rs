@@ -166,10 +166,13 @@ pub fn update_skybox_uniforms(
     let dt = time.delta_secs();
 
     // 1. Determine target scenario blend: 1.0 for Little Red Dot (Early Universe), 0.0 for Milky Way.
-    // BigBangCosmology renders pure pitch-black void outside the expanding universe (`scenario_params.y = 1.0`).
-    let is_big_bang = scenario_state
-        .as_ref()
-        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
+    // BigBangCosmology and DegenerateBlackHoleEra render pure pitch-black void (`scenario_params.y = 1.0`).
+    let is_void_sky = scenario_state.as_ref().is_some_and(|s| {
+        matches!(
+            s.current_preset,
+            ScenarioPreset::BigBangCosmology | ScenarioPreset::DegenerateBlackHoleEra
+        )
+    });
     let target_blend = if let Some(ref state) = scenario_state {
         if state.current_preset == ScenarioPreset::LittleRedDot {
             1.0_f32
@@ -181,7 +184,7 @@ pub fn update_skybox_uniforms(
     } else {
         0.0_f32
     };
-    let target_void_blend = if is_big_bang { 1.0_f32 } else { 0.0_f32 };
+    let target_void_blend = if is_void_sky { 1.0_f32 } else { 0.0_f32 };
 
     let target_gc_blend = if let Some(ref state) = scenario_state {
         if state.current_preset == ScenarioPreset::SagittariusAStar {
@@ -231,7 +234,7 @@ pub fn update_skybox_uniforms(
                 current_blend + (target_blend - current_blend) * (dt * blend_speed).min(1.0);
             let new_gc_blend = current_gc_blend
                 + (target_gc_blend - current_gc_blend) * (dt * blend_speed).min(1.0);
-            let new_void_blend = if is_big_bang {
+            let new_void_blend = if is_void_sky {
                 1.0_f32 // Snap immediately to pitch-black void at Big Bang singularity
             } else {
                 current_void_blend + (target_void_blend - current_void_blend) * (dt * 4.0).min(1.0)

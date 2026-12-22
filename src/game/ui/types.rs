@@ -730,6 +730,8 @@ pub enum UiButtonAction {
     LoadScenarioBinaryWhiteDwarfTypeIa,
     LoadScenarioNeutronStarBlackHoleMerger,
     LoadScenarioBigBangCosmology,
+    LoadScenarioGlobularClusterCoreCollapse,
+    LoadScenarioDegenerateBlackHoleEra,
     // JWST Little Red Dot / Quasi-Star Experiments
     ToggleSuperEddington,
     TriggerBlowoutCocoon,

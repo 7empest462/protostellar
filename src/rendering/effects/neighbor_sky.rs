@@ -180,7 +180,11 @@ pub fn update_neighbor_sky_star_system(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     if scenario_state.as_deref().is_some_and(|s| {
-        s.current_preset == crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+        matches!(
+            s.current_preset,
+            crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+                | crate::simulation::scenarios::ScenarioPreset::DegenerateBlackHoleEra
+        )
     }) {
         flare.star = None;
         if let Ok((_, mut vis, _)) = star_q.single_mut() {

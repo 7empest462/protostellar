@@ -209,6 +209,16 @@ pub const COMMAND_PALETTE_ENTRIES: &[CommandPaletteEntry] = &[
         category: "Scenarios",
         action: UiButtonAction::LoadScenarioBigBangCosmology,
     },
+    CommandPaletteEntry {
+        label: "Scenario: Globular Cluster Core Collapse",
+        category: "Scenarios",
+        action: UiButtonAction::LoadScenarioGlobularClusterCoreCollapse,
+    },
+    CommandPaletteEntry {
+        label: "Scenario: Degenerate & Black Hole Era (10^14 -> 10^100 yr)",
+        category: "Scenarios",
+        action: UiButtonAction::LoadScenarioDegenerateBlackHoleEra,
+    },
     // System
     CommandPaletteEntry {
         label: "Settings & Display Units",

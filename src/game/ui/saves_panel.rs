@@ -92,7 +92,9 @@ fn scenario_badge_style(entry: &SaveSlotEntry) -> (&'static str, Color) {
         | ScenarioPreset::NeutronStarBlackHoleMerger
         | ScenarioPreset::MolecularCloudCluster
         | ScenarioPreset::GalacticCollision
-        | ScenarioPreset::BigBangCosmology => Color::srgb(0.42, 0.95, 0.72),
+        | ScenarioPreset::BigBangCosmology
+        | ScenarioPreset::GlobularClusterCoreCollapse
+        | ScenarioPreset::DegenerateBlackHoleEra => Color::srgb(0.42, 0.95, 0.72),
     };
     (preset.short_label(), color)
 }

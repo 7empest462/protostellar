@@ -687,6 +687,8 @@ const fn is_disk_nucleation_blocked_preset(preset: ScenarioPreset) -> bool {
             | ScenarioPreset::GalacticCollision
             | ScenarioPreset::TidalDisruptionEvent
             | ScenarioPreset::BigBangCosmology
+            | ScenarioPreset::GlobularClusterCoreCollapse
+            | ScenarioPreset::DegenerateBlackHoleEra
     )
 }
 

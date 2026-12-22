@@ -192,6 +192,11 @@ impl Plugin for GamePlugin {
                     crate::game::ui::button_availability::sync_button_availability_visuals_system,
                 )
                     .after(handle_ui_button_interactions),
+            )
+            .add_systems(
+                Update,
+                crate::game::ui::cosmology_panel::append_special_scenario_hud_telemetry
+                    .after(crate::game::ui::update::update_hud),
             );
     }
 }

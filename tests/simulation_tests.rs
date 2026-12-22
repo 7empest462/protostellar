@@ -74,6 +74,8 @@ mod genesis_scenario;
 mod geological_epochs;
 #[path = "simulation_tests/geological_epochs_stability.rs"]
 mod geological_epochs_stability;
+#[path = "simulation_tests/globular_and_degenerate.rs"]
+mod globular_and_degenerate;
 #[path = "simulation_tests/gmc_black_hole_sinking.rs"]
 mod gmc_black_hole_sinking;
 #[path = "simulation_tests/gmc_far_field.rs"]

@@ -192,21 +192,38 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .add_message::<KozaiDisruptionEvent>()
         .add_message::<CmeShockwaveEvent>()
         .add_message::<CivilizationMilestoneEvent>()
+        .init_resource::<crate::simulation::scenarios::GlobularClusterState>()
+        .init_resource::<crate::simulation::scenarios::DegenerateEraState>()
         .add_message::<ColonyFoundedEvent>()
         .add_message::<crate::simulation::observatory::ExportObservatoryDataEvent>();
 }
 
+fn register_simulation_plugins_and_special_scenarios(app: &mut App) {
+    app.add_plugins(crate::simulation::probes::ProbesPlugin)
+        .add_plugins(crate::simulation::economy::EconomyPlugin)
+        .add_plugins(crate::simulation::campaign::CampaignPlugin)
+        .add_plugins(crate::simulation::events::CosmicEventsPlugin)
+        .add_plugins(crate::simulation::oort::OortPlugin)
+        .add_plugins(crate::simulation::neutron_stars::NeutronStarPlugin)
+        .add_plugins(crate::simulation::timeline::TimelinePlugin)
+        .add_plugins(crate::simulation::undo_history::SandboxUndoPlugin)
+        .add_plugins(crate::simulation::experiments::ExperimentsPlugin)
+        .add_systems(
+            Update,
+            (
+                reset_globular_and_degenerate_on_load_system
+                    .after(crate::simulation::scenarios::handle_load_scenario_events),
+                crate::simulation::scenarios::step_globular_cluster_dynamics_system
+                    .after(step_physics_simulation),
+                crate::simulation::scenarios::step_degenerate_era_system
+                    .after(step_physics_simulation),
+            ),
+        );
+}
+
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::simulation::probes::ProbesPlugin)
-            .add_plugins(crate::simulation::economy::EconomyPlugin)
-            .add_plugins(crate::simulation::campaign::CampaignPlugin)
-            .add_plugins(crate::simulation::events::CosmicEventsPlugin)
-            .add_plugins(crate::simulation::oort::OortPlugin)
-            .add_plugins(crate::simulation::neutron_stars::NeutronStarPlugin)
-            .add_plugins(crate::simulation::timeline::TimelinePlugin)
-            .add_plugins(crate::simulation::undo_history::SandboxUndoPlugin)
-            .add_plugins(crate::simulation::experiments::ExperimentsPlugin);
+        register_simulation_plugins_and_special_scenarios(app);
         register_simulation_resources_and_events(app);
         app.add_systems(Startup, setup_simulation)
             .add_systems(
@@ -508,6 +525,30 @@ fn reset_phase2_resources_on_scenario_load_system(
             .map(|n| n.id.clone())
     {
         gm.active_system_id = node_id;
+    }
+}
+
+fn reset_globular_and_degenerate_on_load_system(
+    mut load_events: MessageReader<LoadScenarioEvent>,
+    mut globular_state: Option<ResMut<crate::simulation::scenarios::GlobularClusterState>>,
+    mut degenerate_state: Option<ResMut<crate::simulation::scenarios::DegenerateEraState>>,
+) {
+    let Some(last_scenario) = load_events.read().last().map(|ev| ev.0) else {
+        return;
+    };
+    if let Some(ref mut glob) = globular_state {
+        if last_scenario == ScenarioPreset::GlobularClusterCoreCollapse {
+            crate::simulation::scenarios::reset_globular_cluster_state(glob);
+        } else {
+            glob.active = false;
+        }
+    }
+    if let Some(ref mut deg) = degenerate_state {
+        if last_scenario == ScenarioPreset::DegenerateBlackHoleEra {
+            crate::simulation::scenarios::reset_degenerate_era_state(deg);
+        } else {
+            deg.active = false;
+        }
     }
 }
 

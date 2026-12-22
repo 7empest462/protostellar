@@ -908,83 +908,57 @@ pub fn infer_scenario_preset(
 ) -> crate::simulation::scenarios::ScenarioPreset {
     use crate::simulation::scenarios::ScenarioPreset;
 
+    let has = |pat: &str| bodies.iter().any(|b| b.name.contains(pat));
     let star_count = bodies
         .iter()
         .filter(|b| b.body_type.is_star_or_remnant())
         .count();
 
-    if bodies.iter().any(|b| b.name.contains("Genesis")) {
+    if has("Genesis") {
         ScenarioPreset::AccretionDiskGenesis
-    } else if bodies.iter().any(|b| b.name.contains("TRAPPIST-1")) {
+    } else if has("TRAPPIST-1") {
         ScenarioPreset::Trappist1System
-    } else if bodies.iter().any(|b| b.name.contains("Kepler-16")) {
+    } else if has("Kepler-16") {
         ScenarioPreset::Kepler16Circumbinary
-    } else if bodies.iter().any(|b| b.name.contains("Little Red Dot")) {
-        ScenarioPreset::LittleRedDot
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("PSR B1257+12") || b.name.contains("Lich"))
-    {
-        ScenarioPreset::PulsarSystem
-    } else if bodies.iter().any(|b| b.name.contains("SGR 1806-20")) {
-        ScenarioPreset::MagnetarOutburst
-    } else if bodies.iter().any(|b| b.name.contains("PSR B1913+16")) {
-        ScenarioPreset::RelativisticBinary
-    } else if bodies.iter().any(|b| b.name.contains("HD 80606")) {
-        ScenarioPreset::KozaiLidovTriple
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("Sagittarius A*") || b.name.contains("S2"))
-    {
-        ScenarioPreset::SagittariusAStar
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("Andromeda") || b.name.contains("Milky Way"))
-    {
-        ScenarioPreset::GalacticCollision
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("TDE Supermassive") || b.name.contains("Doomed Red Giant"))
-    {
-        ScenarioPreset::TidalDisruptionEvent
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("Cluster Flyby B-Star") || b.name.contains("Sedna Progenitor"))
-    {
-        ScenarioPreset::StellarFlybyDiskTheft
-    } else if bodies.iter().any(|b| b.name.contains("PDS 70")) {
-        ScenarioPreset::Pds70MoonFactory
-    } else if bodies
-        .iter()
-        .any(|b| b.name.contains("Alpha Centauri") || b.name.contains("Proxima Centauri"))
-    {
-        ScenarioPreset::AlphaCentauriTriple
-    } else if bodies.iter().any(|b| b.name.contains("Dying Sun")) {
-        ScenarioPreset::DyingSunExodus
-    } else if bodies.iter().any(|b| {
-        b.name.contains("CO White Dwarf Primary") || b.name.contains("CO White Dwarf Donor")
-    }) {
-        ScenarioPreset::BinaryWhiteDwarfTypeIa
-    } else if bodies.iter().any(|b| {
-        b.name.contains("Kerr Black Hole Primary (7.5")
-            || b.name.contains("Magnetized Neutron Star (1.45")
-    }) {
-        ScenarioPreset::NeutronStarBlackHoleMerger
-    } else if bodies.iter().any(|b| {
-        b.name.contains("JWST Little Red Dot #")
-            || b.name.contains("Pop-III Halo #")
-            || b.name.contains("Cluster IMBH Seed #")
-    }) {
+    } else if has("JWST Little Red Dot #") || has("Pop-III Halo #") || has("Cluster IMBH Seed #") {
         ScenarioPreset::BigBangCosmology
-    } else if star_count > 3
-        || bodies
-            .iter()
-            .any(|b| b.name.contains("SMBH") || b.name.contains("NovaCore"))
-    {
+    } else if has("Little Red Dot") {
+        ScenarioPreset::LittleRedDot
+    } else if has("PSR B1257+12") || has("Lich") {
+        ScenarioPreset::PulsarSystem
+    } else if has("SGR 1806-20") {
+        ScenarioPreset::MagnetarOutburst
+    } else if has("PSR B1913+16") {
+        ScenarioPreset::RelativisticBinary
+    } else if has("HD 80606") {
+        ScenarioPreset::KozaiLidovTriple
+    } else if has("Sagittarius A*") || has("S2") {
+        ScenarioPreset::SagittariusAStar
+    } else if has("Andromeda") || has("Milky Way") {
+        ScenarioPreset::GalacticCollision
+    } else if has("TDE Supermassive") || has("Doomed Red Giant") {
+        ScenarioPreset::TidalDisruptionEvent
+    } else if has("Cluster Flyby B-Star") || has("Sedna Progenitor") {
+        ScenarioPreset::StellarFlybyDiskTheft
+    } else if has("PDS 70") {
+        ScenarioPreset::Pds70MoonFactory
+    } else if has("Alpha Centauri") || has("Proxima Centauri") {
+        ScenarioPreset::AlphaCentauriTriple
+    } else if has("Dying Sun") {
+        ScenarioPreset::DyingSunExodus
+    } else if has("CO White Dwarf Primary") || has("CO White Dwarf Donor") {
+        ScenarioPreset::BinaryWhiteDwarfTypeIa
+    } else if has("Kerr Black Hole Primary (7.5") || has("Magnetized Neutron Star (1.45") {
+        ScenarioPreset::NeutronStarBlackHoleMerger
+    } else if has("Cluster Core IMBH Seed") || has("Cluster Red Dwarf #") {
+        ScenarioPreset::GlobularClusterCoreCollapse
+    } else if has("Ultramassive Relic BH #12") || has("Ancient White Dwarf #") {
+        ScenarioPreset::DegenerateBlackHoleEra
+    } else if star_count > 3 || has("SMBH") || has("NovaCore") {
         ScenarioPreset::MolecularCloudCluster
-    } else if bodies.iter().any(|b| b.name.contains("Rogue")) {
+    } else if has("Rogue") {
         ScenarioPreset::RoguePlanetFlyby
-    } else if bodies.iter().any(|b| b.name.contains("Hot Jupiter")) {
+    } else if has("Hot Jupiter") {
         ScenarioPreset::HotJupiterMigration
     } else {
         ScenarioPreset::SolarNebulaMmsn

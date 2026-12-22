@@ -220,7 +220,12 @@ pub fn draw_habitable_zone_gizmos(
         || player_state.orbit_mode == OrbitVisualizationMode::Off
         || camera_query.iter().any(|c| c.surface_horizon_mode)
         || scenario_state.as_deref().is_some_and(|s| {
-            s.current_preset == crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+            matches!(
+                s.current_preset,
+                crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+                    | crate::simulation::scenarios::ScenarioPreset::GlobularClusterCoreCollapse
+                    | crate::simulation::scenarios::ScenarioPreset::DegenerateBlackHoleEra
+            )
         })
     {
         return;

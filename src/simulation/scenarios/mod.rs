@@ -11,12 +11,14 @@ pub mod alpha_centauri;
 pub mod big_bang;
 pub mod catalog;
 pub mod cluster_evolution;
+pub mod degenerate_era;
 pub mod dying_sun;
 pub mod ephemeris;
 pub mod exotic;
 pub mod flyby_theft;
 pub mod galaxy;
 pub mod genesis;
+pub mod globular_cluster;
 pub mod kepler;
 mod metadata;
 pub mod molecular_cloud;
@@ -31,12 +33,14 @@ pub use alpha_centauri::*;
 pub use big_bang::*;
 pub use catalog::*;
 pub use cluster_evolution::*;
+pub use degenerate_era::*;
 pub use dying_sun::*;
 pub use ephemeris::*;
 pub use exotic::*;
 pub use flyby_theft::*;
 pub use galaxy::*;
 pub use genesis::*;
+pub use globular_cluster::*;
 pub use kepler::*;
 pub use molecular_cloud::*;
 pub use pds70::*;
@@ -79,6 +83,8 @@ pub enum ScenarioPreset {
     BinaryWhiteDwarfTypeIa,
     NeutronStarBlackHoleMerger,
     BigBangCosmology,
+    GlobularClusterCoreCollapse,
+    DegenerateBlackHoleEra,
 }
 
 /// Message event to request loading a new sandbox scenario.
@@ -114,6 +120,8 @@ pub fn is_empty_swarm_preset(preset: ScenarioPreset, disk_mass: f64) -> bool {
             | ScenarioPreset::DyingSunExodus
             | ScenarioPreset::BinaryWhiteDwarfTypeIa
             | ScenarioPreset::NeutronStarBlackHoleMerger
+            | ScenarioPreset::GlobularClusterCoreCollapse
+            | ScenarioPreset::DegenerateBlackHoleEra
     ) || disk_mass <= 0.0
 }
 
@@ -151,6 +159,8 @@ pub fn scenario_preset_camera_pose(preset: ScenarioPreset) -> (f32, f32, f32) {
         ScenarioPreset::BinaryWhiteDwarfTypeIa => (0.00055, 0.785, 0.65),
         ScenarioPreset::NeutronStarBlackHoleMerger => (0.00042, 0.785, 0.65),
         ScenarioPreset::BigBangCosmology => (1_150.0, 0.62, 0.44),
+        ScenarioPreset::GlobularClusterCoreCollapse => (780.0, 0.72, 0.48),
+        ScenarioPreset::DegenerateBlackHoleEra => (1_450.0, 0.68, 0.46),
     }
 }
 
@@ -227,6 +237,12 @@ fn spawn_scenario_preset(
             Some(bh)
         }
         ScenarioPreset::BigBangCosmology => spawn_big_bang_cosmology_scenario(disk_params),
+        ScenarioPreset::GlobularClusterCoreCollapse => {
+            Some(spawn_globular_cluster_scenario(commands, disk_params))
+        }
+        ScenarioPreset::DegenerateBlackHoleEra => {
+            spawn_degenerate_era_scenario(commands, disk_params)
+        }
     }
 }
 
@@ -500,6 +516,16 @@ pub fn update_scenario_system_phase(
             "💥 Big Bang & Cosmic Dawn: Inflation → BBN → Recombination (CMB) → Cosmic Web → Early SMBHs & JWST Little Red Dots.",
             crate::game::phases::cosmology_milestones(),
         ),
+        ScenarioPreset::GlobularClusterCoreCollapse => (
+            crate::game::phases::SystemPhase::MatureSolarSystem,
+            "🌟 Globular Cluster Core Collapse: 3D gravothermal catastrophe, dynamical mass segregation, runaway ejections & central IMBH growth.",
+            crate::game::phases::default_milestones(),
+        ),
+        ScenarioPreset::DegenerateBlackHoleEra => (
+            crate::game::phases::SystemPhase::MatureSolarSystem,
+            "⚫ Degenerate & Black Hole Era (10¹⁴ → 10¹⁰⁰ yr): Black dwarfs, brown-dwarf ignitions, Iron Stars & Hawking evaporation flashes.",
+            crate::game::phases::default_milestones(),
+        ),
         ScenarioPreset::Trappist1System => (
             crate::game::phases::SystemPhase::MatureSolarSystem,
             "🌟 TRAPPIST-1: Resonant 7-planet architecture orbiting ultracool red dwarf.",
@@ -697,7 +723,9 @@ pub fn handle_load_scenario_events(
         | ScenarioPreset::DyingSunExodus
         | ScenarioPreset::BinaryWhiteDwarfTypeIa
         | ScenarioPreset::NeutronStarBlackHoleMerger
-        | ScenarioPreset::BigBangCosmology => {
+        | ScenarioPreset::BigBangCosmology
+        | ScenarioPreset::GlobularClusterCoreCollapse
+        | ScenarioPreset::DegenerateBlackHoleEra => {
             disk_params.gas_disk_lifetime_yr = 0.0;
             0.0
         }

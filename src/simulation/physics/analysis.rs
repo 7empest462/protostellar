@@ -60,9 +60,16 @@ fn classify_physics_system(
     let is_galaxy_collision = scenario_state
         .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision)
         || disk_params.outer_radius_au >= 10_000.0;
-    let is_cosmology =
-        scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
-    let is_unpinned_inertial = is_galaxy_collision || is_cosmology || has_shkadov_star;
+    let is_cosmology = scenario_state.is_some_and(|s| {
+        matches!(
+            s.current_preset,
+            ScenarioPreset::BigBangCosmology | ScenarioPreset::DegenerateBlackHoleEra
+        )
+    });
+    let is_globular = scenario_state
+        .is_some_and(|s| s.current_preset == ScenarioPreset::GlobularClusterCoreCollapse);
+    let is_unpinned_inertial =
+        is_galaxy_collision || is_cosmology || is_globular || has_shkadov_star;
     let central_idx = body_data.iter().position(|b| b.is_central_star);
     let star_index = if is_unpinned_inertial || is_gmc_cluster {
         None

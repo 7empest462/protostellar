@@ -793,13 +793,14 @@ pub fn step_physics_simulation(
         return;
     }
 
-    // In BigBangCosmology, multi-Mpc halos expand with the Hubble flow in their own
-    // galactic domains (`step_cosmology_evolution_system`) rather than free-falling into
-    // a single Newtonian point merger.
-    if scenario_state
-        .as_deref()
-        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology)
-    {
+    // In BigBangCosmology and DegenerateBlackHoleEra, bodies evolve on logarithmic cosmic
+    // timescales in their dedicated scenario systems rather than raw Newtonian point-merger ticks.
+    if scenario_state.as_deref().is_some_and(|s| {
+        matches!(
+            s.current_preset,
+            ScenarioPreset::BigBangCosmology | ScenarioPreset::DegenerateBlackHoleEra
+        )
+    }) {
         sim_time.current_dt_yr = 0.0;
         sim_time.step_count += 1;
         return;

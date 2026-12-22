@@ -143,7 +143,17 @@ fn scenario_preset_from_action(
         ),
         UiButtonAction::LoadScenarioBigBangCosmology => (
             ScenarioPreset::BigBangCosmology,
-            "💥 Loaded Scenario: Big Bang, Inflation & Early SMBH / JWST Little Red Dot Genesis (10 cMpc ΛCDM Box)",
+            "💥 Loaded Scenario: Big Bang, Inflation & Early SMBH / JWST Little Red Dot Genesis (200 cMpc ΛCDM Box)",
+            6.0,
+        ),
+        UiButtonAction::LoadScenarioGlobularClusterCoreCollapse => (
+            ScenarioPreset::GlobularClusterCoreCollapse,
+            "🌟 Loaded Scenario: Globular Cluster Core Collapse (64-Body 3D Gravothermal Catastrophe & IMBH Growth)",
+            6.0,
+        ),
+        UiButtonAction::LoadScenarioDegenerateBlackHoleEra => (
+            ScenarioPreset::DegenerateBlackHoleEra,
+            "⚫ Loaded Scenario: Degenerate & Black Hole Era (10¹⁴ → 10¹⁰⁰+ yr, Brown-Dwarf Ignitions & Hawking Flashes)",
             6.0,
         ),
         _ => return None,

@@ -113,8 +113,10 @@ impl UiButtonAction {
             UiButtonAction::LoadScenarioNeutronStarBlackHoleMerger => {
                 "Load Neutron Star–Black Hole Merger: Relativistic inspiral with gravitational-wave chirp and kilonova ejecta."
             }
-            UiButtonAction::LoadScenarioBigBangCosmology => {
-                "Load Big Bang & Inflation: 10 cMpc ΛCDM universe from 10⁻³⁶ s through BBN, CMB Recombination, Cosmic Web, and JWST Little Red Dots."
+            UiButtonAction::LoadScenarioBigBangCosmology
+            | UiButtonAction::LoadScenarioGlobularClusterCoreCollapse
+            | UiButtonAction::LoadScenarioDegenerateBlackHoleEra => {
+                return extra_cosmic_scenario_tooltip(self);
             }
             _ => return None,
         })
@@ -829,6 +831,21 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
             "Run the 6-benchmark Scientific Validation Suite (Kepler, Mars, Earth EBM, Solar MS, Mercury GR, Earth–Moon LLR) and export JSON + Markdown to exports/validation/."
         }
         _ => return sandbox_and_catalog_tooltip(action),
+    })
+}
+
+fn extra_cosmic_scenario_tooltip(action: &UiButtonAction) -> Option<&'static str> {
+    Some(match action {
+        UiButtonAction::LoadScenarioBigBangCosmology => {
+            "Load Big Bang & Inflation: 200 cMpc ΛCDM universe from 10⁻³⁶ s through BBN, CMB Recombination, 3D Cosmic Web, and JWST Little Red Dots."
+        }
+        UiButtonAction::LoadScenarioGlobularClusterCoreCollapse => {
+            "Load Globular Cluster Core Collapse: 64-body 3D Plummer cluster with mass segregation, blue straggler mergers, runaway ejections, and central IMBH growth."
+        }
+        UiButtonAction::LoadScenarioDegenerateBlackHoleEra => {
+            "Load Degenerate & Black Hole Era: Far-future universe (10¹⁴ → 10¹⁰⁰+ yr) with cooling black dwarfs, brown-dwarf ignitions, Iron Stars, and Hawking evaporation flashes."
+        }
+        _ => return None,
     })
 }
 
