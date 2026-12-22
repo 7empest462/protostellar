@@ -221,87 +221,111 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         return out;
     }
 
-    // 2. Per-explosion 3D seed offset so every detonation has a unique asymmetric pattern
-    let seed_off = fract(sn.center_and_asphericity.xyz * 0.0173) * 19.0;
-
-    // 3. Asymmetric Rayleigh-Taylor Lobes & Domain-Warped Ejecta Filaments
-    // Breaks the smooth spherical bubble into ragged shock lobes, blown-out cavities, and fingers
-    let lobe_noise = fbm3(dir * 2.15 + seed_off);
-    let warp_coord = dir * 3.8 + seed_off + vec3<f32>(elapsed * 0.22, -elapsed * 0.18, elapsed * 0.14);
-    let q = vec3<f32>(
-        fbm3(warp_coord),
-        fbm3(warp_coord + vec3<f32>(4.3, 1.7, 8.2)),
-        fbm3(warp_coord + vec3<f32>(2.1, 7.5, 3.4))
-    );
-    let filament_pattern = fbm3(warp_coord * 1.75 + 2.25 * q);
-    // Ridged web-like shock tendrils (Crab Nebula / Cassiopeia A filament morphology)
-    let ridge_web = pow(clamp(1.0 - abs(filament_pattern * 2.0 - 1.0), 0.0, 1.0), 2.4);
-    let asymmetric_lobe = smoothstep(0.24, 0.78, lobe_noise * 0.62 + filament_pattern * 0.52);
-    let knot_spikes = pow(smoothstep(0.56, 0.90, filament_pattern), 2.8) * 3.4;
-
-    // Ragged limb edge: dissolve the uniform circle into irregular protruding shock plumes
-    let raw_rim = pow(max(1.0 - cos_theta, 0.0), 1.9);
-    let limb_mask = smoothstep(0.22, 0.72, lobe_noise * 0.55 + ridge_web * 0.65);
-    let limb_rim = raw_rim * limb_mask * 1.45;
-
-    // 4. Multi-Layer Spectral Composition Synthesis with Forbidden Cooling Lines:
-    // Fiery H-alpha / [S II] crimson shock fronts, molten Ni-56 gold inner knots,
-    // [O III] emerald-teal ionization arcs, and electric sapphire synchrotron filaments
-    let s_ii_crimson = vec3<f32>(1.65, 0.24, 0.14);
-    let ni56_gold = vec3<f32>(2.25, 1.15, 0.28);
-    let o_iii_teal = vec3<f32>(0.18, 1.35, 1.15);
-    let synchrotron_blue = vec3<f32>(0.45, 0.62, 1.85);
-
-    let core_weight = smoothstep(0.58, 0.92, filament_pattern) * (1.0 - progress * 0.55);
-    let mantle_weight = smoothstep(0.36, 0.74, ridge_web);
-    let envelope_weight = clamp(1.0 - core_weight - mantle_weight * 0.45, 0.0, 1.0);
-
-    var base_color = mix(s_ii_crimson, o_iii_teal, smoothstep(0.32, 0.78, q.y));
-    base_color = mix(base_color, ni56_gold, clamp(core_weight * 1.15 + knot_spikes * 0.28, 0.0, 1.0));
-    base_color = mix(base_color, synchrotron_blue, smoothstep(0.55, 0.92, ridge_web * q.x) * 0.75);
-    base_color = mix(
-        base_color,
-        sn.envelope_color.rgb * envelope_weight + sn.mantle_color.rgb * mantle_weight + sn.core_color.rgb * core_weight,
-        0.35,
-    );
-
-    // 5. Relativistic Polar Jet Breakout & Anisotropic Starburst Rays
-    var polar_boost: f32 = 0.0;
-    if (explosion_type > 0.5 && explosion_type < 1.5) {
-        let abs_y = abs(dir.y);
-        if (abs_y > 0.66) {
-            let jet_factor = smoothstep(0.66, 0.96, abs_y);
-            polar_boost = jet_factor * 3.6;
-            base_color = mix(base_color, sn.jet_color.rgb * 2.4, jet_factor * 0.88);
-        }
-    }
-
-    // 6. Blinding Shock-Breakout Flash with Anisotropic Starburst Rays
-    let ray_burst = pow(clamp(fbm3(dir * 6.5 + seed_off), 0.0, 1.0), 2.2);
-    let flash_hdr = vec3<f32>(8.5, 9.2, 12.0) * (0.75 + 1.45 * ray_burst);
-    let current_color = mix(base_color, flash_hdr, clamp(flash_intensity * 0.94, 0.0, 1.0));
-
-    // 7. HDR Radiance & Cavity Carving (dark transparent gaps between blazing filaments!)
-    let structure_energy = limb_rim * 2.2 + ridge_web * 2.6 + knot_spikes + polar_boost;
-    let emission_mult = structure_energy * (0.45 + 0.95 * asymmetric_lobe) + flash_intensity * (5.5 + 4.5 * ray_burst);
-    let final_rgb = current_color * emission_mult * max(opacity_factor, 0.25);
-
-    // 8. Ragged, Asymmetric Silhouette Alpha (dissolves outer boundary into wispy filaments)
-    let alpha_decay = mix(pow(max(1.0 - progress, 0.0), 1.10), 1.0, clamp(opacity_factor * 0.78, 0.0, 0.92));
-    let cavity_cut = smoothstep(0.16, 0.62, asymmetric_lobe * 0.65 + ridge_web * 0.65 + flash_intensity * 0.9);
-    let base_alpha = clamp(
-        (limb_rim * 0.68 + ridge_web * 0.62 + knot_spikes * 0.35 + flash_intensity * 0.95 + polar_boost * 0.38)
-            * cavity_cut,
-        0.0,
-        1.0,
-    );
-    let final_alpha = clamp(base_alpha * alpha_decay * opacity_factor * 0.95, 0.0, 1.0);
-
-    // Smooth early exit for faint cavities so the silhouette is ragged & organic, never a round bubble
-    if (final_alpha < 0.035) {
+    // 2. True 3D Volumetric Raymarching through the bounding sphere interior:
+    // Every lobe fades to zero strictly INSIDE r = 0.94 along an irregular 3D noise boundary,
+    // completely eliminating the spherical mesh silhouette!
+    let center = sn.center_and_asphericity.xyz;
+    let bound_r = max(dist, 1e-5);
+    let ray_dir = normalize(in.world_position.xyz - cam_pos);
+    let oc = cam_pos - center;
+    let b_dot = dot(oc, ray_dir);
+    let c_val = dot(oc, oc) - bound_r * bound_r;
+    let disc = max(b_dot * b_dot - c_val, 0.0);
+    let sqrt_disc = sqrt(disc);
+    let t_near = max(-b_dot - sqrt_disc, 0.0);
+    let t_far = max(-b_dot + sqrt_disc, t_near);
+    let span = t_far - t_near;
+    if (span <= 1e-5) {
         discard;
     }
 
-    out.color = vec4<f32>(final_rgb, final_alpha);
+    let seed_off = fract(center * 0.0173 + vec3<f32>(0.13, 0.47, 0.83)) * 23.0;
+    let steps: i32 = 16;
+    let ds = span / f32(steps);
+    let ds_norm = ds / bound_r;
+
+    let s_ii_crimson = vec3<f32>(1.95, 0.24, 0.14);
+    let ni56_gold = vec3<f32>(2.85, 1.35, 0.28);
+    let o_iii_teal = vec3<f32>(0.18, 1.55, 1.30);
+    let synchrotron_blue = vec3<f32>(0.55, 0.72, 2.25);
+    let flash_hdr = vec3<f32>(10.5, 11.2, 14.5);
+
+    var accum = vec3<f32>(0.0);
+    var trans = 1.0;
+
+    for (var i: i32 = 0; i < steps; i = i + 1) {
+        if (trans < 0.03) {
+            break;
+        }
+        let t = t_near + (f32(i) + 0.5) * ds;
+        let sample_pos = cam_pos + ray_dir * t;
+        let p_norm = (sample_pos - center) / bound_r;
+        let r = length(p_norm);
+        if (r >= 0.96) {
+            continue;
+        }
+        let dir_p = p_norm / max(r, 1e-4);
+
+        // Deeply asymmetric 3D Rayleigh-Taylor shock lobes (max radius varies 0.34..0.93 — never a sphere!)
+        let lobe = fbm3(dir_p * 2.15 + seed_off);
+        let plume = pow(clamp(fbm3(dir_p * 4.4 - seed_off * 0.65), 0.0, 1.0), 1.65);
+        let max_r = clamp(0.32 + 0.44 * lobe + 0.24 * plume, 0.28, 0.93);
+        let outer_fade = 1.0 - smoothstep(max_r * 0.42, max_r, r);
+
+        // Volumetric starburst god-rays & blinding core during initial shock breakout
+        let core_flash = exp(-r * r * 16.0) * flash_intensity;
+        let god_rays = smoothstep(0.04, 0.78, r) * (1.0 - smoothstep(0.55, 0.94, r))
+            * pow(plume, 1.45) * flash_intensity;
+
+        if (outer_fade <= 0.002 && core_flash <= 0.002 && god_rays <= 0.002) {
+            continue;
+        }
+
+        // Domain-warped 3D webbed filaments & hollow interior blast shell
+        let turb_p = p_norm * 3.6 + seed_off + vec3<f32>(elapsed * 0.12, -elapsed * 0.10, elapsed * 0.08);
+        let q = vec3<f32>(
+            fbm3(turb_p),
+            fbm3(turb_p + vec3<f32>(3.7, 1.9, 6.1)),
+            fbm3(turb_p + vec3<f32>(1.4, 5.8, 2.9))
+        );
+        let fil_n = fbm3(turb_p * 1.45 + 1.65 * q);
+        let ridge = pow(clamp(1.0 - abs(fil_n * 2.0 - 1.0), 0.0, 1.0), 2.1);
+        let knots = pow(smoothstep(0.52, 0.88, fil_n), 2.4) * 2.6;
+        let shell_ring = exp(-pow((r - max_r * 0.68) / max(max_r * 0.26, 0.08), 2.0));
+
+        // Relativistic bipolar jet breakout for Hypernova / Hawking bursts
+        var jet_d = 0.0;
+        if (explosion_type > 0.5 && explosion_type < 1.5) {
+            let polar = smoothstep(0.68, 0.96, abs(dir_p.y));
+            jet_d = polar * smoothstep(0.10, 0.85, r) * (1.0 - smoothstep(0.68, 0.94, r)) * 1.65;
+        }
+
+        let ejecta_d = (shell_ring * (0.45 + 1.35 * ridge) + ridge * 0.75 + knots * 0.55) * outer_fade;
+        let density = ejecta_d + jet_d + core_flash * 2.6 + god_rays * 1.4;
+        if (density <= 0.004) {
+            continue;
+        }
+
+        // Multi-element shock emission palette
+        var col = mix(s_ii_crimson, o_iii_teal, smoothstep(0.28, 0.78, q.y));
+        col = mix(col, ni56_gold, clamp(knots * 0.45 + (1.0 - r / max(max_r, 0.1)) * 0.55, 0.0, 1.0));
+        col = mix(col, synchrotron_blue, smoothstep(0.45, 0.90, ridge * q.x) * 0.75);
+        col = mix(col, sn.jet_color.rgb * 2.4, clamp(jet_d, 0.0, 1.0));
+        col = mix(col, flash_hdr, clamp(core_flash * 1.6 + god_rays * 0.85, 0.0, 1.0));
+
+        let step_tau = density * ds_norm * 2.65;
+        let step_trans = exp(-step_tau);
+        let emit_gain = (1.65 + flash_intensity * 3.8) * max(opacity_factor, 0.28);
+        accum = accum + trans * col * emit_gain * (1.0 - step_trans);
+        trans = trans * step_trans;
+    }
+
+    let alpha_decay = mix(pow(max(1.0 - progress, 0.0), 1.05), 1.0, clamp(opacity_factor * 0.80, 0.0, 0.92));
+    let final_alpha = clamp((1.0 - trans) * alpha_decay * opacity_factor * 0.96, 0.0, 1.0);
+    if (final_alpha < 0.008) {
+        discard;
+    }
+
+    out.color = vec4<f32>(accum * alpha_decay, final_alpha);
     return out;
 }

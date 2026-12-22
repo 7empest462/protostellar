@@ -631,25 +631,7 @@ pub fn draw_supernova_explosions(
         let is_quasar_blowout = exp.explosion_type == SupernovaType::QuasarBlowout;
         let center = origin.shift_vec3(exp.center);
 
-        // 1. Prompt Core Detonation Flash (Anisotropic Starburst Light Rays instead of wireframe cages)
-        if !is_quasar_blowout && exp.flash_intensity > 0.01 {
-            let ray_len = (exp.current_radius_au * 1.85).max(4.0);
-            let flash_col = Color::srgba(0.95, 0.98, 1.0, exp.flash_intensity * 0.95);
-            let gold_col = Color::srgba(1.0, 0.82, 0.45, exp.flash_intensity * 0.75);
-            for k in 0..14u32 {
-                let phi = f32::from(k as u16) * 2.399_963;
-                let z = 1.0 - (f32::from(k as u16) + 0.5) / 7.0;
-                let r_xy = (1.0 - z * z).max(0.0).sqrt();
-                let dir = Vec3::new(r_xy * phi.cos(), z, r_xy * phi.sin());
-                let len = ray_len * (0.55 + 0.65 * ((k * 7) % 5) as f32 / 4.0);
-                let col = if k.is_multiple_of(2) {
-                    flash_col
-                } else {
-                    gold_col
-                };
-                gizmos.line(center, center + dir * len, col);
-            }
-        }
+        // Prompt shock-breakout flash and volumetric god-rays are rendered directly by `supernova.wesl`.
 
         // 3. 3D Filamentary Matter Ejecta Knots and Streamers
         for frag in &exp.fragments {
