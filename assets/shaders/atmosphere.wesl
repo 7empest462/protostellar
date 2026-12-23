@@ -669,10 +669,12 @@ fn fragment(
         s_axis = normalize(s_axis);
     }
 
-    // Chappuis Ozone (O3) stratospheric absorption band for Earth-like / oxygen atmospheres
+    // Stage 2: Continuous Chappuis Ozone (O3) stratospheric absorption band (500-700 nm),
+    // dynamically modulated by live ozone column health in planet_center.w (depletes during nearby supernovae).
     let flags = u32(round(max(atmo.ring_and_ozone_params.w, 0.0)));
     let has_ozone = select(0.0, 1.0, (flags & 1u) != 0u);
-    let beta_o3 = vec3<f32>(0.65, 1.88, 0.08) * 0.45 * has_ozone;
+    let ozone_column = select(0.0, clamp(atmo.planet_center.w, 0.0, 1.0), has_ozone > 0.5);
+    let beta_o3 = vec3<f32>(0.65, 1.88, 0.08) * 0.52 * ozone_column;
 
     // Phase functions
     let cos_theta = dot(ray_dir, star_dir);

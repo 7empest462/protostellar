@@ -367,6 +367,7 @@ fn test_multi_star_flux_share_and_atmosphere_eclipse_sync() {
         Vec3::X,
         1.0,
         true,
+        0.0,
     );
     assert!(has_atmo);
     assert_eq!(atmo_u.eclipse_moons_pos[0], ps_pos[0]);

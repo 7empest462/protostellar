@@ -188,6 +188,19 @@ pub fn compute_stellar_corona_uniforms(
     (uniforms, shell_scale)
 }
 
+/// Computes continuous stratospheric ozone column health in `[0.0, 1.0]` for Chappuis-band
+/// twilight absorption, dynamically depleted when nearby supernovae strip atmospheric O3.
+#[must_use]
+pub fn compute_effective_ozone_column_health(
+    is_habitable_ozone: bool,
+    ozone_depletion_frac: f32,
+) -> f32 {
+    if !is_habitable_ozone {
+        return 0.0;
+    }
+    (1.0 - ozone_depletion_frac.clamp(0.0, 0.98)).clamp(0.02, 1.0)
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Atmosphere uniform constructor maps spectral and geometric fields to GPU struct"
@@ -200,6 +213,7 @@ fn create_atmosphere_uniforms(
     star_vector: Vec3,
     star_lum: f32,
     planet_world_pos: Vec3,
+    ozone_column_health: f32,
     aurora_params: Vec4,
     spin_axis: Vec4,
     ring_and_ozone_params: Vec4,
@@ -227,7 +241,7 @@ fn create_atmosphere_uniforms(
             planet_world_pos.x,
             planet_world_pos.y,
             planet_world_pos.z,
-            profile.shell_outer_scale,
+            ozone_column_health,
         ),
         aurora_params,
         spin_axis,
@@ -435,6 +449,7 @@ pub fn build_planet_atmosphere_uniforms(
     star_pos: Vec3,
     star_lum: f32,
     show_clouds: bool,
+    ozone_depletion_frac: f32,
 ) -> (AtmosphereUniforms, bool, f32) {
     let norm = comp.normalized();
     let gas_envelope_bar = retained_gas_envelope_bar(mass_solar, norm.gas_frac as f32);
@@ -496,6 +511,8 @@ pub fn build_planet_atmosphere_uniforms(
         BodyType::TerrestrialPlanet | BodyType::SuperEarth
     ) && (0.05..=8.0).contains(&pressure_bar)
         && temp.0 < 365.0;
+    let ozone_column_health =
+        compute_effective_ozone_column_health(is_habitable_ozone, ozone_depletion_frac);
     let base_flags = if is_habitable_ozone { 1.0f32 } else { 0.0f32 };
 
     let mut sync = sync_atmosphere_from_planet_material(
@@ -532,6 +549,7 @@ pub fn build_planet_atmosphere_uniforms(
         sync.star_vector,
         star_lum,
         planet_world_pos,
+        ozone_column_health,
         aurora_params,
         sync.spin_axis,
         sync.ring_and_ozone,
@@ -664,6 +682,7 @@ fn build_body_atmosphere_shell_state(
     star_lum: f32,
     elapsed_secs: f32,
     show_clouds: bool,
+    ozone_depletion_frac: f32,
 ) -> (AtmosphereUniforms, bool, f32) {
     let (mut uniforms, has_atmosphere, shell_outer_scale) =
         if body.body_type.is_star_or_remnant() || body.body_type == BodyType::QuasiStar {
@@ -696,6 +715,7 @@ fn build_body_atmosphere_shell_state(
                 star_pos,
                 star_lum,
                 show_clouds,
+                ozone_depletion_frac,
             )
         };
     if opt_planet_mat
@@ -715,10 +735,11 @@ fn build_body_atmosphere_shell_state(
 )]
 pub fn sync_planetary_atmospheres(
     mut commands: Commands,
-    (time, sim_time, opt_player_state): (
+    (time, sim_time, opt_player_state, opt_neighborhood): (
         Res<Time>,
         Option<Res<crate::simulation::resources::SimTime>>,
         Option<Res<crate::simulation::resources::PlayerInteractionState>>,
+        Option<Res<crate::simulation::scenarios::stellar_neighborhood::StellarNeighborhoodState>>,
     ),
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     visual_assets: Option<Res<VisualAssets>>,
@@ -773,6 +794,9 @@ pub fn sync_planetary_atmospheres(
     let show_clouds = opt_player_state
         .as_deref()
         .is_none_or(crate::simulation::resources::PlayerInteractionState::show_clouds);
+    let ozone_depletion_frac = opt_neighborhood
+        .as_deref()
+        .map_or(0.0_f32, |n| n.ozone_depletion_frac);
 
     for (
         planet_ent,
@@ -827,6 +851,7 @@ pub fn sync_planetary_atmospheres(
             star_lum,
             elapsed_secs,
             show_clouds,
+            ozone_depletion_frac,
         );
 
         sync_single_atmosphere_entity(
@@ -840,5 +865,20 @@ pub fn sync_planetary_atmospheres(
             &mut atmo_children_query,
             &mut atmo_materials,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ozone_column_health_couples_to_supernova_depletion() {
+        assert_eq!(compute_effective_ozone_column_health(false, 0.0), 0.0);
+        assert_eq!(compute_effective_ozone_column_health(false, 0.7), 0.0);
+        assert!((compute_effective_ozone_column_health(true, 0.0) - 1.0).abs() < 1e-6);
+        let depleted = compute_effective_ozone_column_health(true, 0.75);
+        assert!((depleted - 0.25).abs() < 1e-6);
+        assert!(compute_effective_ozone_column_health(true, 1.5) >= 0.02);
     }
 }

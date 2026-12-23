@@ -448,6 +448,7 @@ fn test_terrestrial_ocean_preserved_when_clouds_or_atmosphere_hidden() {
         Vec3::ZERO,
         1.0,
         false,
+        0.0,
     );
     assert!(
         has_atmo,

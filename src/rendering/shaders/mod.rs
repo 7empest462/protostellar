@@ -35,6 +35,10 @@ impl Plugin for ProtostellarShadersPlugin {
         embedded_asset!(app, "cutaway.wesl");
         let h_cutaway: Handle<Shader> = load_embedded_asset!(app, "cutaway.wesl");
 
+        embedded_asset!(app, "planetary_realism.wesl");
+        let h_planetary_realism: Handle<Shader> =
+            load_embedded_asset!(app, "planetary_realism.wesl");
+
         app.insert_resource(ProtostellarEmbeddedShaders(vec![
             h_noise,
             h_scattering,
@@ -42,6 +46,7 @@ impl Plugin for ProtostellarShadersPlugin {
             h_hypsometry,
             h_gas_giants,
             h_cutaway,
+            h_planetary_realism,
         ]));
     }
 }

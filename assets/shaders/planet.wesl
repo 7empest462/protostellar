@@ -32,6 +32,10 @@ import protostellar::rendering::shaders::{
     },
     gas_giants::{PolarHexagonResult, evaluate_polar_hexagon, AnticyclonicVortexResult, evaluate_anticyclonic_vortices},
     cutaway::{CutawayOutput, evaluate_internal_cutaway},
+    planetary_realism::{
+        evaluate_physical_ocean_sunglint, evaluate_chappuis_twilight_scatter,
+        evaluate_cloud_sunset_lighting, horizon_ray_step_occlusion,
+    },
 };
 
 struct PlanetExtension {
@@ -2124,17 +2128,17 @@ fn evaluate_multilayer_clouds_and_shadows(
     let cos_view_sun = dot(-v_world, to_star_world);
     let silver_lining = pow(max(cos_view_sun, 0.0), 6.0) * (1.0 - total_alpha * 0.55) * smoothstep(-0.12, 0.35, ndotl) * 0.38;
 
-    // Warm sunset/sunrise Rayleigh reddening on cloud tops near the terminator
-    let twilight_cloud_zone = smoothstep(0.28, -0.06, ndotl) * smoothstep(-0.24, -0.02, ndotl);
-    let cloud_base_tint = mix(
-        vec3<f32>(0.78, 0.84, 0.93), // Cool ambient blue-grey cloud base in shadow/troughs
-        vec3<f32>(0.98, 0.99, 1.00), // Brilliant sunlit cumulus anvil top
-        clamp(self_shadow * sunlit_ridge * (0.55 + 0.45 * powder_effect), 0.0, 1.0)
+    // Stage 2: Warm Rayleigh-reddened sunset tops + grazing crimson cloud-base under-lighting near terminator
+    let lit_cloud_col = evaluate_cloud_sunset_lighting(
+        ndotl,
+        total_alpha,
+        alpha_high,
+        self_shadow,
+        sunlit_ridge,
+        powder_effect,
+        silver_lining,
+        boil_steam_factor,
     );
-    let sunset_coral = vec3<f32>(1.08, 0.62, 0.40);
-    var lit_cloud_col = mix(cloud_base_tint, cloud_base_tint * sunset_coral, twilight_cloud_zone * 0.68);
-    lit_cloud_col += vec3<f32>(1.0, 0.95, 0.86) * silver_lining;
-    lit_cloud_col = mix(lit_cloud_col, vec3<f32>(0.99, 1.0, 1.0), boil_steam_factor * 0.65);
 
     var out_res: MultiLayerCloudResult;
     out_res.total_alpha = total_alpha;
@@ -5113,7 +5117,48 @@ fn fragment(
             }
         }
 
-        let total_shadow = ring_shadow * eclipse_light;
+        // Stage 2: Close-Up 5-Step Heightfield Horizon Self-Shadowing across crater rims & mountain ridges
+        let cam_alt_lit = length(view.world_position - planet.planet_center_and_radius.xyz)
+            / max(planet.planet_center_and_radius.w, 1e-10);
+        var horizon_shadow = 1.0;
+        let is_solid_relief_world = planet.planet_type == 3u
+            || planet.planet_type == 4u
+            || planet.planet_type == 6u
+            || planet.planet_type == 9u;
+        if (is_solid_relief_world && cam_alt_lit < 5.5 && geom_NdotL > -0.04 && geom_NdotL < 0.52) {
+            let lod_gate = 1.0 - smoothstep(2.2, 5.5, cam_alt_lit);
+            let term_gate = smoothstep(-0.04, 0.04, geom_NdotL) * (1.0 - smoothstep(0.26, 0.52, geom_NdotL));
+            let shadow_weight = lod_gate * term_gate;
+            if (shadow_weight > 0.01) {
+                let star_tilted_h = vec3<f32>(
+                    dot(star_dir, s_tangent_x),
+                    dot(star_dir, s_axis),
+                    dot(star_dir, s_tangent_z),
+                );
+                let star_spun = rotate_y(star_tilted_h, planet.spin_angle);
+                let tan_sun_raw = star_spun - p_surf * dot(star_spun, p_surf);
+                let tan_len = length(tan_sun_raw);
+                if (tan_len > 1e-4) {
+                    let tan_dir = tan_sun_raw / tan_len;
+                    let base_h = get_vertex_displacement(p_surf);
+                    let sun_elev_tan = max(geom_NdotL, 0.015) / max(sqrt(max(1.0 - geom_NdotL * geom_NdotL, 0.01)), 0.15);
+                    let step_dists = array<f32, 5>(0.0035, 0.0085, 0.016, 0.027, 0.042);
+                    var max_occ = 0.0;
+                    for (var si: i32 = 0; si < 5; si = si + 1) {
+                        let d_ang = step_dists[si];
+                        let p_step = normalize(p_surf + tan_dir * d_ang);
+                        let h_step = get_vertex_displacement(p_step);
+                        let occ = horizon_ray_step_occlusion(h_step, base_h, d_ang, sun_elev_tan);
+                        max_occ = max(max_occ, occ);
+                    }
+                    // Preserve soft bounce/skylight floor so shadows stay rich rather than pitch black
+                    let shadow_floor = select(0.16, 0.28, pressure_bar > 0.05);
+                    horizon_shadow = mix(1.0, mix(1.0, shadow_floor, max_occ), shadow_weight);
+                }
+            }
+        }
+
+        let total_shadow = ring_shadow * eclipse_light * horizon_shadow;
         let NdotL = dot(pbr_input.N, star_dir); // Micro-surface solar zenith cosine
 
         // Has significant atmosphere or photochemical haze (including Pluto subtype 1.0)
@@ -5132,21 +5177,27 @@ fn fragment(
             * select(0.14, select(0.28, 0.11, is_gas_giant_lit), has_atmo_wrap)
             * total_shadow;
 
-        // Warm Rayleigh-reddened twilight belt + cool stratospheric scatter along the terminator
-        // Gas giants transition smoothly through warm golden-amber aerosol haze without Earth's blue twilight stripe
-        let twilight_band = exp(-sq_f32((geom_NdotL + 0.02) / select(0.10, select(0.16, 0.12, is_gas_giant_lit), has_atmo_wrap)));
-        let atmo_twilight_tint = select(
-            mix(vec3<f32>(1.08, 0.56, 0.30), vec3<f32>(0.48, 0.74, 1.05), smoothstep(0.05, -0.18, geom_NdotL)),
-            mix(vec3<f32>(0.94, 0.74, 0.36), vec3<f32>(0.34, 0.28, 0.18), smoothstep(0.05, -0.14, geom_NdotL)),
-            is_gas_giant_lit
+        // Stage 2: Chappuis-Band (500-700 nm) Stratospheric Ozone Twilight Scatter along terminator
+        let is_ozone_terrestrial = (planet.planet_type == 3u || planet.planet_type == 6u)
+            && pressure_bar >= 0.05
+            && pressure_bar <= 8.0
+            && planet.temperature < 365.0;
+        let ozone_health = select(
+            0.0,
+            clamp(0.45 + planet.climate_and_bio.z * 0.55 + planet.geological_params.z * 0.35, 0.25, 1.0),
+            is_ozone_terrestrial,
         );
-        let twilight_tint = select(vec3<f32>(0.95, 0.88, 0.80), atmo_twilight_tint, has_atmo_wrap);
-        let twilight_strength = select(0.08, select(0.22, 0.09, is_gas_giant_lit), has_atmo_wrap);
-        let twilight_scatter = base_col * twilight_tint * twilight_band * max(wrapped_ndotl, 0.18) * twilight_strength * total_shadow;
+        let twilight_scatter = evaluate_chappuis_twilight_scatter(
+            base_col,
+            geom_NdotL,
+            wrapped_ndotl,
+            has_atmo_wrap,
+            is_gas_giant_lit,
+            ozone_health,
+            total_shadow,
+        );
 
         // Measure starlight illuminance factor relative to surface albedo, modulated by shadows
-        let cam_alt_lit = length(view.world_position - planet.planet_center_and_radius.xyz)
-            / max(planet.planet_center_and_radius.w, 1e-10);
         let closeup_lit = 1.0 - smoothstep(1.00, 1.38, cam_alt_lit);
         let closeup_relief_sun = max(NdotL, 0.0) * smoothstep(-0.08, 0.14, geom_NdotL) * 0.78 * closeup_lit;
         let raw_starlight = max(lit_lum / base_lum, closeup_relief_sun);
@@ -5168,30 +5219,20 @@ fn fragment(
         let spec_color = mix(vec3<f32>(1.0, 1.0, 1.0), base_col, pbr_input.material.metallic);
         let specular_glint = spec_color * spec_power * (1.0 - roughness * 0.65) * 0.45 * total_shadow * cloud_shadow_transmittance;
 
-        // Anisotropic Cox-Munk Solar Sunglint & Fresnel Sunset Sheen on liquid oceans/seas
-        var cox_munk_sunglint = vec3<f32>(0.0);
-        if (water_mask > 0.01 && cloud_cover_alpha < 0.92) {
-            let VdotH = clamp(dot(pbr_input.V, H_vec), 0.0, 1.0);
-            let schlick_f0 = 0.024;
-            let water_fresnel = schlick_f0 + (1.0 - schlick_f0) * pow(max(1.0 - VdotH, 0.0), 5.0);
-            let sun_zenith = dot(surface_dir, star_dir);
-            let sun_elev_pos = smoothstep(-0.04, 0.16, sun_zenith);
-            let glint_core = pow(NdotH, 110.0) * 1.55;
-            let glint_trail = pow(NdotH, 20.0) * 0.42;
-            let sunset_tint = mix(
-                vec3<f32>(1.0, 0.46, 0.15),
-                vec3<f32>(1.0, 0.96, 0.88),
-                clamp(sun_zenith * 2.6, 0.0, 1.0)
-            );
-            cox_munk_sunglint = sunset_tint
-                * (glint_core + glint_trail)
-                * (0.35 + water_fresnel * 2.4)
-                * water_mask
-                * (1.0 - cloud_cover_alpha * 0.90)
-                * sun_elev_pos
-                * total_shadow
-                * cloud_shadow_transmittance;
-        }
+        // Stage 2: Physical Schlick-Fresnel + GGX Sea-State Ocean Sunglint (H2O & cryogenic CH4/C2H6 seas)
+        let wind_roughness = clamp(0.18 + planet.dynamics_and_mag.z * 0.55 + cloud_cover_alpha * 0.22, 0.08, 0.95);
+        let cox_munk_sunglint = evaluate_physical_ocean_sunglint(
+            pbr_input.N,
+            pbr_input.V,
+            star_dir,
+            surface_dir,
+            water_mask,
+            cloud_cover_alpha,
+            planet.temperature,
+            wind_roughness,
+            total_shadow,
+            cloud_shadow_transmittance,
+        );
         
         let balanced_lit = diffuse_lit + specular_glint + cox_munk_sunglint;
         
