@@ -13,6 +13,7 @@ pub mod remnant_beams;
 pub mod scaling;
 pub mod shadows;
 pub mod spawner;
+pub mod stellar_lighting;
 pub mod structures;
 pub mod transforms;
 pub mod view_overrides;

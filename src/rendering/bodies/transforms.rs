@@ -801,14 +801,12 @@ pub fn sync_celestial_transforms(
         let star_dir =
             resolve_star_direction(entity, transform.translation, star_pos, &stars_scratch);
         let is_blown_out = opt_bhs.is_some_and(|s| s.is_blown_out);
-        update_star_lights_and_strobes(
+        let light_args = (body.body_type, is_blown_out, visual_time, opt_flare);
+        super::stellar_lighting::update_star_lights_and_strobes(
             opt_children,
             &mut light_query,
-            body.body_type,
-            is_blown_out,
-            visual_time,
+            light_args,
         );
-
         let (visual_radius, full_visual_radius) = update_body_geometry_and_pose(
             &mut transform,
             &config,

@@ -36,6 +36,10 @@ import protostellar::rendering::shaders::{
         evaluate_physical_ocean_sunglint, evaluate_chappuis_twilight_scatter,
         evaluate_cloud_sunset_lighting, horizon_ray_step_occlusion,
     },
+    stellar_photosphere::{
+        evaluate_wavelength_limb_darkening, evaluate_von_zeipel_gravity_darkening,
+        evaluate_magnetic_faculae_glow,
+    },
 };
 
 struct PlanetExtension {
@@ -391,7 +395,8 @@ fn vertex(vertex_in: Vertex) -> VertexOutput {
     let is_giant = (planet.planet_type == 1u || planet.planet_type == 2u);
     let has_saturn_rings = planet.ring_shadow_params.w > 0.5 || planet.storm_features.x > 0.001;
     let oblateness_amount = select(0.065, 0.098, has_saturn_rings);
-    let oblateness = select(0.0, oblateness_amount, is_giant);
+    let star_oblate = select(0.0, clamp(planet.atmosphere_params.w, 0.0, 0.24), planet.planet_type == 0u);
+    let oblateness = select(star_oblate, oblateness_amount, is_giant);
     let eff_oblateness = oblateness * surface_mode_blend;
     let pol_scale = max(1.0 - eff_oblateness, 0.5);
     if (eff_oblateness > 1e-4) {
@@ -4999,8 +5004,26 @@ fn fragment(
     
 @if(!PREPASS_PIPELINE)
     if (planet.planet_type == 0u) {
-        // Universal Procedural Stellar Photosphere Engine
-        out.color = render_stellar_photosphere(p_surf, norm, pbr_input.V, t);
+        // Universal Procedural Stellar Photosphere Engine + Stage 3 Wavelength Limb Darkening,
+        // Fast-Rotator von Zeipel Gravity Darkening & Active-Belt Magnetic Faculae
+        var star_out = render_stellar_photosphere(p_surf, norm, pbr_input.V, t);
+        let star_ndotv = clamp(dot(norm, pbr_input.V), 0.0, 1.0);
+        let star_sin_lat = dot(surface_dir, s_axis);
+        let wl_ld = evaluate_wavelength_limb_darkening(star_ndotv, planet.temperature);
+        let vz_gd = evaluate_von_zeipel_gravity_darkening(
+            star_sin_lat,
+            planet.atmosphere_params.w,
+            planet.temperature,
+        );
+        let faculae = evaluate_magnetic_faculae_glow(
+            p_surf,
+            star_sin_lat,
+            star_ndotv,
+            planet.dynamics_and_mag.x,
+            planet.temperature,
+        );
+        star_out = vec4<f32>(star_out.rgb * wl_ld * vz_gd + faculae * star_out.a, star_out.a);
+        out.color = star_out;
     } else if (planet.planet_type == 7u) {
         // Dedicated Black Hole Star (Quasi-Star / JWST Little Red Dot) Pseudo-Photosphere
         let quasi_photosphere = render_quasistar_photosphere(p_surf, norm, pbr_input.V, t);

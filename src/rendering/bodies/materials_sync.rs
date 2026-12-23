@@ -9,102 +9,9 @@ use crate::simulation::tides::TidalState;
 
 use super::VisualAssets;
 use super::palettes::*;
+use super::stellar_lighting::compute_stellar_maclaurin_oblateness;
 use super::view_overrides::apply_atmosphere_and_cloud_view_overrides;
-
-fn resolve_star_point_light(
-    body_type: BodyType,
-    is_blown_out: bool,
-    elapsed_secs: f32,
-) -> (Color, f32) {
-    match body_type {
-        BodyType::BlackHole | BodyType::BlackDwarf | BodyType::IronStar => (Color::BLACK, 0.0),
-        BodyType::QuasiStar => (
-            Color::srgb(1.0, 0.10, 0.02),
-            if is_blown_out {
-                2_000_000.0
-            } else {
-                60_000_000.0
-            },
-        ),
-        BodyType::Pulsar => {
-            let strobe = (elapsed_secs * 24.0).sin().abs().powi(4);
-            (
-                Color::srgb(0.70, 0.90, 1.0),
-                8_000_000.0 + strobe * 80_000_000.0,
-            )
-        }
-        BodyType::Magnetar => {
-            let flare = ((elapsed_secs * 5.0).sin() * (elapsed_secs * 13.0).cos())
-                .abs()
-                .powf(1.8);
-            (
-                Color::srgb(0.85, 0.60, 1.0),
-                12_000_000.0 + flare * 120_000_000.0,
-            )
-        }
-        BodyType::QuarkStar => {
-            let arc = (elapsed_secs * 16.0).sin().abs().powi(3);
-            (
-                Color::srgb(0.85, 0.72, 1.0),
-                28_000_000.0 + arc * 35_000_000.0,
-            )
-        }
-        BodyType::ThorneZytkow => {
-            let pulse = (elapsed_secs * 6.5).sin().abs().powi(3);
-            (
-                Color::srgb(0.95, 0.30, 0.38),
-                22_000_000.0 + pulse * 18_000_000.0,
-            )
-        }
-        BodyType::BosonStar => (Color::srgb(0.45, 0.90, 1.0), 4_500_000.0),
-        BodyType::DarkStar => (Color::srgb(1.0, 0.68, 0.25), 32_000_000.0),
-        BodyType::PopulationIIIStar | BodyType::LuminousBlueVariable => {
-            (Color::srgb(0.68, 0.84, 1.0), 55_000_000.0)
-        }
-        BodyType::WolfRayet | BodyType::BlueSupergiant | BodyType::Hypergiant => {
-            (Color::srgb(0.75, 0.85, 1.0), 40_000_000.0)
-        }
-        BodyType::YellowHypergiant => (Color::srgb(1.0, 0.85, 0.45), 36_000_000.0),
-        BodyType::NeutronStar => (Color::srgb(0.65, 0.82, 1.0), 30_000_000.0),
-        BodyType::BlueGiant
-        | BodyType::BlueMainSequence
-        | BodyType::BlueStraggler
-        | BodyType::HerbigAeBeStar => (Color::srgb(0.78, 0.88, 1.0), 28_000_000.0),
-        BodyType::RedGiant | BodyType::RedSupergiant | BodyType::CarbonStar => {
-            (Color::srgb(1.0, 0.38, 0.14), 26_000_000.0)
-        }
-        BodyType::WhiteDwarf => (Color::srgb(0.85, 0.92, 1.0), 25_000_000.0),
-        BodyType::WhiteMainSequence => (Color::srgb(0.94, 0.97, 1.0), 24_000_000.0),
-        BodyType::YellowWhiteDwarf => (Color::srgb(1.0, 0.97, 0.88), 21_000_000.0),
-        BodyType::OrangeDwarf | BodyType::TTauriStar | BodyType::Protostar => {
-            (Color::srgb(1.0, 0.72, 0.38), 14_000_000.0)
-        }
-        BodyType::RedDwarf => (Color::srgb(1.0, 0.48, 0.20), 9_000_000.0),
-        BodyType::BrownDwarf => (Color::srgb(0.75, 0.22, 0.42), 2_500_000.0),
-        _ => (Color::srgb(1.0, 0.95, 0.86), 18_000_000.0),
-    }
-}
-
-pub(crate) fn update_star_lights_and_strobes(
-    opt_children: Option<&Children>,
-    light_query: &mut Query<&mut PointLight>,
-    body_type: BodyType,
-    is_blown_out: bool,
-    elapsed_secs: f32,
-) {
-    let Some(children) = opt_children else {
-        return;
-    };
-    let (color, intensity) = resolve_star_point_light(body_type, is_blown_out, elapsed_secs);
-    for child in children.iter() {
-        if let Ok(mut light) = light_query.get_mut(child) {
-            if intensity > 0.0 {
-                light.color = color;
-            }
-            light.intensity = intensity;
-        }
-    }
-}
+use crate::utils::constants::SOLAR_RADIUS_AU;
 
 fn update_star_material(
     mat: &mut PlanetMaterial,
@@ -114,6 +21,7 @@ fn update_star_material(
     params_mag_gauss: f32,
     mass: f64,
     axial_tilt: f32,
+    opt_spin: Option<&SpinState>,
     opt_bhs: Option<&BlackHoleStarState>,
     opt_flare: Option<&StellarFlareState>,
 ) {
@@ -214,7 +122,11 @@ fn update_star_material(
             BodyType::Protostar => 0.18,
             _ => 0.0,
         };
-        mat.extension.uniforms.atmosphere_params = Vec4::new(0.60, 0.85, spot_coverage, 0.0);
+        let est_r_au = SOLAR_RADIUS_AU * mass.max(0.08).powf(0.80);
+        let stellar_oblateness =
+            compute_stellar_maclaurin_oblateness(body_type, mass, est_r_au, opt_spin);
+        mat.extension.uniforms.atmosphere_params =
+            Vec4::new(0.60, 0.85, spot_coverage, stellar_oblateness);
         mat.extension.uniforms.dynamics_and_mag =
             Vec4::new(params_mag_gauss, 1.0, mass as f32, axial_tilt);
     }
@@ -755,6 +667,7 @@ fn write_shared_shader_uniforms(
             params.mag_gauss,
             mass.0,
             axial_tilt,
+            opt_spin,
             opt_bhs,
             opt_flare,
         );

@@ -4,6 +4,7 @@ import bevy_pbr::render::{
 };
 
 import protostellar::rendering::shaders::scattering::{chapman_spherical_airmass, dual_lobe_mie_phase};
+import protostellar::rendering::shaders::stellar_photosphere::evaluate_3d_volumetric_corona;
 
 
 struct AtmosphereUniforms {
@@ -300,8 +301,22 @@ fn render_stellar_corona_and_diffraction(
     let base_glow = (corona_rgb * (k_corona * streamer_mod + f_corona) + chromo_rgb * exp(-8.5 * rho) * (0.45 + flare_boost * 0.35)) * edge_fade;
     let spike_glow = corona_rgb * dispersion_tint * total_spikes * (1.15 + flare_boost * 0.25);
 
-    let total_rgb = (base_glow + spike_glow) * clamp(atmo.star_dir_and_intensity.w, 0.6, 3.5);
-    let raw_alpha = clamp((k_corona * 0.78 + f_corona * 0.45 + total_spikes * 0.65) * edge_fade, 0.0, 0.92);
+    // Stage 3: 3D Volumetric Raymarched Coronal Streamers & Twisted Magnetic Prominence Arches
+    let vol_corona = evaluate_3d_volumetric_corona(
+        ray_origin,
+        ray_dir,
+        center,
+        r_star,
+        r_outer,
+        s_axis,
+        corona_rgb,
+        chromo_rgb,
+        flare_boost,
+        time,
+    );
+
+    let total_rgb = (base_glow * 0.65 + vol_corona.rgb + spike_glow) * clamp(atmo.star_dir_and_intensity.w, 0.6, 3.5);
+    let raw_alpha = clamp((k_corona * 0.62 + f_corona * 0.36 + vol_corona.a * 0.78 + total_spikes * 0.65) * edge_fade, 0.0, 0.94);
     let final_alpha = raw_alpha * disk_alpha_scale;
 
     return vec4<f32>(total_rgb, final_alpha);
