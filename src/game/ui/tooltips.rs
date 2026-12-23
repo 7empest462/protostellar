@@ -915,6 +915,9 @@ fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> 
         UiButtonAction::PhotoModeCycleBloom => {
             "Cycle HDR Bloom intensity preset in Cinema/Photo Mode: Off → Subtle → Cinematic → Dramatic."
         }
+        UiButtonAction::CycleTelescopeOptics => {
+            "Cycle physical telescope aperture diffraction PSF on bright stars & AGN: Natural Eye → Hubble 4-Spike → JWST 6-Spike."
+        }
         UiButtonAction::PhotoModeToggleCollapse => {
             "Collapse or expand the floating Photo Mode toolbar."
         }

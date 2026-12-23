@@ -839,6 +839,8 @@ pub enum UiButtonAction {
     PhotoModeFovUp,
     /// Stage 3: Cycle Cinema/Photo Mode bloom intensity preset.
     PhotoModeCycleBloom,
+    /// Stage 1 Realism: Cycle physical telescope diffraction optics (Natural Eye / Hubble 4-Spike / JWST 6-Spike).
+    CycleTelescopeOptics,
     /// Stage 3: Collapse or expand the floating Cinema/Photo Mode toolbar.
     PhotoModeToggleCollapse,
     /// Stage 3: Capture a clean HUD-free PNG screenshot to the OS exports folder.

@@ -13,12 +13,13 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 
 use crate::rendering::camera::PanOrbitCamera;
+use crate::rendering::post_processing::{TelescopeOpticsPreset, TelescopeOpticsState};
 use crate::simulation::resources::TimeWarp;
 use crate::utils::app_paths;
 
 use super::buttons::create_compact_button;
 use super::title_screen::TitleScreenState;
-use super::types::{HudVisibilityState, NotificationToast, UiButtonAction};
+use super::types::{HudButton, HudVisibilityState, NotificationToast, UiButtonAction};
 use super::update::{set_display_if_changed, set_text_if_changed};
 
 /// Default camera vertical FOV in degrees outside Cinema/Photo Mode.
@@ -87,6 +88,8 @@ impl PhotoBloomPreset {
 pub struct PhotoModeState {
     pub fov_deg: f32,
     pub bloom_preset: PhotoBloomPreset,
+    /// Physical telescope aperture diffraction PSF preset (Natural Eye / Hubble 4× / JWST 6×).
+    pub optics_preset: TelescopeOpticsPreset,
     pub bar_collapsed: bool,
     /// Remaining frames to keep the Photo Bar hidden while a clean PNG screenshot captures.
     pub capture_hide_frames: u8,
@@ -103,6 +106,7 @@ impl Default for PhotoModeState {
         Self {
             fov_deg: DEFAULT_CAMERA_FOV_DEG,
             bloom_preset: PhotoBloomPreset::Auto,
+            optics_preset: TelescopeOpticsPreset::NaturalEye,
             bar_collapsed: false,
             capture_hide_frames: 0,
             pending_png_capture: false,
@@ -126,9 +130,10 @@ impl PhotoModeState {
     pub fn format_status(&self, is_paused: bool) -> String {
         let state = if is_paused { "PAUSED" } else { "LIVE" };
         format!(
-            "📷 PHOTO MODE  |  FOV {:.0}°  |  Bloom: {}  |  {state}",
+            "📷 PHOTO MODE  |  FOV {:.0}°  |  Bloom: {}  |  {}  |  {state}",
             self.fov_deg,
-            self.bloom_preset.label()
+            self.bloom_preset.label(),
+            self.optics_preset.label(),
         )
     }
 }
@@ -144,6 +149,40 @@ pub struct PhotoModeExpandedControls;
 /// Marker component for the Photo Mode status readout text.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct PhotoModeStatusText;
+
+/// Marker component for the Visuals drawer Telescope Optics badge text.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct TelescopeOpticsBadgeText;
+
+/// Spawns the Telescope Optics PSF preset toggle badge inside the Visuals drawer.
+pub fn spawn_telescope_optics_badge(col: &mut ChildSpawnerCommands) {
+    col.spawn((
+        HudButton,
+        UiButtonAction::CycleTelescopeOptics,
+        Node {
+            padding: UiRect::axes(Val::Px(5.0), Val::Px(2.5)),
+            margin: UiRect::all(Val::Px(1.5)),
+            border: UiRect::all(Val::Px(1.0)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.06, 0.08, 0.18, 0.88)),
+        BorderColor::all(Color::srgba(0.45, 0.72, 1.0, 0.65)),
+    ))
+    .with_children(|badge| {
+        badge.spawn((
+            Text::new(TelescopeOpticsPreset::NaturalEye.badge_label()),
+            TextFont {
+                font_size: FontSize::Px(10.5),
+                ..default()
+            },
+            TextColor(Color::srgb(0.68, 0.88, 1.0)),
+            TelescopeOpticsBadgeText,
+            Pickable::IGNORE,
+        ));
+    });
+}
 
 /// Spawns the minimal floating Cinema / Photo Mode glass toolbar at bottom-center
 /// (spawned outside `RootContainer` so it remains visible while Cinema Mode hides the main HUD).
@@ -251,6 +290,13 @@ pub fn spawn_photo_mode_bar(commands: &mut Commands) {
                 );
                 create_compact_button(
                     row,
+                    UiButtonAction::CycleTelescopeOptics,
+                    "🔭 Optics",
+                    Color::srgba(0.10, 0.14, 0.28, 0.90),
+                    Color::srgb(0.68, 0.88, 1.0),
+                );
+                create_compact_button(
+                    row,
                     UiButtonAction::TimePause,
                     "⏯ Pause / Play",
                     Color::srgba(0.14, 0.14, 0.20, 0.90),
@@ -292,6 +338,11 @@ pub fn handle_photo_mode_button_action(
             toast.message = format!("✨ Photo Mode Bloom: {}", photo.bloom_preset.label());
             toast.timer = 2.2;
         }
+        UiButtonAction::CycleTelescopeOptics => {
+            photo.optics_preset = photo.optics_preset.cycle();
+            toast.message = format!("🔭 Telescope Optics: {}", photo.optics_preset.label());
+            toast.timer = 2.4;
+        }
         UiButtonAction::PhotoModeToggleCollapse => {
             photo.bar_collapsed = !photo.bar_collapsed;
         }
@@ -311,6 +362,7 @@ pub fn handle_photo_mode_button_action(
 pub fn sync_photo_mode_camera_and_bar_system(
     mut commands: Commands,
     mut photo_mode: ResMut<PhotoModeState>,
+    mut opt_optics: Option<ResMut<TelescopeOpticsState>>,
     hud_visibility: Res<HudVisibilityState>,
     time_warp: Res<TimeWarp>,
     title_screen: Option<Res<TitleScreenState>>,
@@ -318,8 +370,21 @@ pub fn sync_photo_mode_camera_and_bar_system(
     mut cam_q: Query<(&mut Projection, Option<&mut Bloom>), With<PanOrbitCamera>>,
     mut bar_q: Query<&mut Node, (With<PhotoModeBarRoot>, Without<PhotoModeExpandedControls>)>,
     mut expanded_q: Query<&mut Node, (With<PhotoModeExpandedControls>, Without<PhotoModeBarRoot>)>,
-    mut status_q: Query<&mut Text, With<PhotoModeStatusText>>,
+    mut status_q: Query<&mut Text, (With<PhotoModeStatusText>, Without<TelescopeOpticsBadgeText>)>,
+    mut optics_badge_q: Query<
+        &mut Text,
+        (With<TelescopeOpticsBadgeText>, Without<PhotoModeStatusText>),
+    >,
 ) {
+    if let Some(ref mut optics) = opt_optics
+        && optics.preset != photo_mode.optics_preset
+    {
+        optics.preset = photo_mode.optics_preset;
+    }
+    let badge_label = photo_mode.optics_preset.badge_label();
+    for mut badge_txt in &mut optics_badge_q {
+        set_text_if_changed(&mut badge_txt, badge_label.to_string());
+    }
     let in_cinema = hud_visibility.is_full_screen_clean && !title_screen.is_some_and(|t| t.visible);
 
     if in_cinema {

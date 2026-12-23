@@ -688,6 +688,7 @@ fn spawn_core_view_badges(col: &mut ChildSpawnerCommands) {
             Pickable::IGNORE,
         ));
     });
+    super::super::photo_mode::spawn_telescope_optics_badge(col);
 
     // Trajectory Predictor / Forecast badge
     col.spawn((

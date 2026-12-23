@@ -15,7 +15,73 @@ use bevy::shader::ShaderRef;
 use crate::rendering::camera::PanOrbitCamera;
 use crate::rendering::effects::kilonova::KilonovaPool;
 use crate::rendering::effects::supernova::{SupernovaDebrisPool, SupernovaType};
-use crate::simulation::components::CelestialBody;
+use crate::simulation::components::{BlackHoleStarState, BodyType, CelestialBody, Mass, SpinState};
+
+/// Physical telescope aperture diffraction PSF preset applied to bright HDR emitters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Reflect)]
+pub enum TelescopeOpticsPreset {
+    /// Clean human-eye / unobstructed aperture (no artificial diffraction spikes).
+    #[default]
+    NaturalEye,
+    /// Hubble Space Telescope 4-spike orthogonal secondary-spider diffraction PSF.
+    HubbleFourSpike,
+    /// James Webb Space Telescope 6-spike hexagonal mirror + 2 horizontal strut PSF.
+    JwstSixSpike,
+}
+
+impl TelescopeOpticsPreset {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::NaturalEye => "Natural Eye",
+            Self::HubbleFourSpike => "Hubble 4-Spike",
+            Self::JwstSixSpike => "JWST 6-Spike",
+        }
+    }
+
+    #[must_use]
+    pub const fn badge_label(self) -> &'static str {
+        match self {
+            Self::NaturalEye => "🔭 Optics: Natural",
+            Self::HubbleFourSpike => "🔭 Optics: Hubble 4×",
+            Self::JwstSixSpike => "🔭 Optics: JWST 6×",
+        }
+    }
+
+    #[must_use]
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::NaturalEye => Self::HubbleFourSpike,
+            Self::HubbleFourSpike => Self::JwstSixSpike,
+            Self::JwstSixSpike => Self::NaturalEye,
+        }
+    }
+
+    #[must_use]
+    pub const fn shader_mode_id(self) -> f32 {
+        match self {
+            Self::NaturalEye => 0.0,
+            Self::HubbleFourSpike => 1.0,
+            Self::JwstSixSpike => 2.0,
+        }
+    }
+
+    /// Diffraction PSF intensity & HDR luminance threshold `(intensity, threshold)`.
+    #[must_use]
+    pub const fn psf_strength_and_threshold(self) -> (f32, f32) {
+        match self {
+            Self::NaturalEye => (0.0, 2.0),
+            Self::HubbleFourSpike => (0.42, 1.35),
+            Self::JwstSixSpike => (0.52, 1.25),
+        }
+    }
+}
+
+/// Active optical diffraction state synchronized from Photo Mode & Visuals UI.
+#[derive(Resource, Debug, Clone, Copy, Default, Reflect)]
+pub struct TelescopeOpticsState {
+    pub preset: TelescopeOpticsPreset,
+}
 
 /// Uniform parameters driving the fullscreen post-processing shader.
 #[derive(Component, Clone, Copy, ExtractComponent, ShaderType, Debug, Reflect)]
@@ -31,6 +97,16 @@ pub struct PostProcessingSettings {
     pub shockwave_phase: f32,
     pub shockwave_amplitude: f32,
     pub shockwave_center: Vec2,
+    /// Primary GR lens: `(screen_u, screen_v, einstein_radius_v, shadow_radius_v)`.
+    pub lens0_pos_and_radii: Vec4,
+    /// Primary GR lens spin & strength: `(kerr_spin_x, kerr_spin_y, strength, aspect_ratio)`.
+    pub lens0_spin_and_strength: Vec4,
+    /// Secondary GR lens (e.g. binary BH / LRD pair): `(screen_u, screen_v, einstein_r_v, shadow_r_v)`.
+    pub lens1_pos_and_radii: Vec4,
+    /// Secondary GR lens spin & strength: `(kerr_spin_x, kerr_spin_y, strength, aspect_ratio)`.
+    pub lens1_spin_and_strength: Vec4,
+    /// Physical telescope diffraction PSF: `(mode_id, intensity, hdr_threshold, aspect_ratio)`.
+    pub optics_params: Vec4,
 }
 
 impl Default for PostProcessingSettings {
@@ -46,6 +122,11 @@ impl Default for PostProcessingSettings {
             shockwave_phase: 0.0,
             shockwave_amplitude: 0.0,
             shockwave_center: Vec2::splat(0.5),
+            lens0_pos_and_radii: Vec4::ZERO,
+            lens0_spin_and_strength: Vec4::new(0.0, 0.0, 0.0, 16.0 / 9.0),
+            lens1_pos_and_radii: Vec4::ZERO,
+            lens1_spin_and_strength: Vec4::new(0.0, 0.0, 0.0, 16.0 / 9.0),
+            optics_params: Vec4::new(0.0, 0.0, 2.0, 16.0 / 9.0),
         }
     }
 }
@@ -160,17 +241,257 @@ pub fn update_adaptive_exposure_and_bloom(
     }
 }
 
-/// Updates real-time screen-space coordinates, tonemapping,
-/// and gravitational-wave shockwave ripples for the fullscreen post-processing pass.
+/// Compact relativistic gravitational lens projected to screen coordinates.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ScreenSpaceGrLens {
+    pub screen_uv: Vec2,
+    pub einstein_radius_v: f32,
+    pub shadow_radius_v: f32,
+    pub kerr_spin_2d: Vec2,
+    pub strength: f32,
+}
+
+/// Computes normalized vertical-screen Einstein radius & photon shadow radius `(theta_e_v, r_shadow_v)`
+/// for a compact relativistic body from its visual radius, camera forward depth, mass, and vertical FOV.
+#[must_use]
+pub fn compute_einstein_angular_radius_v(
+    body_type: BodyType,
+    is_collapsed_quasi: bool,
+    mass_msun: f64,
+    visual_radius: f32,
+    cam_depth: f32,
+    fov_y_rad: f32,
+) -> Option<(f32, f32, f32)> {
+    let is_bh = body_type == BodyType::BlackHole
+        || (body_type == BodyType::QuasiStar && is_collapsed_quasi);
+    let is_compact_ns = matches!(
+        body_type,
+        BodyType::NeutronStar | BodyType::Pulsar | BodyType::Magnetar | BodyType::QuarkStar
+    );
+    if (!is_bh && !is_compact_ns) || cam_depth <= 1e-6 || visual_radius <= 1e-8 {
+        return None;
+    }
+
+    let tan_half_fov = (fov_y_rad.clamp(0.15, 2.6) * 0.5).tan().max(0.05);
+    let ang_vis_v = visual_radius / (2.0 * cam_depth * tan_half_fov);
+    if !ang_vis_v.is_finite() || ang_vis_v < 0.0012 {
+        return None;
+    }
+
+    let (einstein_mult, base_strength, shadow_scale) = if is_bh {
+        let log_m = mass_msun.max(1.0).log10() as f32;
+        let mult = (2.05 + (log_m * 0.11)).clamp(2.05, 2.95);
+        (mult, 1.0_f32, 0.96_f32)
+    } else {
+        // Neutron stars / magnetars produce subtler close-range relativistic bending
+        if ang_vis_v < 0.006 {
+            return None;
+        }
+        (1.42, 0.36_f32, 0.92_f32)
+    };
+
+    let einstein_r_v = (ang_vis_v * einstein_mult).clamp(0.0, 0.32);
+    let shadow_r_v = (ang_vis_v * shadow_scale).clamp(0.0, einstein_r_v * 0.85);
+    // Smoothly fade in as the body becomes resolvable on screen
+    let size_fade = ((ang_vis_v - 0.0012) / 0.005).clamp(0.0, 1.0);
+    Some((einstein_r_v, shadow_r_v, base_strength * size_fade))
+}
+
+/// Computes foreground occlusion attenuation in `[0.0, 1.0]` when a closer non-lens body sits in front
+/// of a background gravitational lens along the camera line of sight.
+#[must_use]
+pub fn compute_foreground_occlusion_weight(
+    lens_uv: Vec2,
+    lens_depth: f32,
+    lens_einstein_v: f32,
+    aspect: f32,
+    foreground_bodies: &[(Vec2, f32, f32)],
+) -> f32 {
+    let mut transmittance = 1.0_f32;
+    for &(fg_uv, fg_depth, fg_radius_v) in foreground_bodies {
+        if fg_depth >= lens_depth {
+            continue;
+        }
+        let d_iso = Vec2::new((fg_uv.x - lens_uv.x) * aspect, fg_uv.y - lens_uv.y);
+        let dist = d_iso.length();
+        let cover_r = fg_radius_v + lens_einstein_v * 0.45;
+        if dist < cover_r {
+            let overlap = 1.0 - (dist / cover_r.max(1e-4)).clamp(0.0, 1.0);
+            transmittance *= (1.0 - overlap * 0.92).clamp(0.05, 1.0);
+        }
+    }
+    transmittance
+}
+
+type PostProcBodyQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Transform,
+        &'static CelestialBody,
+        &'static Mass,
+        Option<&'static SpinState>,
+        Option<&'static BlackHoleStarState>,
+    ),
+    Without<PanOrbitCamera>,
+>;
+
+fn sync_screen_space_gr_lenses_and_optics(
+    camera: &Camera,
+    cam_gtf: &GlobalTransform,
+    projection: &Projection,
+    bodies_q: &PostProcBodyQuery,
+    optics_preset: TelescopeOpticsPreset,
+    settings: &mut PostProcessingSettings,
+) {
+    let viewport = camera
+        .logical_viewport_size()
+        .unwrap_or(Vec2::new(1280.0, 720.0));
+    let aspect = (viewport.x / viewport.y.max(1.0)).clamp(0.4, 4.0);
+    let fov_y = match projection {
+        Projection::Perspective(p) => p.fov,
+        _ => 45.0_f32.to_radians(),
+    };
+    let tan_half_fov = (fov_y * 0.5).tan().max(0.05);
+    let cam_pos = cam_gtf.translation();
+    let cam_forward = cam_gtf.forward().as_vec3();
+    let cam_right = cam_gtf.right().as_vec3();
+    let cam_up = cam_gtf.up().as_vec3();
+
+    let mut foreground_occluders: Vec<(Vec2, f32, f32)> = Vec::new();
+    let mut raw_lenses: Vec<(ScreenSpaceGrLens, f32)> = Vec::new();
+
+    for (tf, body, mass, opt_spin, opt_bhs) in bodies_q.iter() {
+        let rel = tf.translation - cam_pos;
+        let depth = rel.dot(cam_forward);
+        if depth <= 1e-5 {
+            continue;
+        }
+        let Ok(px) = camera.world_to_viewport(cam_gtf, tf.translation) else {
+            continue;
+        };
+        let uv = Vec2::new(px.x / viewport.x.max(1.0), px.y / viewport.y.max(1.0));
+        if uv.x < -0.35 || uv.x > 1.35 || uv.y < -0.35 || uv.y > 1.35 {
+            continue;
+        }
+
+        let is_collapsed_quasi = opt_bhs.is_some_and(|b| b.is_blown_out);
+        let vis_r = tf.scale.x.max(1e-7);
+
+        if let Some((theta_e, r_shadow, base_strength)) = compute_einstein_angular_radius_v(
+            body.body_type,
+            is_collapsed_quasi,
+            mass.0,
+            vis_r,
+            depth,
+            fov_y,
+        ) {
+            let edge_dx = (uv.x - 0.5).abs();
+            let edge_dy = (uv.y - 0.5).abs();
+            let edge_fade =
+                (1.0 - ((edge_dx.max(edge_dy) - 0.50) / 0.30).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+            let spin_axis =
+                opt_spin.map_or(Vec3::Y, |s| s.spin_vector.as_vec3().normalize_or(Vec3::Y));
+            let spin_mag = if body.body_type == BodyType::BlackHole {
+                0.78_f32
+            } else {
+                0.35_f32
+            };
+            let kerr_2d = Vec2::new(spin_axis.dot(cam_right), -spin_axis.dot(cam_up)) * spin_mag;
+
+            raw_lenses.push((
+                ScreenSpaceGrLens {
+                    screen_uv: uv,
+                    einstein_radius_v: theta_e,
+                    shadow_radius_v: r_shadow,
+                    kerr_spin_2d: kerr_2d,
+                    strength: base_strength * edge_fade,
+                },
+                depth,
+            ));
+        } else {
+            let fg_r_v = vis_r / (2.0 * depth * tan_half_fov);
+            if fg_r_v > 0.01 {
+                foreground_occluders.push((uv, depth - vis_r, fg_r_v));
+            }
+        }
+    }
+
+    for (lens, depth) in &mut raw_lenses {
+        let occ = compute_foreground_occlusion_weight(
+            lens.screen_uv,
+            *depth,
+            lens.einstein_radius_v,
+            aspect,
+            &foreground_occluders,
+        );
+        lens.strength *= occ;
+    }
+    raw_lenses.sort_by(|a, b| {
+        let score_a = a.0.einstein_radius_v * a.0.strength;
+        let score_b = b.0.einstein_radius_v * b.0.strength;
+        score_b.total_cmp(&score_a)
+    });
+
+    if let Some((l0, _)) = raw_lenses.first().copied() {
+        settings.lensing_strength = l0.strength;
+        settings.black_hole_screen_pos = l0.screen_uv;
+        settings.lens0_pos_and_radii = Vec4::new(
+            l0.screen_uv.x,
+            l0.screen_uv.y,
+            l0.einstein_radius_v,
+            l0.shadow_radius_v,
+        );
+        settings.lens0_spin_and_strength =
+            Vec4::new(l0.kerr_spin_2d.x, l0.kerr_spin_2d.y, l0.strength, aspect);
+    } else {
+        settings.lensing_strength = 0.0;
+        settings.black_hole_screen_pos = Vec2::splat(0.5);
+        settings.lens0_pos_and_radii = Vec4::ZERO;
+        settings.lens0_spin_and_strength = Vec4::new(0.0, 0.0, 0.0, aspect);
+    }
+
+    if let Some((l1, _)) = raw_lenses.get(1).copied() {
+        settings.lens1_pos_and_radii = Vec4::new(
+            l1.screen_uv.x,
+            l1.screen_uv.y,
+            l1.einstein_radius_v,
+            l1.shadow_radius_v,
+        );
+        settings.lens1_spin_and_strength =
+            Vec4::new(l1.kerr_spin_2d.x, l1.kerr_spin_2d.y, l1.strength, aspect);
+    } else {
+        settings.lens1_pos_and_radii = Vec4::ZERO;
+        settings.lens1_spin_and_strength = Vec4::new(0.0, 0.0, 0.0, aspect);
+    }
+
+    let (psf_intensity, psf_threshold) = optics_preset.psf_strength_and_threshold();
+    settings.optics_params = Vec4::new(
+        optics_preset.shader_mode_id(),
+        psf_intensity,
+        psf_threshold,
+        aspect,
+    );
+}
+
+/// Updates real-time screen-space coordinates, tonemapping, GR gravitational lensing,
+/// telescope diffraction optics, and gravitational-wave shockwave ripples.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Coordinates camera post-processing, GR lensing, optics PSF, and cosmic shockwaves"
+)]
 pub fn update_post_processing_effects(
     time: Res<Time>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
+    opt_optics: Option<Res<TelescopeOpticsState>>,
     mut cam_q: Query<(
         &Camera,
         &GlobalTransform,
+        &Projection,
         &mut PostProcessingSettings,
         &mut Tonemapping,
     )>,
+    bodies_q: PostProcBodyQuery,
     hazard_mgr: Option<Res<crate::simulation::events::CosmicEventManager>>,
     supernova_pool: Option<Res<SupernovaDebrisPool>>,
     kilonova_pool: Option<Res<KilonovaPool>>,
@@ -178,6 +499,9 @@ pub fn update_post_processing_effects(
     let dt = time.delta_secs();
     let elapsed = time.elapsed_secs();
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
+    let optics_preset = opt_optics
+        .as_deref()
+        .map_or(TelescopeOpticsPreset::NaturalEye, |o| o.preset);
 
     let active_blowout = supernova_pool.as_deref().and_then(|pool| {
         pool.explosions
@@ -188,7 +512,7 @@ pub fn update_post_processing_effects(
         .as_deref()
         .and_then(|pool| pool.instances.iter().find(|k| k.timer < 3.0));
 
-    for (camera, cam_gtf, mut settings, mut tonemapping) in &mut cam_q {
+    for (camera, cam_gtf, projection, mut settings, mut tonemapping) in &mut cam_q {
         settings.time = elapsed;
 
         // 1. Synchronize tonemapping mode with hazard manager & camera display transform
@@ -281,10 +605,15 @@ pub fn update_post_processing_effects(
         }
         settings.hazard_flash_intensity = target_flash;
 
-        // 3. Reset screen-space black hole lensing: black holes compute physical
-        // General Relativistic lensing in 3D geometry via black_hole_disk.wesl.
-        settings.lensing_strength = 0.0;
-        settings.black_hole_screen_pos = Vec2::splat(0.5);
+        // 3. Full-scene General Relativistic lensing & physical telescope diffraction optics
+        sync_screen_space_gr_lenses_and_optics(
+            camera,
+            cam_gtf,
+            projection,
+            &bodies_q,
+            optics_preset,
+            &mut settings,
+        );
     }
 }
 
@@ -293,7 +622,10 @@ pub struct PostProcessingPlugin;
 impl Plugin for PostProcessingPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FullscreenMaterialPlugin::<PostProcessingSettings>::default())
+            .init_resource::<TelescopeOpticsState>()
             .register_type::<PostProcessingSettings>()
+            .register_type::<TelescopeOpticsPreset>()
+            .register_type::<TelescopeOpticsState>()
             .add_systems(
                 Update,
                 (
@@ -302,5 +634,88 @@ impl Plugin for PostProcessingPlugin {
                     update_post_processing_effects,
                 ),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_telescope_optics_preset_cycle_and_shader_ids() {
+        let p = TelescopeOpticsPreset::default();
+        assert_eq!(p, TelescopeOpticsPreset::NaturalEye);
+        assert_eq!(p.shader_mode_id(), 0.0);
+        assert_eq!(p.psf_strength_and_threshold().0, 0.0);
+
+        let hubble = p.cycle();
+        assert_eq!(hubble, TelescopeOpticsPreset::HubbleFourSpike);
+        assert_eq!(hubble.shader_mode_id(), 1.0);
+        assert!(hubble.psf_strength_and_threshold().0 > 0.0);
+
+        let jwst = hubble.cycle();
+        assert_eq!(jwst, TelescopeOpticsPreset::JwstSixSpike);
+        assert_eq!(jwst.shader_mode_id(), 2.0);
+        assert!(jwst.psf_strength_and_threshold().0 > hubble.psf_strength_and_threshold().0);
+        assert_eq!(jwst.cycle(), TelescopeOpticsPreset::NaturalEye);
+    }
+
+    #[test]
+    fn test_einstein_angular_radius_scales_with_mass_and_bounds() {
+        let fov = 45.0_f32.to_radians();
+        let stellar =
+            compute_einstein_angular_radius_v(BodyType::BlackHole, false, 10.0, 0.05, 1.0, fov)
+                .expect("stellar BH should produce valid lensing radii");
+        let smbh =
+            compute_einstein_angular_radius_v(BodyType::BlackHole, false, 4.0e6, 0.05, 1.0, fov)
+                .expect("SMBH should produce valid lensing radii");
+
+        assert!(
+            smbh.0 > stellar.0,
+            "SMBH Einstein radius must exceed stellar BH at equal visual size"
+        );
+        assert!(smbh.0 <= 0.32, "Einstein radius must stay bounded");
+        assert!(
+            smbh.1 < smbh.0,
+            "Shadow radius must stay inside Einstein radius"
+        );
+        assert!(
+            compute_einstein_angular_radius_v(
+                BodyType::TerrestrialPlanet,
+                false,
+                1.0,
+                0.05,
+                1.0,
+                fov,
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn test_foreground_occlusion_attenuates_background_lens() {
+        let unoccluded = compute_foreground_occlusion_weight(
+            Vec2::new(0.5, 0.5),
+            10.0,
+            0.10,
+            16.0 / 9.0,
+            &[(Vec2::new(0.5, 0.5), 20.0, 0.08)],
+        );
+        assert!(
+            (unoccluded - 1.0).abs() < 1e-5,
+            "Background bodies must not occlude a foreground lens"
+        );
+
+        let occluded = compute_foreground_occlusion_weight(
+            Vec2::new(0.5, 0.5),
+            10.0,
+            0.10,
+            16.0 / 9.0,
+            &[(Vec2::new(0.5, 0.5), 4.0, 0.08)],
+        );
+        assert!(
+            occluded < 0.25,
+            "Closer foreground body directly in front must strongly attenuate background lensing"
+        );
     }
 }
