@@ -391,6 +391,48 @@ fn close_extra_modals(
     closed
 }
 
+/// Computes the 3D simulation-space spawn coordinate for a Builder Click-in-3D placement ray.
+///
+/// Intersects the cursor ray with the horizontal orbital plane passing through the camera's
+/// current focus (`focus_au.y`), so zoomed-in clicks around inclined planets/moons land in the
+/// target body's orbital plane rather than failing against a distant `star_pos.y` plane.
+/// If the ray points away from or nearly parallel to that horizontal plane (e.g. edge-on or
+/// above-horizon clicks), gracefully falls back to the camera-facing plane passing through
+/// `focus_au` so every 3D viewport click places the body right where the user aimed.
+#[must_use]
+pub fn compute_builder_click_spawn_point(
+    ray: Ray3d,
+    camera_forward: Vec3,
+    focus_au: DVec3,
+    origin: crate::rendering::origin::RenderOrigin,
+) -> Option<DVec3> {
+    let focus_render = origin.to_render(focus_au);
+    let focus_dist = (focus_render - ray.origin).length().max(1e-4);
+    let max_plane_t = (focus_dist * 12.0).max(5.0);
+
+    // 1. Primary: intersect horizontal orbital plane at the camera focus's Y height
+    if ray.direction.y.abs() > 1e-4 {
+        let t_plane = (focus_render.y - ray.origin.y) / ray.direction.y;
+        if t_plane > 0.0 && t_plane <= max_plane_t {
+            let hit = ray.origin + *ray.direction * t_plane;
+            let hit_sim = origin.to_sim(hit);
+            return Some(DVec3::new(hit_sim.x, focus_au.y, hit_sim.z));
+        }
+    }
+
+    // 2. Fallback: intersect camera-facing plane passing through `focus_render`
+    let denom = ray.direction.dot(camera_forward);
+    if denom.abs() > 1e-5 {
+        let t_cam = (focus_render - ray.origin).dot(camera_forward) / denom;
+        if t_cam > 0.0 {
+            let hit = ray.origin + *ray.direction * t_cam;
+            return Some(origin.to_sim(hit));
+        }
+    }
+
+    None
+}
+
 /// System that handles direct 3D plane click-to-place spawning when builder click mode is active.
 #[allow(
     clippy::too_many_arguments,
@@ -461,35 +503,35 @@ pub fn handle_planet_builder_click_spawn(
                 (DVec3::ZERO, DVec3::ZERO, disk_params.central_star_mass),
                 |(p, v, m)| (p.0, v.0, m.0),
             );
-            // Intersect ray with the star's ecliptic plane in render space
-            let plane_y = (star_pos.y - origin.0.y) as f32;
-            if ray.direction.y.abs() > 1e-5 {
-                let t = (plane_y - ray.origin.y) / ray.direction.y;
-                if t > 0.0 {
-                    let hit = ray.origin + *ray.direction * t;
-                    let hit_sim = origin.to_sim(hit);
-                    let spawn_coords = DVec3::new(hit_sim.x, star_pos.y, hit_sim.z);
-                    if let Some(ref mut undo) = undo_history {
-                        undo.request_system_checkpoint("Planet Builder Spawn");
-                        // Defer spawn 1 frame so capture_sandbox_undo_checkpoint_system captures
-                        // the exact pre-spawn state before deferred commands flush.
-                        *pending_spawn = Some((spawn_coords, eff_star_mass, star_pos, star_vel));
-                        return;
-                    }
-                    crate::game::ui::spawn_custom_builder_world_relative(
-                        &mut commands,
-                        &builder_state,
-                        eff_star_mass,
-                        star_pos,
-                        star_vel,
-                        Some(spawn_coords),
-                        &mut player_state,
-                        &mut pan_orbit_query,
-                        &mut toast,
-                    );
-                    // Exit click-to-spawn mode after placement
-                    builder_state.click_to_spawn_mode = false;
+            let focus_au = pan_orbit_query
+                .iter()
+                .next()
+                .map_or(star_pos, |cam| cam.focus_au);
+            let cam_forward = camera_transform.forward().as_vec3();
+
+            if let Some(spawn_coords) =
+                compute_builder_click_spawn_point(ray, cam_forward, focus_au, origin)
+            {
+                if let Some(ref mut undo) = undo_history {
+                    undo.request_system_checkpoint("Planet Builder Spawn");
+                    // Defer spawn 1 frame so capture_sandbox_undo_checkpoint_system captures
+                    // the exact pre-spawn state before deferred commands flush.
+                    *pending_spawn = Some((spawn_coords, eff_star_mass, star_pos, star_vel));
+                    return;
                 }
+                crate::game::ui::spawn_custom_builder_world_relative(
+                    &mut commands,
+                    &builder_state,
+                    eff_star_mass,
+                    star_pos,
+                    star_vel,
+                    Some(spawn_coords),
+                    &mut player_state,
+                    &mut pan_orbit_query,
+                    &mut toast,
+                );
+                // Exit click-to-spawn mode after placement
+                builder_state.click_to_spawn_mode = false;
             }
         }
     }
@@ -640,4 +682,56 @@ fn handle_timeline_panel_hotkeys(
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_builder_click_spawn_works_for_inclined_planet_focus() {
+        // Mars on an inclined orbit at y = -0.04 AU; render origin centered on Mars
+        let mars_pos = DVec3::new(1.52, -0.04, 0.20);
+        let origin = crate::rendering::origin::RenderOrigin(mars_pos);
+        // Camera hovering slightly above Mars looking down-forward toward Mars
+        let ray = Ray3d::new(
+            Vec3::new(0.0, 0.002, 0.005),
+            Dir3::new(Vec3::new(0.15, -0.35, -0.92).normalize()).unwrap(),
+        );
+        let cam_fwd = Vec3::new(0.0, -0.35, -0.94).normalize();
+
+        let hit = compute_builder_click_spawn_point(ray, cam_fwd, mars_pos, origin)
+            .expect("Click near an inclined planet must intersect the planet's orbital plane");
+        assert!(
+            (hit.y - mars_pos.y).abs() < 1e-6,
+            "Spawned body must lie in Mars's orbital plane (y={}), got {}",
+            mars_pos.y,
+            hit.y
+        );
+        assert!(
+            (hit - mars_pos).length() < 0.02,
+            "Spawned body must appear near Mars where the user clicked, got dist {}",
+            (hit - mars_pos).length()
+        );
+    }
+
+    #[test]
+    fn test_builder_click_spawn_falls_back_when_clicking_above_horizon() {
+        let mars_pos = DVec3::new(1.52, 0.0, 0.0);
+        let origin = crate::rendering::origin::RenderOrigin(mars_pos);
+        // Camera slightly above Mars clicking slightly upward (above horizon -> horizontal plane t < 0)
+        let ray = Ray3d::new(
+            Vec3::new(0.0, 0.001, 0.005),
+            Dir3::new(Vec3::new(0.20, 0.12, -0.97).normalize()).unwrap(),
+        );
+        let cam_fwd = Vec3::new(0.0, 0.0, -1.0);
+
+        let hit = compute_builder_click_spawn_point(ray, cam_fwd, mars_pos, origin)
+            .expect("Above-horizon click must fall back cleanly to camera-facing focus plane");
+        assert!(
+            (hit - mars_pos).length() < 0.02,
+            "Fallback spawn must stay near the focused planet depth, got dist {}",
+            (hit - mars_pos).length()
+        );
+    }
 }
