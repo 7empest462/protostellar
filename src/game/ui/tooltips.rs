@@ -179,7 +179,7 @@ impl UiButtonAction {
                 "Cycle composition fractions (Rocky, Oceanic Ice, Metal Core, Gas Giant)."
             }
             UiButtonAction::BuilderToggleClickSpawn => {
-                "Toggle 3D plane click-to-place mode (click disk to place world)."
+                "Toggle Click-to-Place mode: click anywhere in 3D space to place your custom body in the focused body's orbital frame."
             }
             UiButtonAction::BuilderExecuteSpawn => {
                 "Spawn the configured celestial world into orbit immediately!"
@@ -935,6 +935,9 @@ fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> 
         }
         UiButtonAction::CycleEventLogFilter => {
             "Cycle Cosmic Event History filter: All → ★ Major (hides space weather) → ☄️ Impacts → 🌱 Life → ⚡ Weather."
+        }
+        UiButtonAction::BuilderToggleSlingshotLaunch => {
+            "Toggle Universe Sandbox–style Drag-to-Launch mode: click & drag anywhere in 3D space to aim velocity and launch your custom body!"
         }
         _ => return None,
     })

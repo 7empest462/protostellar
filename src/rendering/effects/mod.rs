@@ -369,6 +369,8 @@ fn draw_interactive_tool_gizmos(
             params.star_pos_dvec - params.origin.0,
             params.star_mass_val,
             params.elapsed,
+            params.origin,
+            params.cam_tf.map(|t| t.translation),
         );
     }
 

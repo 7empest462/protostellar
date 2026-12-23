@@ -76,9 +76,17 @@ pub fn resolve_active_tool_banner(
         });
     }
 
+    if builder.is_some_and(|b| b.is_open && b.slingshot_launch_mode) {
+        return Some(ActiveToolDescriptor {
+            banner_text: "🎯 BUILDER LAUNCH — Click & drag anywhere in 3D to aim & fire custom body  |  [Esc] Exit",
+            tool_name: "Builder Launch",
+            border_color: Color::srgba(1.0, 0.72, 0.28, 0.94),
+        });
+    }
+
     if builder.is_some_and(|b| b.is_open && b.click_to_spawn_mode) {
         return Some(ActiveToolDescriptor {
-            banner_text: "🪐 BUILDER PLACEMENT — Click in orbital plane to spawn body  |  [Esc] Exit",
+            banner_text: "📍 BUILDER PLACEMENT — Click anywhere in 3D space to spawn body  |  [Esc] Exit",
             tool_name: "Builder Placement",
             border_color: Color::srgba(0.42, 0.85, 1.0, 0.92),
         });
@@ -146,10 +154,17 @@ pub fn disarm_active_sandbox_tool(
 
     if let Some(ref mut b) = builder
         && b.is_open
-        && b.click_to_spawn_mode
+        && (b.click_to_spawn_mode || b.slingshot_launch_mode)
     {
+        let label = if b.slingshot_launch_mode {
+            "Builder Launch"
+        } else {
+            "Builder Placement"
+        };
         b.click_to_spawn_mode = false;
-        return Some("Builder Placement");
+        b.slingshot_launch_mode = false;
+        b.clear_launch_drag();
+        return Some(label);
     }
 
     if let Some(ref mut o) = orbit_shaper

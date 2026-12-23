@@ -365,7 +365,35 @@ pub fn spawn_custom_builder_world_relative(
         star_vel,
         spawn_coords,
     );
+    let keep_camera_target = spawn_coords.is_some();
+    spawn_custom_builder_world_with_velocity(
+        commands,
+        builder_state,
+        pos,
+        vel,
+        keep_camera_target,
+        player_state,
+        camera_query,
+        toast,
+    )
+}
 
+/// Spawns the currently configured Planet Builder world at an exact 3D `(pos, vel)` state vector
+/// (used by both Click-to-Place and Universe Sandbox–style Builder Drag-to-Launch).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Custom builder world spawner binds kinematics, camera focus policy, and HUD toast"
+)]
+pub fn spawn_custom_builder_world_with_velocity(
+    commands: &mut Commands,
+    builder_state: &PlanetBuilderState,
+    pos: DVec3,
+    vel: DVec3,
+    keep_existing_camera_target: bool,
+    player_state: &mut PlayerInteractionState,
+    camera_query: &mut Query<&mut PanOrbitCamera>,
+    toast: &mut NotificationToast,
+) -> Entity {
     let comp = Composition {
         silicate_frac: f64::from(builder_state.rock_frac),
         ice_frac: f64::from(builder_state.ice_frac),
@@ -400,16 +428,26 @@ pub fn spawn_custom_builder_world_relative(
         spawn_builder_planet_entity(commands, builder_state, spec)
     };
 
-    player_state.selected_entity = Some(new_ent);
-    if let Ok(mut cam) = camera_query.single_mut() {
+    if !keep_existing_camera_target {
+        player_state.selected_entity = Some(new_ent);
+        if let Ok(mut cam) = camera_query.single_mut() {
+            cam.target_entity = Some(new_ent);
+        }
+    } else if let Ok(mut cam) = camera_query.single_mut()
+        && cam.target_entity.is_none()
+    {
+        player_state.selected_entity = Some(new_ent);
         cam.target_entity = Some(new_ent);
     }
+
+    let speed_kms = vel.length() * (AU_TO_METERS / 1000.0) / (365.25 * 86400.0);
     toast.message = format!(
-        "🚀 Spawned & Focused: \"{}\" ({:.2} AU)!",
+        "🚀 Spawned \"{}\" ({:.2} AU | {:.1} km/s)!",
         builder_state.custom_name,
-        pos.length()
+        pos.length(),
+        speed_kms,
     );
-    toast.timer = 4.5;
+    toast.timer = 4.0;
 
     new_ent
 }
@@ -481,8 +519,10 @@ pub fn update_planet_builder_ui(
             builder_state.ice_frac * 100.0,
             builder_state.metal_frac * 100.0,
             builder_state.gas_frac * 100.0,
-            if builder_state.click_to_spawn_mode {
-                "🎯 Click 3D Plane to Place"
+            if builder_state.slingshot_launch_mode {
+                "🎯 Drag-to-Launch (Slingshot)"
+            } else if builder_state.click_to_spawn_mode {
+                "📍 Click-to-Place (3D)"
             } else {
                 "🚀 Instant Orbit Insertion"
             }

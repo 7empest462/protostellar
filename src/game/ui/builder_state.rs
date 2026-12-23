@@ -1,6 +1,7 @@
 //! Archetype presets and interactive planet builder state resource.
 
 use crate::utils::constants::*;
+use bevy::math::DVec3;
 use bevy::prelude::*;
 
 /// Planetary and stellar archetype templates for the Interactive Planet Builder.
@@ -71,6 +72,20 @@ pub struct PlanetBuilderState {
     pub metal_frac: f32,
     pub gas_frac: f32,
     pub click_to_spawn_mode: bool,
+    /// Universe Sandbox–style click-and-drag directional slingshot launch for the custom builder world.
+    pub slingshot_launch_mode: bool,
+    /// Live 3D cursor hover preview position when Click-to-Place or Drag-to-Launch is armed.
+    pub hover_preview_pos: Option<DVec3>,
+    /// Start position of an active Builder Drag-to-Launch vector (AU).
+    pub launch_drag_origin: Option<DVec3>,
+    /// Current cursor endpoint of an active Builder Drag-to-Launch vector (AU).
+    pub launch_drag_current: Option<DVec3>,
+    /// Reference-frame velocity (e.g. focused planet's velocity or central star velocity, AU/yr).
+    pub launch_ref_vel: DVec3,
+    /// Optional name of the reference body (e.g. "Proto-Mars") shown in live drag telemetry.
+    pub launch_ref_name: Option<String>,
+    /// Adaptive zoom-scaled velocity multiplier `(AU/yr) / AU_drag` captured at drag start.
+    pub launch_vel_scale: f64,
     pub is_minimized: bool,
 }
 
@@ -88,8 +103,26 @@ impl Default for PlanetBuilderState {
             metal_frac: 0.30,
             gas_frac: 0.0,
             click_to_spawn_mode: false,
+            slingshot_launch_mode: false,
+            hover_preview_pos: None,
+            launch_drag_origin: None,
+            launch_drag_current: None,
+            launch_ref_vel: DVec3::ZERO,
+            launch_ref_name: None,
+            launch_vel_scale: 1.0,
             is_minimized: false,
         }
+    }
+}
+
+impl PlanetBuilderState {
+    /// Clears any in-progress drag state when exiting placement/launch modes.
+    pub fn clear_launch_drag(&mut self) {
+        self.hover_preview_pos = None;
+        self.launch_drag_origin = None;
+        self.launch_drag_current = None;
+        self.launch_ref_vel = DVec3::ZERO;
+        self.launch_ref_name = None;
     }
 }
 

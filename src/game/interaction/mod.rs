@@ -408,7 +408,9 @@ pub fn compute_builder_click_spawn_point(
 ) -> Option<DVec3> {
     let focus_render = origin.to_render(focus_au);
     let focus_dist = (focus_render - ray.origin).length().max(1e-4);
-    let max_plane_t = (focus_dist * 12.0).max(5.0);
+    // Keep horizontal-plane intersections strictly within local camera depth (3.5x focus distance)
+    // so grazing near-horizon clicks never shoot off into deep space miles away from the target body.
+    let max_plane_t = focus_dist * 3.5;
 
     // 1. Primary: intersect horizontal orbital plane at the camera focus's Y height
     if ray.direction.y.abs() > 1e-4 {
@@ -433,10 +435,187 @@ pub fn compute_builder_click_spawn_point(
     None
 }
 
-/// System that handles direct 3D plane click-to-place spawning when builder click mode is active.
+/// Computes the adaptive zoom-scaled velocity multiplier `(AU/yr per AU of drag)` for
+/// Builder Drag-to-Launch so aiming feels smooth at both planetary close-ups (e.g. Mars)
+/// and solar-system scales.
+#[must_use]
+pub fn compute_builder_launch_velocity_scale(focus_dist_au: f64) -> f64 {
+    // Target ~20 km/s (~4.2 AU/yr) across a drag spanning ~25% of camera focus distance
+    let desired_drag_span = (focus_dist_au * 0.35).max(1e-5);
+    (4.2 / desired_drag_span).clamp(0.4, 1500.0)
+}
+
+/// Deferred 1-frame builder spawn payload so undo checkpoints capture the exact pre-spawn state.
+pub enum PendingBuilderSpawn {
+    Orbital {
+        spawn_coords: DVec3,
+        star_mass: f64,
+        star_pos: DVec3,
+        star_vel: DVec3,
+    },
+    Launched {
+        spawn_pos: DVec3,
+        spawn_vel: DVec3,
+    },
+}
+
+type BuilderKinematicsQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static SimPosition,
+        &'static SimVelocity,
+        &'static Mass,
+        &'static crate::simulation::components::CelestialBody,
+        Option<&'static CentralStar>,
+    ),
+>;
+
 #[allow(
     clippy::too_many_arguments,
-    reason = "Coordinates raycasting, undo checkpoint deferral, and body spawning"
+    reason = "Handles press/drag/release state machine for Universe Sandbox-style Builder Drag-to-Launch"
+)]
+fn handle_builder_drag_to_launch(
+    commands: &mut Commands,
+    mouse_buttons: &ButtonInput<MouseButton>,
+    builder_state: &mut crate::game::ui::PlanetBuilderState,
+    body_kinematics_query: &BuilderKinematicsQuery,
+    star_vel: DVec3,
+    focus_entity: Option<Entity>,
+    focus_radius_au: f64,
+    cursor_over_ui: bool,
+    cursor_3d: Option<DVec3>,
+    player_state: &mut PlayerInteractionState,
+    pan_orbit_query: &mut Query<&mut PanOrbitCamera>,
+    toast: &mut crate::game::ui::NotificationToast,
+    undo_history: &mut Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
+    pending_spawn: &mut Option<PendingBuilderSpawn>,
+) {
+    if mouse_buttons.just_pressed(MouseButton::Right) && builder_state.launch_drag_origin.is_some()
+    {
+        builder_state.clear_launch_drag();
+        toast.message = "🎯 Builder Launch aim cancelled.".to_string();
+        toast.timer = 1.8;
+        return;
+    }
+
+    if mouse_buttons.just_pressed(MouseButton::Left)
+        && !cursor_over_ui
+        && let Some(pt) = cursor_3d
+    {
+        let (ref_vel, ref_name) = focus_entity
+            .and_then(|ent| body_kinematics_query.get(ent).ok())
+            .map_or((star_vel, None), |(_, _, v, _, b, _)| {
+                (v.0, Some(b.name.clone()))
+            });
+        builder_state.launch_drag_origin = Some(pt);
+        builder_state.launch_drag_current = Some(pt);
+        builder_state.launch_ref_vel = ref_vel;
+        builder_state.launch_ref_name = ref_name;
+        builder_state.launch_vel_scale = compute_builder_launch_velocity_scale(focus_radius_au);
+        return;
+    }
+
+    if mouse_buttons.pressed(MouseButton::Left)
+        && let Some(orig) = builder_state.launch_drag_origin
+        && let Some(curr) = cursor_3d
+    {
+        builder_state.launch_drag_current = Some(curr);
+        let rel_vel = (curr - orig) * builder_state.launch_vel_scale;
+        let v_kms = rel_vel.length() * (crate::utils::constants::AU_TO_METERS / 1000.0)
+            / (365.25 * 86400.0);
+        let ref_label = builder_state
+            .launch_ref_name
+            .as_deref()
+            .map_or_else(String::new, |n| format!(" rel. {n}"));
+        toast.message = format!(
+            "🎯 Launch [{}]: {:.1} km/s{} — Release to fire! (R-Click cancel)",
+            builder_state.custom_name, v_kms, ref_label,
+        );
+        toast.timer = 0.25;
+        return;
+    }
+
+    if mouse_buttons.just_released(MouseButton::Left)
+        && let Some(orig) = builder_state.launch_drag_origin
+    {
+        let curr = builder_state.launch_drag_current.unwrap_or(orig);
+        let aim_vel = (curr - orig) * builder_state.launch_vel_scale;
+        let total_vel = builder_state.launch_ref_vel + aim_vel;
+        builder_state.clear_launch_drag();
+
+        if let Some(undo) = undo_history.as_deref_mut() {
+            undo.request_system_checkpoint("Planet Builder Launch");
+            *pending_spawn = Some(PendingBuilderSpawn::Launched {
+                spawn_pos: orig,
+                spawn_vel: total_vel,
+            });
+            return;
+        }
+        crate::game::ui::builder_spawner::spawn_custom_builder_world_with_velocity(
+            commands,
+            builder_state,
+            orig,
+            total_vel,
+            true,
+            player_state,
+            pan_orbit_query,
+            toast,
+        );
+    }
+}
+
+fn flush_pending_builder_spawn(
+    pending: PendingBuilderSpawn,
+    commands: &mut Commands,
+    builder_state: &crate::game::ui::PlanetBuilderState,
+    player_state: &mut PlayerInteractionState,
+    pan_orbit_query: &mut Query<&mut PanOrbitCamera>,
+    toast: &mut crate::game::ui::NotificationToast,
+) {
+    match pending {
+        PendingBuilderSpawn::Orbital {
+            spawn_coords,
+            star_mass,
+            star_pos,
+            star_vel,
+        } => {
+            crate::game::ui::spawn_custom_builder_world_relative(
+                commands,
+                builder_state,
+                star_mass,
+                star_pos,
+                star_vel,
+                Some(spawn_coords),
+                player_state,
+                pan_orbit_query,
+                toast,
+            );
+        }
+        PendingBuilderSpawn::Launched {
+            spawn_pos,
+            spawn_vel,
+        } => {
+            crate::game::ui::builder_spawner::spawn_custom_builder_world_with_velocity(
+                commands,
+                builder_state,
+                spawn_pos,
+                spawn_vel,
+                true,
+                player_state,
+                pan_orbit_query,
+                toast,
+            );
+        }
+    }
+}
+
+/// System that handles direct 3D Click-to-Place AND Universe Sandbox–style Builder Drag-to-Launch.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "Coordinates 3D raycasting, Drag-to-Launch aiming, undo checkpoints, and body spawning"
 )]
 pub fn handle_planet_builder_click_spawn(
     mut commands: Commands,
@@ -446,16 +625,119 @@ pub fn handle_planet_builder_click_spawn(
     mut pan_orbit_query: Query<&mut PanOrbitCamera>,
     mut builder_state: ResMut<crate::game::ui::PlanetBuilderState>,
     disk_params: Res<DiskParameters>,
-    star_query: Query<(&SimPosition, &SimVelocity, &Mass), With<CentralStar>>,
+    body_kinematics_query: BuilderKinematicsQuery,
     mut player_state: ResMut<PlayerInteractionState>,
     mut toast: ResMut<crate::game::ui::NotificationToast>,
     ui_interaction_query: crate::rendering::camera_picking::UiInteractionStateQuery,
     ui_nodes_query: crate::rendering::camera_picking::UiPickingNodesQuery,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
-    mut pending_spawn: Local<Option<(DVec3, f64, DVec3, DVec3)>>,
+    mut pending_spawn: Local<Option<PendingBuilderSpawn>>,
 ) {
-    if let Some((spawn_coords, eff_star_mass, star_pos, star_vel)) = pending_spawn.take() {
+    if let Some(pending) = pending_spawn.take() {
+        flush_pending_builder_spawn(
+            pending,
+            &mut commands,
+            &builder_state,
+            &mut player_state,
+            &mut pan_orbit_query,
+            &mut toast,
+        );
+        return;
+    }
+
+    if !builder_state.is_open
+        || (!builder_state.click_to_spawn_mode && !builder_state.slingshot_launch_mode)
+    {
+        builder_state.clear_launch_drag();
+        return;
+    }
+
+    let Ok(window) = window_query.single() else {
+        return;
+    };
+    let Some(cursor_pos) = window.cursor_position() else {
+        return;
+    };
+    let Ok((camera, camera_transform)) = camera_query.single() else {
+        return;
+    };
+    let origin = opt_origin.as_deref().copied().unwrap_or_default();
+
+    let (star_pos, star_vel, eff_star_mass) = body_kinematics_query
+        .iter()
+        .find(|(_, _, _, _, _, c)| c.is_some())
+        .map_or(
+            (DVec3::ZERO, DVec3::ZERO, disk_params.central_star_mass),
+            |(_, p, v, m, _, _)| (p.0, v.0, m.0),
+        );
+
+    let (focus_au, focus_entity, focus_radius_au) =
+        pan_orbit_query
+            .iter()
+            .next()
+            .map_or((star_pos, None, 1.0_f64), |cam| {
+                (
+                    cam.focus_au,
+                    cam.target_entity,
+                    f64::from(cam.radius).max(1e-4),
+                )
+            });
+    let cam_forward = camera_transform.forward().as_vec3();
+
+    let cursor_over_ui = crate::rendering::camera_picking::is_cursor_over_active_ui(
+        window,
+        cursor_pos,
+        &ui_interaction_query,
+        &ui_nodes_query,
+        None,
+    );
+
+    let cursor_3d = camera
+        .viewport_to_world(camera_transform, cursor_pos)
+        .ok()
+        .and_then(|ray| compute_builder_click_spawn_point(ray, cam_forward, focus_au, origin));
+
+    if !cursor_over_ui {
+        builder_state.hover_preview_pos = cursor_3d;
+    } else if builder_state.launch_drag_origin.is_none() {
+        builder_state.hover_preview_pos = None;
+    }
+
+    if builder_state.slingshot_launch_mode {
+        handle_builder_drag_to_launch(
+            &mut commands,
+            &mouse_buttons,
+            &mut builder_state,
+            &body_kinematics_query,
+            star_vel,
+            focus_entity,
+            focus_radius_au,
+            cursor_over_ui,
+            cursor_3d,
+            &mut player_state,
+            &mut pan_orbit_query,
+            &mut toast,
+            &mut undo_history,
+            &mut pending_spawn,
+        );
+        return;
+    }
+
+    if mouse_buttons.just_pressed(MouseButton::Left)
+        && !cursor_over_ui
+        && let Some(spawn_coords) = cursor_3d
+    {
+        if let Some(ref mut undo) = undo_history {
+            undo.request_system_checkpoint("Planet Builder Spawn");
+            *pending_spawn = Some(PendingBuilderSpawn::Orbital {
+                spawn_coords,
+                star_mass: eff_star_mass,
+                star_pos,
+                star_vel,
+            });
+            return;
+        }
         crate::game::ui::spawn_custom_builder_world_relative(
             &mut commands,
             &builder_state,
@@ -467,73 +749,6 @@ pub fn handle_planet_builder_click_spawn(
             &mut pan_orbit_query,
             &mut toast,
         );
-        builder_state.click_to_spawn_mode = false;
-        return;
-    }
-
-    if !builder_state.is_open || !builder_state.click_to_spawn_mode {
-        return;
-    }
-
-    let Ok(window) = window_query.single() else {
-        return;
-    };
-    let Some(cursor_pos) = window.cursor_position() else {
-        return;
-    };
-
-    if crate::rendering::camera_picking::is_cursor_over_active_ui(
-        window,
-        cursor_pos,
-        &ui_interaction_query,
-        &ui_nodes_query,
-        None,
-    ) {
-        return;
-    }
-
-    if mouse_buttons.just_pressed(MouseButton::Left) {
-        let Ok((camera, camera_transform)) = camera_query.single() else {
-            return;
-        };
-
-        let origin = opt_origin.as_deref().copied().unwrap_or_default();
-        if let Ok(ray) = camera.viewport_to_world(camera_transform, cursor_pos) {
-            let (star_pos, star_vel, eff_star_mass) = star_query.iter().next().map_or(
-                (DVec3::ZERO, DVec3::ZERO, disk_params.central_star_mass),
-                |(p, v, m)| (p.0, v.0, m.0),
-            );
-            let focus_au = pan_orbit_query
-                .iter()
-                .next()
-                .map_or(star_pos, |cam| cam.focus_au);
-            let cam_forward = camera_transform.forward().as_vec3();
-
-            if let Some(spawn_coords) =
-                compute_builder_click_spawn_point(ray, cam_forward, focus_au, origin)
-            {
-                if let Some(ref mut undo) = undo_history {
-                    undo.request_system_checkpoint("Planet Builder Spawn");
-                    // Defer spawn 1 frame so capture_sandbox_undo_checkpoint_system captures
-                    // the exact pre-spawn state before deferred commands flush.
-                    *pending_spawn = Some((spawn_coords, eff_star_mass, star_pos, star_vel));
-                    return;
-                }
-                crate::game::ui::spawn_custom_builder_world_relative(
-                    &mut commands,
-                    &builder_state,
-                    eff_star_mass,
-                    star_pos,
-                    star_vel,
-                    Some(spawn_coords),
-                    &mut player_state,
-                    &mut pan_orbit_query,
-                    &mut toast,
-                );
-                // Exit click-to-spawn mode after placement
-                builder_state.click_to_spawn_mode = false;
-            }
-        }
     }
 }
 

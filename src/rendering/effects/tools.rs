@@ -20,21 +20,99 @@ pub fn draw_tractor_beam_gizmo(
     }
 }
 
+fn draw_builder_3d_launch_reticle(
+    gizmos: &mut Gizmos,
+    builder: &crate::game::ui::PlanetBuilderState,
+    pulse: f32,
+    origin: crate::rendering::origin::RenderOrigin,
+    cam_pos: Option<Vec3>,
+) {
+    if let Some(hover_au) = builder.hover_preview_pos
+        && builder.launch_drag_origin.is_none()
+    {
+        let p_hover = origin.to_render(hover_au);
+        let cam_dist = cam_pos.map_or(1.0, |c| c.distance(p_hover)).max(1e-4);
+        let r_reticle = (cam_dist * 0.025).clamp(1e-5, 0.35);
+        let col = if builder.slingshot_launch_mode {
+            Color::srgba(1.0, 0.72, 0.25, 0.85 * pulse)
+        } else {
+            Color::srgba(0.35, 0.90, 1.0, 0.85 * pulse)
+        };
+        let rot = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        gizmos.circle(Isometry3d::new(p_hover, rot), r_reticle, col);
+        gizmos.sphere(Isometry3d::from_translation(p_hover), r_reticle * 0.28, col);
+    }
+
+    if let (Some(orig_au), Some(curr_au)) =
+        (builder.launch_drag_origin, builder.launch_drag_current)
+    {
+        let p_orig = origin.to_render(orig_au);
+        let p_curr = origin.to_render(curr_au);
+        let cam_dist = cam_pos.map_or(1.0, |c| c.distance(p_orig)).max(1e-4);
+        let r_marker = (cam_dist * 0.028).clamp(1e-5, 0.40);
+        let arrow_col = Color::srgba(1.0, 0.68, 0.18, 0.96);
+        let ring_col = Color::srgba(0.40, 0.92, 1.0, 0.90 * pulse);
+
+        gizmos.sphere(
+            Isometry3d::from_translation(p_orig),
+            r_marker * 0.42,
+            ring_col,
+        );
+        gizmos.circle(
+            Isometry3d::new(p_orig, Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            r_marker,
+            ring_col,
+        );
+
+        let vec = p_curr - p_orig;
+        let len = vec.length();
+        if len > r_marker * 0.15 {
+            let dir = vec / len;
+            gizmos.line(p_orig, p_curr, arrow_col);
+            let side = if dir.y.abs() > 0.9 {
+                dir.cross(Vec3::X)
+            } else {
+                dir.cross(Vec3::Y)
+            }
+            .normalize_or_zero();
+            let head_len = (len * 0.22).min(r_marker * 1.4);
+            let left = p_curr - dir * head_len + side * (head_len * 0.45);
+            let right = p_curr - dir * head_len - side * (head_len * 0.45);
+            gizmos.line(p_curr, left, arrow_col);
+            gizmos.line(p_curr, right, arrow_col);
+            let guide_col = Color::srgba(1.0, 0.42, 0.22, 0.55 * pulse);
+            for seg in 0_u8..5 {
+                let s0 = p_curr + dir * (len * (0.15 + f32::from(seg) * 0.45));
+                let s1 = p_curr + dir * (len * (0.38 + f32::from(seg) * 0.45));
+                gizmos.line(s0, s1, guide_col);
+            }
+        }
+    }
+}
+
 pub fn draw_planet_builder_preview(
     gizmos: &mut Gizmos,
     builder: &crate::game::ui::PlanetBuilderState,
     star_rel_au: DVec3,
     star_mass_val: f64,
     elapsed: f32,
+    origin: crate::rendering::origin::RenderOrigin,
+    cam_pos: Option<Vec3>,
 ) {
     let star_vec = star_rel_au.as_vec3();
     if !builder.is_open {
         return;
     }
 
+    let pulse = 0.65 + 0.35 * (elapsed * 3.5).sin().abs();
+
+    if builder.click_to_spawn_mode || builder.slingshot_launch_mode {
+        draw_builder_3d_launch_reticle(gizmos, builder, pulse, origin, cam_pos);
+        return;
+    }
+
     let a = builder.semi_major_axis_au.max(0.05);
     let e = builder.eccentricity.clamp(0.0, 1.30);
-    let pulse = 0.65 + 0.35 * (elapsed * 3.5).sin().abs();
 
     let periapsis = if e < 1.0 {
         a * (1.0 - e)

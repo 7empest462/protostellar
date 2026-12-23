@@ -67,6 +67,8 @@ impl ModalPanelStates<'_> {
         {
             b.is_open = false;
             b.click_to_spawn_mode = false;
+            b.slingshot_launch_mode = false;
+            b.clear_launch_drag();
             closed_any = true;
         }
         if keep_open != ActiveModalKind::Telemetry

@@ -560,6 +560,7 @@ pub enum UiButtonAction {
     BuilderCycleEccentricity,
     BuilderCycleComposition,
     BuilderToggleClickSpawn,
+    BuilderToggleSlingshotLaunch,
     BuilderExecuteSpawn,
     SpawnSubRocheMoon,
     // Telemetry & Climate Graphing Actions

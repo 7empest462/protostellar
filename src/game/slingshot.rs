@@ -63,19 +63,9 @@ fn compute_cursor_plane_coords(
     let ray = camera
         .viewport_to_world(camera_transform, cursor_pos)
         .ok()?;
-    if ray.direction.y.abs() > 1e-5 {
-        let plane_y = (plane_sim_y - origin.0.y) as f32;
-        let t = (plane_y - ray.origin.y) / ray.direction.y;
-        if t > 0.0 {
-            let hit = ray.origin + *ray.direction * t;
-            let hit_sim = origin.to_sim(hit);
-            Some(DVec3::new(hit_sim.x, plane_sim_y, hit_sim.z))
-        } else {
-            None
-        }
-    } else {
-        None
-    }
+    let cam_forward = camera_transform.forward().as_vec3();
+    let focus_au = DVec3::new(origin.0.x, plane_sim_y, origin.0.z);
+    crate::game::interaction::compute_builder_click_spawn_point(ray, cam_forward, focus_au, origin)
 }
 
 fn pick_slingshot_body_3d(

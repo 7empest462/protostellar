@@ -127,6 +127,39 @@ fn spawn_sub_roche_moon(
     }
 }
 
+fn toggle_builder_placement_mode(
+    builder_state: &mut PlanetBuilderState,
+    toast: &mut NotificationToast,
+    is_slingshot_launch: bool,
+) {
+    if is_slingshot_launch {
+        builder_state.slingshot_launch_mode = !builder_state.slingshot_launch_mode;
+        builder_state.clear_launch_drag();
+        if builder_state.slingshot_launch_mode {
+            builder_state.click_to_spawn_mode = false;
+        }
+        toast.message = if builder_state.slingshot_launch_mode {
+            "🎯 Builder Drag-to-Launch ON: Click & drag anywhere in 3D to aim & fire your custom world!"
+        } else {
+            "🚀 Builder Drag-to-Launch OFF."
+        }
+        .to_string();
+    } else {
+        builder_state.click_to_spawn_mode = !builder_state.click_to_spawn_mode;
+        if builder_state.click_to_spawn_mode {
+            builder_state.slingshot_launch_mode = false;
+            builder_state.clear_launch_drag();
+        }
+        toast.message = if builder_state.click_to_spawn_mode {
+            "📍 Click-to-Place ON: Click anywhere in 3D space to place your custom world!"
+        } else {
+            "🚀 Click-to-Place OFF."
+        }
+        .to_string();
+    }
+    toast.timer = 3.5;
+}
+
 pub fn handle_builder_action(
     action: &UiButtonAction,
     builder_state: &mut PlanetBuilderState,
@@ -216,13 +249,11 @@ pub fn handle_builder_action(
             true
         }
         UiButtonAction::BuilderToggleClickSpawn => {
-            builder_state.click_to_spawn_mode = !builder_state.click_to_spawn_mode;
-            toast.message = if builder_state.click_to_spawn_mode {
-                "🎯 Click-in-3D Mode ON: Click anywhere in 3D disk to place world!".to_string()
-            } else {
-                "🚀 Click-in-3D Mode OFF: Using orbit button.".to_string()
-            };
-            toast.timer = 3.5;
+            toggle_builder_placement_mode(builder_state, toast, false);
+            true
+        }
+        UiButtonAction::BuilderToggleSlingshotLaunch => {
+            toggle_builder_placement_mode(builder_state, toast, true);
             true
         }
         UiButtonAction::BuilderExecuteSpawn => {

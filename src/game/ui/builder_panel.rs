@@ -482,9 +482,16 @@ fn spawn_builder_actions_section(panel: &mut ChildSpawnerCommands) {
             create_compact_button(
                 row,
                 UiButtonAction::BuilderToggleClickSpawn,
-                "🎯 Click-in-3D Mode",
-                Color::srgba(0.20, 0.12, 0.04, 0.95),
-                Color::srgb(1.0, 0.75, 0.3),
+                "📍 Click-to-Place",
+                Color::srgba(0.08, 0.16, 0.28, 0.95),
+                Color::srgb(0.45, 0.85, 1.0),
+            );
+            create_compact_button(
+                row,
+                UiButtonAction::BuilderToggleSlingshotLaunch,
+                "🎯 Drag to Launch",
+                Color::srgba(0.24, 0.12, 0.04, 0.95),
+                Color::srgb(1.0, 0.72, 0.28),
             );
         });
 
