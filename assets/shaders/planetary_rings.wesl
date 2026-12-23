@@ -14,6 +14,7 @@ struct RingUniforms {
     star_dir_world_and_oblateness: vec4<f32>, // xyz = unit star dir in world space, w = planet oblateness
     shepherd_gap_radii: vec4<f32>, // Dynamic shepherd-moon / 2:1 Lindblad gap centers in normalized u
     shepherd_gap_widths: vec4<f32>, // Matching normalized half-widths for each active gap slot
+    shepherd_moon_azimuths: vec4<f32>, // Live orbital azimuth (rad) for each shepherd moon (>100 = static)
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
@@ -200,7 +201,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         fine_dust_fraction = 0.92;
     }
 
-    // Dynamic Shepherd-Moon & 2:1 Lindblad Resonance Gap Carving with Daphnis-style Edge Wakes
+    // Dynamic Shepherd-Moon & 2:1 Lindblad Resonance Gap Carving with Live Azimuthal Keplerian Propeller Wakes
     let gap_centers = array<f32, 4>(
         ring.shepherd_gap_radii.x,
         ring.shepherd_gap_radii.y,
@@ -213,26 +214,62 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         ring.shepherd_gap_widths.z,
         ring.shepherd_gap_widths.w,
     );
+    let moon_azimuths = array<f32, 4>(
+        ring.shepherd_moon_azimuths.x,
+        ring.shepherd_moon_azimuths.y,
+        ring.shepherd_moon_azimuths.z,
+        ring.shepherd_moon_azimuths.w,
+    );
     for (var g = 0; g < 4; g++) {
         let g_center = gap_centers[g];
         let g_hw = gap_half_widths[g];
         if (g_center > 0.02 && g_center < 0.98 && g_hw > 0.001) {
             let phase_freq = 14.0 + f32(g) * 4.0;
-            let wake_amp = min(g_hw * 0.22, 0.0022) * micro_lod;
-            let wake_shift = sin(theta * phase_freq - time * (0.45 + 0.12 * f32(g))) * wake_amp;
-            let du = abs((u + wake_shift) - g_center);
-            if (du < g_hw * 2.6) {
+            let moon_az = moon_azimuths[g];
+            let has_live_moon = abs(moon_az) < 100.0;
+            // Shortest signed angular separation in [-PI, PI] from the live orbiting shepherd moon
+            var d_theta = theta - moon_az;
+            d_theta = atan2(sin(d_theta), cos(d_theta));
+
+            let wake_amp = min(g_hw * 0.24, 0.0028) * micro_lod;
+            let wake_phase = select(
+                theta * phase_freq - time * (0.45 + 0.12 * f32(g)),
+                d_theta * (phase_freq * 1.25),
+                has_live_moon,
+            );
+            // Daphnis-style edge waves peak strongly downstream of the live moon and damp with azimuth
+            let wake_damp = select(1.0, 0.35 + 0.65 * exp(-abs(d_theta) * 1.15), has_live_moon);
+            let wake_shift = sin(wake_phase) * wake_amp * wake_damp;
+            let du_signed = (u + wake_shift) - g_center;
+            let du = abs(du_signed);
+
+            if (du < g_hw * 3.0) {
                 // Sharp cleared gap core
                 let cleared = 1.0 - smoothstep(g_hw * 0.68, g_hw * 1.05, du);
                 base_density *= (1.0 - cleared * 0.96);
-                fine_dust_fraction = mix(fine_dust_fraction, 0.72, cleared * 0.65);
+                fine_dust_fraction = mix(fine_dust_fraction, 0.78, cleared * 0.70);
 
                 // Compressed flanking spiral density-wave ridges outside the gap edges
                 let ridge_dist = abs(du - g_hw * 1.38) / max(g_hw * 0.55, 0.004);
                 let ridge_env = exp(-ridge_dist * ridge_dist);
-                let ridge_ripple = 0.65 + 0.35 * sin(theta * (phase_freq * 0.5) - du * 180.0 - time * 0.4);
-                base_density *= 1.0 + ridge_env * (0.20 + 0.14 * ridge_ripple * graze_lod);
-                ring_tone = mix(ring_tone, vec3<f32>(0.98, 0.92, 0.76), ridge_env * 0.18);
+                let ridge_ripple = 0.65 + 0.35 * sin(wake_phase * 0.5 - du * 180.0);
+                base_density *= 1.0 + ridge_env * (0.22 + 0.16 * ridge_ripple * graze_lod) * wake_damp;
+                ring_tone = mix(ring_tone, vec3<f32>(0.98, 0.92, 0.76), ridge_env * 0.20 * wake_damp);
+
+                // Stage 4: Localized S-shaped Bleriot/Daphnis Keplerian Shear Propeller Wake
+                if (has_live_moon && abs(d_theta) < 0.75) {
+                    // Inner particles orbit faster (lead ahead: d_theta > 0, du_signed < 0);
+                    // outer particles orbit slower (trail behind: d_theta < 0, du_signed > 0).
+                    let shear_align = -(d_theta * du_signed);
+                    if (shear_align > 0.0) {
+                        let prop_az = exp(-pow(abs(d_theta) / 0.28, 1.8));
+                        let prop_rad = exp(-pow((du - g_hw * 1.15) / max(g_hw * 0.42, 0.003), 2.0));
+                        let propeller = prop_az * prop_rad * smoothstep(0.0, 0.02, abs(d_theta));
+                        base_density *= (1.0 + propeller * 0.55);
+                        fine_dust_fraction = clamp(fine_dust_fraction + propeller * 0.35, 0.0, 1.0);
+                        ring_tone = mix(ring_tone, vec3<f32>(1.04, 0.98, 0.86), propeller * 0.35);
+                    }
+                }
             }
         }
     }
@@ -291,14 +328,26 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // cos_phase -> -1 when star is directly behind the camera (zero-phase opposition)
     let cos_phase = dot(-view_dir, sun_dir_world);
 
-    // 1. High-Phase Forward-Scattering Henyey-Greenstein Mie Halo (warm golden Cassini backlit glow)
-    let gf = 0.78;
-    let gf2 = gf * gf;
-    let fwd_denom = max(1.0 + gf2 - 2.0 * gf * cos_phase, 1e-3);
-    let hg_forward = ((1.0 - gf2) / (fwd_denom * sqrt(fwd_denom))) * 0.095;
-    let forward_trans = exp(-tau * 0.45) * (0.38 + fine_dust_fraction * 0.95);
-    let opal_tint = mix(vec3<f32>(0.98, 0.86, 0.64), vec3<f32>(1.04, 0.95, 0.78), ring.ice_fraction);
-    let forward_glow = opal_tint * hg_forward * forward_trans * shadow_factor;
+    // 1. Stage 4: Cassini Dual-Lobe High-Phase Forward-Scattering Mie Halo
+    // Tight micron-dust diffraction spike (g = 0.88) + broader icy-grain forward halo (g = 0.56).
+    // Causes dusty ringlets (F-ring, Encke/Keeler wakes, Roche dust) to invert contrast and blaze when backlit!
+    let gf_tight = 0.88;
+    let gf_tight2 = gf_tight * gf_tight;
+    let denom_tight = max(1.0 + gf_tight2 - 2.0 * gf_tight * cos_phase, 2e-3);
+    let hg_tight = ((1.0 - gf_tight2) / (denom_tight * sqrt(denom_tight))) * 0.055;
+
+    let gf_broad = 0.56;
+    let gf_broad2 = gf_broad * gf_broad;
+    let denom_broad = max(1.0 + gf_broad2 - 2.0 * gf_broad * cos_phase, 2e-3);
+    let hg_broad = ((1.0 - gf_broad2) / (denom_broad * sqrt(denom_broad))) * 0.12;
+
+    let forward_trans = exp(-tau * 0.42) * (0.28 + fine_dust_fraction * 1.45);
+    let opal_tint = mix(
+        vec3<f32>(1.04, 0.86, 0.58),
+        vec3<f32>(0.96, 1.02, 1.12),
+        clamp(fine_dust_fraction * 0.65 + ring.ice_fraction * 0.35, 0.0, 1.0),
+    );
+    let forward_glow = opal_tint * (hg_tight * (0.45 + fine_dust_fraction * 1.65) + hg_broad) * forward_trans * shadow_factor;
 
     // 2. Seeliger-Hapke Coherent Backscatter Opposition Surge (cos_phase -> -1)
     let back_align = max(-cos_phase, 0.0);
@@ -308,18 +357,24 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let same_side = (view_elev * star_dir.y) >= -0.02;
     let unlit_trans = mix(exp(-tau * 0.95) * 0.72 + 0.24, 1.0, select(0.0, 1.0, same_side));
 
+    // 4. Stage 4: Host Planetshine (subtle warm light reflected from the giant's lit hemisphere onto inner rings)
+    let radial_dir_local = normalize(vec3<f32>(local_uv.x, 0.0, local_uv.y));
+    let lit_hemi = clamp(dot(radial_dir_local, star_dir) * 0.5 + 0.5, 0.0, 1.0);
+    let planetshine_falloff = clamp(0.18 / max(dist * dist, 0.18), 0.0, 1.0);
+    let planetshine_rgb = base_albedo * vec3<f32>(1.02, 0.92, 0.76) * (0.048 * lit_hemi * planetshine_falloff);
+
     let sun_elev = abs(star_dir.y);
     let sun_elev_illum = mix(0.42, 0.96, smoothstep(0.02, 0.34, sun_elev));
     let ring_illumination = sun_elev_illum * opposition_surge * unlit_trans;
 
     // Slant optical depth boosts apparent alpha at grazing view angles (1 / |sin(elevation)|)
     let slant_boost = clamp(1.0 / max(abs(view_elev), 0.28), 1.0, 2.5);
-    let alpha = clamp((1.0 - exp(-tau * slant_boost * 1.65)) + length(forward_glow) * 0.30, 0.0, 0.96);
+    let alpha = clamp((1.0 - exp(-tau * slant_boost * 1.65)) + length(forward_glow) * 0.34, 0.0, 0.96);
 
     if (alpha < 0.008) {
         discard;
     }
 
-    let shaded_color = base_albedo * lit_mult * ring_illumination + forward_glow;
+    let shaded_color = base_albedo * lit_mult * ring_illumination + forward_glow + planetshine_rgb;
     return vec4<f32>(shaded_color, alpha);
 }

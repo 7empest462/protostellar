@@ -19,6 +19,107 @@ struct RingVisualGeometry {
     star_dir_world: Vec3,
     planet_radius_ratio: f32,
     planet_oblateness: f32,
+    shepherd_gap_radii: Vec4,
+    shepherd_gap_widths: Vec4,
+    shepherd_moon_azimuths: Vec4,
+}
+
+/// Projects orbiting moons into normalized ring radius `u`, Hill-sphere gap half-width, and
+/// live orbital azimuth `phi_m` (in radians in the host planet's local equatorial ring frame),
+/// merging with any static resonance gap slots in `ring_sys`.
+#[must_use]
+pub fn compute_live_shepherd_moon_slots(
+    ring_sys: &PlanetaryRingSystem,
+    planet_pos: Vec3,
+    planet_rot: Quat,
+    planet_vis_radius: f32,
+    ring_outer_scale: f32,
+    inner_ratio_mesh: f32,
+    planet_mass: f64,
+    moons: &[(Vec3, f64)],
+) -> (Vec4, Vec4, Vec4) {
+    let mut radii = [0.0_f32; 4];
+    let mut widths = [0.0_f32; 4];
+    let mut azimuths = [999.0_f32; 4];
+    let mut count = 0_usize;
+
+    let outer_world_r = (planet_vis_radius * ring_outer_scale * 0.5).max(1e-7);
+    let inv_rot = planet_rot.inverse();
+    let span = (1.0 - inner_ratio_mesh).max(0.05);
+
+    let mut live_candidates: Vec<(f32, f32, f32, f64)> = Vec::new();
+    for &(moon_pos, moon_mass) in moons {
+        let local_rel = inv_rot * (moon_pos - planet_pos);
+        let r_eq = Vec2::new(local_rel.x, local_rel.z).length();
+        let r_norm = r_eq / outer_world_r;
+        // Include moons embedded inside or immediately bordering the ring plane
+        if r_norm > inner_ratio_mesh * 0.96
+            && r_norm < 1.03
+            && local_rel.y.abs() < outer_world_r * 0.25
+        {
+            let u = ((r_norm - inner_ratio_mesh) / span).clamp(0.03, 0.97);
+            let mass_ratio = (moon_mass / planet_mass.max(1e-12)).clamp(1e-11, 0.05);
+            let hill_frac = (mass_ratio / 3.0).cbrt() as f32;
+            let gap_hw = (hill_frac * r_norm * 2.6 / span).clamp(0.0055, 0.042);
+            let az = local_rel.z.atan2(local_rel.x);
+            live_candidates.push((u, gap_hw, az, moon_mass));
+        }
+    }
+    live_candidates.sort_by(|a, b| b.3.total_cmp(&a.3));
+
+    for (u, hw, az, _) in live_candidates.into_iter().take(4) {
+        if let (Some(r_slot), Some(w_slot), Some(a_slot)) = (
+            radii.get_mut(count),
+            widths.get_mut(count),
+            azimuths.get_mut(count),
+        ) {
+            *r_slot = u;
+            *w_slot = hw;
+            *a_slot = az;
+            count += 1;
+        }
+    }
+
+    // Fill remaining slots with static Lindblad / shepherd resonance gaps from PlanetaryRingSystem
+    for i in 0..4 {
+        if count >= 4 {
+            break;
+        }
+        let static_r = ring_sys
+            .shepherd_gap_radii_norm
+            .get(i)
+            .copied()
+            .unwrap_or(0.0);
+        let static_w = ring_sys
+            .shepherd_gap_widths_norm
+            .get(i)
+            .copied()
+            .unwrap_or(0.0);
+        if static_r > 0.02 && static_w > 0.001 {
+            let overlaps = radii
+                .iter()
+                .take(count)
+                .any(|&r| (r - static_r).abs() < 0.035);
+            if !overlaps
+                && let (Some(r_slot), Some(w_slot), Some(a_slot)) = (
+                    radii.get_mut(count),
+                    widths.get_mut(count),
+                    azimuths.get_mut(count),
+                )
+            {
+                *r_slot = static_r;
+                *w_slot = static_w;
+                *a_slot = 999.0;
+                count += 1;
+            }
+        }
+    }
+
+    (
+        Vec4::from_array(radii),
+        Vec4::from_array(widths),
+        Vec4::from_array(azimuths),
+    )
 }
 
 #[allow(clippy::too_many_arguments, reason = "Planetary ring geometry helper")]
@@ -105,6 +206,16 @@ fn compute_ring_geometry(
         0.0
     };
 
+    let (shepherd_gap_radii, shepherd_gap_widths, shepherd_moon_azimuths) = if is_star {
+        (Vec4::ZERO, Vec4::ZERO, Vec4::splat(999.0))
+    } else {
+        (
+            Vec4::from_array(ring_sys.shepherd_gap_radii_norm),
+            Vec4::from_array(ring_sys.shepherd_gap_widths_norm),
+            Vec4::splat(999.0),
+        )
+    };
+
     RingVisualGeometry {
         outer_scale: ring_outer_scale,
         inner_ratio_mesh,
@@ -112,6 +223,9 @@ fn compute_ring_geometry(
         star_dir_world,
         planet_radius_ratio,
         planet_oblateness,
+        shepherd_gap_radii,
+        shepherd_gap_widths,
+        shepherd_moon_azimuths,
     }
 }
 
@@ -167,8 +281,9 @@ fn update_existing_ring_children(
                         geom.star_dir_world.z,
                         geom.planet_oblateness,
                     ),
-                    shepherd_gap_radii: Vec4::from_array(ring_sys.shepherd_gap_radii_norm),
-                    shepherd_gap_widths: Vec4::from_array(ring_sys.shepherd_gap_widths_norm),
+                    shepherd_gap_radii: geom.shepherd_gap_radii,
+                    shepherd_gap_widths: geom.shepherd_gap_widths,
+                    shepherd_moon_azimuths: geom.shepherd_moon_azimuths,
                 };
                 if let Some(mat) = ring_materials.get(&mat_handle.0)
                     && mat.uniforms != target_uniforms
@@ -212,8 +327,9 @@ fn spawn_planetary_ring_child(
                 geom.star_dir_world.z,
                 geom.planet_oblateness,
             ),
-            shepherd_gap_radii: Vec4::from_array(ring_sys.shepherd_gap_radii_norm),
-            shepherd_gap_widths: Vec4::from_array(ring_sys.shepherd_gap_widths_norm),
+            shepherd_gap_radii: geom.shepherd_gap_radii,
+            shepherd_gap_widths: geom.shepherd_gap_widths,
+            shepherd_moon_azimuths: geom.shepherd_moon_azimuths,
         },
     });
 
@@ -261,6 +377,10 @@ pub fn sync_planetary_rings(
         With<VisualBody>,
     >,
     stars_query: Query<(&SimPosition, &CelestialBody)>,
+    moons_query: Query<
+        (&SatelliteOf, &Transform, &Mass),
+        (Without<PlanetaryRingSystem>, Without<VisualRingChild>),
+    >,
     mut ring_children_query: RingChildQuery,
 ) {
     let elapsed_secs = sim_time
@@ -312,7 +432,7 @@ pub fn sync_planetary_rings(
             })
             .unwrap_or(Vec3::ZERO);
 
-        let geom = compute_ring_geometry(
+        let mut geom = compute_ring_geometry(
             body,
             ring_sys,
             radius,
@@ -323,6 +443,28 @@ pub fn sync_planetary_rings(
             planet_trans,
             star_world_pos,
         );
+        if !body.body_type.is_star_or_remnant() {
+            let host_moons: Vec<(Vec3, f64)> = moons_query
+                .iter()
+                .filter(|(sat, _, _)| sat.parent == planet_entity)
+                .map(|(_, m_tf, m_mass)| (m_tf.translation, m_mass.0))
+                .collect();
+            if !host_moons.is_empty() {
+                let (r_v, w_v, az_v) = compute_live_shepherd_moon_slots(
+                    ring_sys,
+                    planet_trans.translation,
+                    planet_trans.rotation,
+                    planet_trans.scale.x,
+                    geom.outer_scale,
+                    geom.inner_ratio_mesh,
+                    opt_mass.map_or(1e-4, |m| m.0),
+                    &host_moons,
+                );
+                geom.shepherd_gap_radii = r_v;
+                geom.shepherd_gap_widths = w_v;
+                geom.shepherd_moon_azimuths = az_v;
+            }
+        }
 
         let found_child = update_existing_ring_children(
             opt_children,
@@ -588,4 +730,46 @@ fn calculate_disk_geometry_and_uniforms(
     };
 
     (target_transform, uniforms)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_live_shepherd_moon_slots_project_radius_hill_width_and_azimuth() {
+        let ring_sys = PlanetaryRingSystem::default();
+        // Host planet at origin, vis_radius = 1.0, outer_scale = 4.0 -> outer_world_r = 2.0, inner_ratio_mesh = 0.5
+        // Moon at (1.5, 0.0, 0.0) -> r_norm = 0.75 -> u = (0.75 - 0.5) / 0.5 = 0.5, azimuth = 0.0
+        let moons = [(Vec3::new(1.5, 0.0, 0.0), 1.0e-10)];
+        let (radii, widths, azimuths) = compute_live_shepherd_moon_slots(
+            &ring_sys,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            1.0,
+            4.0,
+            0.5,
+            3.0e-4,
+            &moons,
+        );
+        assert!(
+            (radii.x - 0.5).abs() < 1e-4,
+            "Expected moon at mid-ring u=0.5, got {}",
+            radii.x
+        );
+        assert!(
+            widths.x >= 0.0055 && widths.x <= 0.042,
+            "Hill gap width out of bounds: {}",
+            widths.x
+        );
+        assert!(
+            azimuths.x.abs() < 1e-4,
+            "Expected moon azimuth near 0 rad, got {}",
+            azimuths.x
+        );
+        assert!(
+            azimuths.y > 100.0,
+            "Unused slot must carry static sentinel azimuth"
+        );
+    }
 }

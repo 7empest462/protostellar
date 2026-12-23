@@ -255,8 +255,8 @@ fn test_all_material_shaders_use_preprocessed_bind_group() {
     }
 
     assert_eq!(
-        checked_wesl_shaders, 17,
-        "Expected 17 non-UI .wesl material shaders (plus sci_fi_panel.wesl = 18 total)"
+        checked_wesl_shaders, 18,
+        "Expected 18 non-UI .wesl material shaders (plus sci_fi_panel.wesl = 19 total)"
     );
     assert_eq!(
         checked_raw_wgsl_shaders, 8,

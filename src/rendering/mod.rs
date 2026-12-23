@@ -51,58 +51,66 @@ impl Plugin for RenderingPlugin {
 }
 
 fn register_rendering_plugins_and_resources(app: &mut App) {
-    app.add_systems(Startup, configure_gpu_clustering)
-        .init_resource::<ImpactShockwavePool>()
-        .init_resource::<crate::simulation::resources::ImpactEjectaPool>()
-        .init_resource::<RocheDebrisPool>()
-        .init_resource::<SupernovaDebrisPool>()
-        .init_resource::<PersistentRemnantPool>()
-        .init_resource::<KilonovaPool>()
-        .init_resource::<TidalDisruptionPool>()
-        .init_resource::<RenderOrigin>()
-        .init_resource::<surface_terrain::SurfaceTerrainState>()
-        .init_resource::<surface_bases::SurfaceColonyBaseState>()
-        .add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
-            RenderOrigin,
-        >::default())
-        .add_plugins((
-            shaders::ProtostellarShadersPlugin,
-            GasCloudPlugin,
-            ParticleSwarmPlugin,
-            MaterialPlugin::<PlanetMaterial>::default(),
-            MaterialPlugin::<AtmosphereMaterial>::default(),
-            MaterialPlugin::<RingMaterial>::default(),
-            MaterialPlugin::<SkyboxMaterial>::default(),
-            MaterialPlugin::<RelativisticJetMaterial>::default(),
-            MaterialPlugin::<CometTailMaterial>::default(),
-            MaterialPlugin::<SupernovaMaterial>::default(),
-            MaterialPlugin::<BlackHoleDiskMaterial>::default(),
-            MaterialPlugin::<RocheStreamMaterial>::default(),
-            MaterialPlugin::<VolumetricNebulaMaterial>::default(),
-            MaterialPlugin::<CircumstellarMaterial>::default(),
-            PostProcessingPlugin,
-        ))
-        .add_plugins(MaterialPlugin::<particle_swarm::ParticleSwarmMaterial>::default())
-        .add_plugins((
-            MaterialPlugin::<MegastructureMaterial>::default(),
-            MaterialPlugin::<PlanetaryShieldMaterial>::default(),
-        ))
-        .add_systems(
-            Startup,
-            (
-                setup_camera,
-                setup_gizmo_configuration,
-                crate::rendering::effects::configure_gravity_well_gizmos,
-                setup_visual_assets,
-                setup_space_environment,
-                crate::rendering::effects::neighbor_sky::spawn_neighbor_sky_star,
-            ),
-        )
-        .init_resource::<crate::rendering::effects::neighbor_sky::NeighborSkyFlare>()
-        .init_gizmo_group::<crate::rendering::effects::GravityWellGizmoGroup>()
-        .init_resource::<crate::rendering::effects::GravityWellOverlayConfig>()
-        .init_resource::<crate::rendering::effects::PhysicsVectorOverlayConfig>()
-        .init_resource::<crate::rendering::effects::ConstellationOverlayConfig>();
+    app.add_systems(
+        Startup,
+        (
+            configure_gpu_clustering,
+            setup_fractured_shard_assets_system,
+        ),
+    )
+    .init_resource::<ImpactShockwavePool>()
+    .init_resource::<crate::simulation::resources::ImpactEjectaPool>()
+    .init_resource::<FracturedShardTracker>()
+    .init_resource::<RocheDebrisPool>()
+    .init_resource::<SupernovaDebrisPool>()
+    .init_resource::<PersistentRemnantPool>()
+    .init_resource::<KilonovaPool>()
+    .init_resource::<TidalDisruptionPool>()
+    .init_resource::<RenderOrigin>()
+    .init_resource::<surface_terrain::SurfaceTerrainState>()
+    .init_resource::<surface_bases::SurfaceColonyBaseState>()
+    .add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
+        RenderOrigin,
+    >::default())
+    .add_plugins((
+        shaders::ProtostellarShadersPlugin,
+        GasCloudPlugin,
+        ParticleSwarmPlugin,
+        MaterialPlugin::<PlanetMaterial>::default(),
+        MaterialPlugin::<AtmosphereMaterial>::default(),
+        MaterialPlugin::<RingMaterial>::default(),
+        MaterialPlugin::<SkyboxMaterial>::default(),
+        MaterialPlugin::<RelativisticJetMaterial>::default(),
+        MaterialPlugin::<CometTailMaterial>::default(),
+        MaterialPlugin::<SupernovaMaterial>::default(),
+        MaterialPlugin::<BlackHoleDiskMaterial>::default(),
+        MaterialPlugin::<RocheStreamMaterial>::default(),
+        MaterialPlugin::<VolumetricNebulaMaterial>::default(),
+        MaterialPlugin::<CircumstellarMaterial>::default(),
+        PostProcessingPlugin,
+    ))
+    .add_plugins(MaterialPlugin::<particle_swarm::ParticleSwarmMaterial>::default())
+    .add_plugins((
+        MaterialPlugin::<MegastructureMaterial>::default(),
+        MaterialPlugin::<PlanetaryShieldMaterial>::default(),
+        MaterialPlugin::<SynestiaVeilMaterial>::default(),
+    ))
+    .add_systems(
+        Startup,
+        (
+            setup_camera,
+            setup_gizmo_configuration,
+            crate::rendering::effects::configure_gravity_well_gizmos,
+            setup_visual_assets,
+            setup_space_environment,
+            crate::rendering::effects::neighbor_sky::spawn_neighbor_sky_star,
+        ),
+    )
+    .init_resource::<crate::rendering::effects::neighbor_sky::NeighborSkyFlare>()
+    .init_gizmo_group::<crate::rendering::effects::GravityWellGizmoGroup>()
+    .init_resource::<crate::rendering::effects::GravityWellOverlayConfig>()
+    .init_resource::<crate::rendering::effects::PhysicsVectorOverlayConfig>()
+    .init_resource::<crate::rendering::effects::ConstellationOverlayConfig>();
 }
 
 fn register_rendering_update_systems(app: &mut App) {
@@ -226,6 +234,8 @@ fn register_rendering_update_systems(app: &mut App) {
                 .after(sync_camera_adaptive_body_scales)
                 .after(crate::simulation::biology::evolve_civilizations_system),
             sync_impact_plume_visuals.after(crate::rendering::effects::update_impact_ejecta),
+            sync_fractured_shards_and_synestia_system
+                .after(crate::rendering::effects::update_impact_ejecta),
             planet_paint_sync::sync_painted_surface_textures_system
                 .after(crate::simulation::geology::handle_surface_brush_events_system),
         ),

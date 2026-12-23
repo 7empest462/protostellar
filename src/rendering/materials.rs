@@ -295,6 +295,8 @@ pub struct RingUniforms {
     pub shepherd_gap_radii: Vec4,
     /// Matching normalized half-widths for each active shepherd-moon gap slot
     pub shepherd_gap_widths: Vec4,
+    /// Stage 4: Live orbital azimuth (radians in local ring plane) for each shepherd-moon slot (`> 100.0` = static resonance)
+    pub shepherd_moon_azimuths: Vec4,
 }
 
 impl Default for RingUniforms {
@@ -310,6 +312,7 @@ impl Default for RingUniforms {
             star_dir_world_and_oblateness: Vec4::new(0.0, 1.0, 0.0, 0.0),
             shepherd_gap_radii: Vec4::ZERO,
             shepherd_gap_widths: Vec4::ZERO,
+            shepherd_moon_azimuths: Vec4::splat(999.0),
         }
     }
 }
