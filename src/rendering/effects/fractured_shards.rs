@@ -20,7 +20,7 @@ use bevy::shader::ShaderRef;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::simulation::components::{CelestialBody, SimPosition, SpinState};
-use crate::simulation::resources::{ImpactEjectaPool, ImpactEjectaRing};
+use crate::simulation::resources::ImpactEjectaPool;
 
 /// Maximum globally active 3D Voronoi collision shards to keep GPU/ECS budgets bounded.
 const MAX_ACTIVE_FRACTURED_SHARDS: usize = 72;
@@ -268,7 +268,9 @@ fn spawn_fractured_shard_burst(
     commands: &mut Commands,
     assets: &FracturedShardAssets,
     std_materials: &mut Assets<StandardMaterial>,
-    ring: &ImpactEjectaRing,
+    primary_entity: Entity,
+    max_timer: f32,
+    impact_dir: Option<Vec3>,
     center: Vec3,
     host_r: f32,
     existing_count: usize,
@@ -279,22 +281,28 @@ fn spawn_fractured_shard_burst(
         return;
     }
 
-    let host_r = host_r.max(0.004);
-    let seed_base = ring.primary_entity.index_u32().wrapping_mul(131);
+    let host_r = host_r.max(1e-6);
+    let seed_base = primary_entity.index_u32().wrapping_mul(131);
 
     for i in 0..to_spawn {
         let s = seed_base.wrapping_add((i as u32) * 19 + 7);
         let az = deterministic_hash(s) * TAU;
         let elev = (deterministic_hash(s + 1) * 2.0 - 1.0) * 0.55;
-        let dir = Vec3::new(az.cos() * elev.cos(), elev.sin(), az.sin() * elev.cos())
+        let raw_dir = Vec3::new(az.cos() * elev.cos(), elev.sin(), az.sin() * elev.cos())
             .normalize_or(Vec3::X);
+        // Bias ejecta cone toward the actual crater impact direction when known
+        let dir = if let Some(imp_d) = impact_dir {
+            (imp_d * 0.68 + raw_dir * 0.72).normalize_or(imp_d)
+        } else {
+            raw_dir
+        };
 
-        let launch_r = host_r * (1.12 + deterministic_hash(s + 2) * 0.45);
+        let launch_r = host_r * (1.06 + deterministic_hash(s + 2) * 0.28);
         let local_offset = dir * launch_r;
-        let speed = host_r * (0.45 + deterministic_hash(s + 3) * 1.15);
+        let speed = host_r * (0.65 + deterministic_hash(s + 3) * 1.65);
         let tang = Vec3::new(-dir.z, 0.15 * (deterministic_hash(s + 4) - 0.5), dir.x)
             .normalize_or(Vec3::Z);
-        let local_velocity = dir * (speed * 0.58) + tang * (speed * 0.65);
+        let local_velocity = dir * (speed * 0.72) + tang * (speed * 0.45);
 
         let spin_axis = Vec3::new(
             deterministic_hash(s + 5) * 2.0 - 1.0,
@@ -302,11 +310,11 @@ fn spawn_fractured_shard_burst(
             deterministic_hash(s + 7) * 2.0 - 1.0,
         )
         .normalize_or(Vec3::Y);
-        let spin_rate = 1.4 + deterministic_hash(s + 8) * 4.2;
-        let base_scale = host_r * (0.045 + deterministic_hash(s + 9) * 0.085);
-        let initial_temp_k = 2400.0 + deterministic_hash(s + 10) * 1800.0;
-        let cooling_tau_s = 1.2 + deterministic_hash(s + 11) * 2.2;
-        let lifetime = (ring.max_timer * 0.92).clamp(4.0, 14.0);
+        let spin_rate = 1.6 + deterministic_hash(s + 8) * 4.4;
+        let base_scale = host_r * (0.055 + deterministic_hash(s + 9) * 0.095);
+        let initial_temp_k = 2600.0 + deterministic_hash(s + 10) * 1800.0;
+        let cooling_tau_s = 1.4 + deterministic_hash(s + 11) * 2.4;
+        let lifetime = (max_timer * 0.92).clamp(4.0, 14.0);
 
         let mesh_handle = assets
             .shard_meshes
@@ -324,7 +332,7 @@ fn spawn_fractured_shard_burst(
 
         commands.spawn((
             FracturedCollisionShard {
-                primary_entity: ring.primary_entity,
+                primary_entity,
                 local_offset,
                 local_velocity,
                 spin_axis,
@@ -345,18 +353,19 @@ fn spawn_fractured_shard_burst(
 }
 
 fn build_synestia_veil_uniforms(
-    ring: &ImpactEjectaRing,
+    timer: f32,
+    max_timer: f32,
     center: Vec3,
     host_r: f32,
     star_dir: Vec3,
     spin_axis: Vec3,
     elapsed_secs: f32,
 ) -> (f32, SynestiaVeilUniforms) {
-    let age = (ring.timer / ring.max_timer.max(0.1)).clamp(0.0, 1.0);
-    let host_r = host_r.max(0.004);
-    let outer_r = host_r * (2.6 + age * 2.8);
-    let inner_ratio = (host_r / outer_r).clamp(0.15, 0.52);
-    let temp_k = compute_shard_blackbody_temp_k(3900.0, ring.timer, 2.2);
+    let age = (timer / max_timer.max(0.1)).clamp(0.0, 1.0);
+    let host_r = host_r.max(1e-6);
+    let outer_r = host_r * (2.2 + age * 2.4);
+    let inner_ratio = (host_r / outer_r).clamp(0.18, 0.55);
+    let temp_k = compute_shard_blackbody_temp_k(3900.0, timer, 2.2);
     let opacity = ((1.0 - age).powf(0.85) * 0.92).clamp(0.0, 1.0);
 
     (
@@ -370,7 +379,18 @@ fn build_synestia_veil_uniforms(
     )
 }
 
-type ActiveImpactMap<'a> = FxHashMap<Entity, (&'a ImpactEjectaRing, Vec3, Vec3, f32)>;
+#[derive(Clone, Copy)]
+struct ActiveImpactState {
+    timer: f32,
+    max_timer: f32,
+    center: Vec3,
+    spin_axis: Vec3,
+    host_r: f32,
+    impact_dir: Option<Vec3>,
+    spawn_synestia: bool,
+}
+
+type ActiveImpactMap = FxHashMap<Entity, ActiveImpactState>;
 
 type ImpactBodyQuery<'w, 's> = Query<
     'w,
@@ -402,7 +422,7 @@ type ActiveShardQuery<'w, 's> = Query<
 fn step_active_fractured_shards(
     commands: &mut Commands,
     dt: f32,
-    active_impacts: &ActiveImpactMap<'_>,
+    active_impacts: &ActiveImpactMap,
     body_q: &ImpactBodyQuery,
     shard_q: &mut ActiveShardQuery,
     std_materials: &mut Assets<StandardMaterial>,
@@ -420,7 +440,7 @@ fn step_active_fractured_shards(
 
         let host_center = active_impacts
             .get(&shard.primary_entity)
-            .map(|(_, c, _, _)| *c)
+            .map(|s| s.center)
             .or_else(|| {
                 body_q
                     .get(shard.primary_entity)
@@ -429,9 +449,9 @@ fn step_active_fractured_shards(
             })
             .unwrap_or(tf.translation - shard.local_offset);
 
-        let r_len = shard.local_offset.length().max(1e-4);
+        let r_len = shard.local_offset.length().max(1e-6);
         let grav_pull =
-            -shard.local_offset / (r_len * r_len * r_len).max(1e-4) * (shard.base_scale * 0.25);
+            -shard.local_offset / (r_len * r_len * r_len).max(1e-12) * (shard.base_scale * 0.18);
         shard.local_velocity += grav_pull * dt;
         let vel = shard.local_velocity;
         shard.local_offset += vel * dt;
@@ -448,7 +468,7 @@ fn step_active_fractured_shards(
         } else {
             1.0
         };
-        tf.scale = Vec3::splat((shard.base_scale * scale_fade).max(1e-6));
+        tf.scale = Vec3::splat((shard.base_scale * scale_fade).max(1e-7));
 
         let temp_k =
             compute_shard_blackbody_temp_k(shard.initial_temp_k, shard.age, shard.cooling_tau_s);
@@ -457,6 +477,58 @@ fn step_active_fractured_shards(
         }
     }
     live_shard_count
+}
+
+fn collect_active_impacts(
+    pool: &ImpactEjectaPool,
+    body_q: &ImpactBodyQuery,
+    origin: crate::rendering::origin::RenderOrigin,
+) -> ActiveImpactMap {
+    let mut active_impacts: ActiveImpactMap = FxHashMap::default();
+    let resolve_host = |ent: Entity, fallback_pos: Vec3| {
+        body_q.get(ent).map_or_else(
+            |_| (origin.shift_vec3(fallback_pos), Vec3::Y, 1e-4),
+            |(tf, opt_spin, _, _)| {
+                let axis =
+                    opt_spin.map_or(Vec3::Y, |s| s.spin_vector.as_vec3().normalize_or(Vec3::Y));
+                (tf.translation, axis, tf.scale.x.max(1e-6))
+            },
+        )
+    };
+    for ring in &pool.rings {
+        let (center, spin_axis, host_r) = resolve_host(ring.primary_entity, ring.primary_pos);
+        active_impacts.insert(
+            ring.primary_entity,
+            ActiveImpactState {
+                timer: ring.timer,
+                max_timer: ring.max_timer,
+                center,
+                spin_axis,
+                host_r,
+                impact_dir: None,
+                spawn_synestia: true,
+            },
+        );
+    }
+    for frag in &pool.fragments {
+        if active_impacts.contains_key(&frag.primary_entity) {
+            continue;
+        }
+        let (center, spin_axis, host_r) = resolve_host(frag.primary_entity, frag.position);
+        active_impacts.insert(
+            frag.primary_entity,
+            ActiveImpactState {
+                timer: frag.age,
+                max_timer: frag.max_age,
+                center,
+                spin_axis,
+                host_r,
+                impact_dir: Some(frag.local_position.normalize_or(Vec3::X)),
+                spawn_synestia: true,
+            },
+        );
+    }
+    active_impacts
 }
 
 /// Synchronizes tumbling 3D Voronoi-fractured collision shards and volumetric post-impact
@@ -500,18 +572,7 @@ pub fn sync_fractured_shards_and_synestia_system(
         .find(|(_, _, b, _)| b.body_type.is_star_or_remnant())
         .map_or(Vec3::ZERO, |(tf, _, _, _)| tf.translation);
 
-    let mut active_impacts: ActiveImpactMap<'_> = FxHashMap::default();
-    for ring in &pool.rings {
-        let (center, spin_axis, host_r) = body_q.get(ring.primary_entity).map_or_else(
-            |_| (origin.shift_vec3(ring.primary_pos), Vec3::Y, 0.015),
-            |(tf, opt_spin, _, _)| {
-                let axis =
-                    opt_spin.map_or(Vec3::Y, |s| s.spin_vector.as_vec3().normalize_or(Vec3::Y));
-                (tf.translation, axis, tf.scale.x.max(0.004))
-            },
-        );
-        active_impacts.insert(ring.primary_entity, (ring, center, spin_axis, host_r));
-    }
+    let active_impacts = collect_active_impacts(&pool, &body_q, origin);
 
     tracker
         .spawned_impacts
@@ -530,18 +591,24 @@ pub fn sync_fractured_shards_and_synestia_system(
     // 2. Update or despawn active volumetric synestia silicate-vapor veils
     let mut existing_veils: FxHashSet<Entity> = FxHashSet::default();
     for (ent, veil, mut tf, mat_handle) in veil_q.iter_mut() {
-        let Some(&(ring, center, spin_axis, host_r)) = active_impacts.get(&veil.primary_entity)
-        else {
+        let Some(&state) = active_impacts.get(&veil.primary_entity) else {
             if let Ok(mut cmd) = commands.get_entity(ent) {
                 cmd.try_despawn();
             }
             continue;
         };
         existing_veils.insert(veil.primary_entity);
-        let star_dir = (star_pos - center).normalize_or(Vec3::X);
-        let (outer_r, uniforms) =
-            build_synestia_veil_uniforms(ring, center, host_r, star_dir, spin_axis, elapsed);
-        tf.translation = center;
+        let star_dir = (star_pos - state.center).normalize_or(Vec3::X);
+        let (outer_r, uniforms) = build_synestia_veil_uniforms(
+            state.timer,
+            state.max_timer,
+            state.center,
+            state.host_r,
+            star_dir,
+            state.spin_axis,
+            elapsed,
+        );
+        tf.translation = state.center;
         tf.scale = Vec3::splat(outer_r);
         if let Some(mut mat) = synestia_materials.get_mut(&mat_handle.0) {
             mat.uniforms = uniforms;
@@ -549,23 +616,32 @@ pub fn sync_fractured_shards_and_synestia_system(
     }
 
     // 3. Spawn new fractured shard bursts & volumetric synestia veils for newly active impacts
-    for (&primary_ent, &(ring, center, spin_axis, host_r)) in &active_impacts {
+    for (&primary_ent, &state) in &active_impacts {
         if tracker.spawned_impacts.insert(primary_ent) {
             spawn_fractured_shard_burst(
                 &mut commands,
                 &assets,
                 &mut std_materials,
-                ring,
-                center,
-                host_r,
+                primary_ent,
+                state.max_timer,
+                state.impact_dir,
+                state.center,
+                state.host_r,
                 live_shard_count,
             );
             live_shard_count += SHARDS_PER_IMPACT;
         }
-        if !existing_veils.contains(&primary_ent) {
-            let star_dir = (star_pos - center).normalize_or(Vec3::X);
-            let (outer_r, uniforms) =
-                build_synestia_veil_uniforms(ring, center, host_r, star_dir, spin_axis, elapsed);
+        if state.spawn_synestia && !existing_veils.contains(&primary_ent) {
+            let star_dir = (star_pos - state.center).normalize_or(Vec3::X);
+            let (outer_r, uniforms) = build_synestia_veil_uniforms(
+                state.timer,
+                state.max_timer,
+                state.center,
+                state.host_r,
+                star_dir,
+                state.spin_axis,
+                elapsed,
+            );
             let mat_handle = synestia_materials.add(SynestiaVeilMaterial { uniforms });
             commands.spawn((
                 SynestiaVeilVisual {
@@ -573,7 +649,7 @@ pub fn sync_fractured_shards_and_synestia_system(
                 },
                 Mesh3d(assets.synestia_sphere_mesh.clone()),
                 MeshMaterial3d(mat_handle),
-                Transform::from_translation(center).with_scale(Vec3::splat(outer_r)),
+                Transform::from_translation(state.center).with_scale(Vec3::splat(outer_r)),
                 NotShadowCaster,
                 NotShadowReceiver,
             ));

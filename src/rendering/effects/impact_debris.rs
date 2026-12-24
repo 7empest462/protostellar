@@ -708,35 +708,17 @@ fn draw_molten_fragments(
         };
         let srgba = col.to_srgba();
 
-        // Bright incandescent leading head bolt along the velocity vector
+        // Short warm incandescent magma spark fleck (no long spiky wireframe needles)
         let vel_dir = frag.local_velocity.normalize_or_zero();
-        let head_len = (frag.radius * 0.45).clamp(1e-7, 0.0025);
-        let head_col = Color::srgba(
-            (srgba.red * 1.15).min(1.0),
-            (srgba.green * 1.15 + 0.12).min(1.0),
-            (srgba.blue * 1.15 + 0.20).min(1.0),
-            srgba.alpha,
-        );
-        gizmos.line(pos + vel_dir * head_len, pos, head_col);
-
-        let t_col1 = Color::srgba(srgba.red, srgba.green, srgba.blue, srgba.alpha * 0.85);
-        let t_col2 = Color::srgba(
-            srgba.red * 0.9,
-            srgba.green * 0.65,
-            srgba.blue * 0.4,
-            srgba.alpha * 0.48,
-        );
-        let t_col3 = Color::srgba(
-            srgba.red * 0.75,
-            srgba.green * 0.4,
-            srgba.blue * 0.2,
-            srgba.alpha * 0.20,
-        );
-
-        gizmos.line(pos, t0, col);
-        gizmos.line(t0, t1, t_col1);
-        gizmos.line(t1, t2, t_col2);
-        gizmos.line(t2, t3, t_col3);
+        let spark_len = (frag.radius * 0.16).clamp(1e-7, 0.0006);
+        let warm_r = srgba.red.max(0.95);
+        let warm_g = (srgba.green * 0.58).clamp(0.18, 0.72);
+        let warm_b = (srgba.blue * 0.16).clamp(0.02, 0.22);
+        let spark_col = Color::srgba(warm_r, warm_g, warm_b, srgba.alpha * 0.72);
+        let tail_col = Color::srgba(warm_r * 0.8, warm_g * 0.35, 0.02, srgba.alpha * 0.25);
+        gizmos.line(pos + vel_dir * spark_len, pos, spark_col);
+        gizmos.line(pos, pos - vel_dir * (spark_len * 1.4), tail_col);
+        let _ = (t0, t1, t2, t3);
     }
 }
 
