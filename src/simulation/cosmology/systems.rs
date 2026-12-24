@@ -22,6 +22,16 @@ use super::types::{
     SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
 };
 
+/// Main-sequence stellar radius in AU from mass (`R ≈ R☉ · M^0.8`, true physical scale).
+fn main_sequence_radius_au(mass_solar: f64) -> f64 {
+    0.004_65 * mass_solar.max(0.08).powf(0.8)
+}
+
+/// Schwarzschild radius in AU (`2GM/c² ≈ 2.95 km · M/M☉`), true physical scale.
+fn schwarzschild_radius_au(mass_solar: f64) -> f64 {
+    1.97e-8 * mass_solar.max(1.0)
+}
+
 fn halo_render_position(node: &CosmologyHaloNode, universe_visual_radius: f64) -> DVec3 {
     let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(0.01, 8.0);
     node.comoving_pos * scale
@@ -76,19 +86,17 @@ fn spawn_protogalactic_orbit_stars(
         };
         let pos = host_pos + protogalactic_star_offset(&orbit);
         let is_hot_ob = !(k + node_id).is_multiple_of(3);
-        let (body_type, temp, mass_s, radius_u) = if is_hot_ob {
+        let (body_type, temp, mass_s) = if is_hot_ob {
             (
                 BodyType::MainSequenceStar,
                 22_000.0 + f64::from((k * 5) % 4) * 5_500.0,
                 14.0 + f64::from(k) * 2.5,
-                4.2 + frac * 2.0,
             )
         } else {
             (
                 BodyType::MainSequenceStar,
                 6_800.0 + f64::from((k * 3) % 4) * 1_400.0,
                 2.2 + f64::from(k) * 0.6,
-                3.4 + frac * 1.4,
             )
         };
         commands.spawn((
@@ -100,7 +108,7 @@ fn spawn_protogalactic_orbit_stars(
             SimPosition(pos),
             SimVelocity(DVec3::ZERO),
             SimAcceleration::default(),
-            Radius(radius_u),
+            Radius(main_sequence_radius_au(mass_s)),
             Temperature(temp),
             Luminosity(2.5e3 * (mass_s / 5.0)),
             Composition::pure_hydrogen(),
@@ -203,7 +211,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(12.0),
+                    Radius(schwarzschild_radius_au(mass_s)),
                     Temperature(12_000.0),
                     Luminosity(4.0e4),
                     Composition::pure_hydrogen(),
@@ -233,7 +241,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(12.0),
+                    Radius(main_sequence_radius_au(mass_s) * 1.8),
                     Temperature(85_000.0),
                     Luminosity(1.2e6 * (mass_s / 100.0)),
                     Composition::pure_hydrogen(),
@@ -272,7 +280,7 @@ fn spawn_cosmology_node_entity(
                     SimPosition(pos),
                     SimVelocity(vel),
                     SimAcceleration::default(),
-                    Radius(16.0),
+                    Radius(schwarzschild_radius_au(mass_s)),
                     Temperature(22_000.0),
                     Luminosity(2.5e5),
                     Composition::pure_hydrogen(),

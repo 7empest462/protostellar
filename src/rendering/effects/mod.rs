@@ -1,6 +1,7 @@
 mod body_gizmos;
 pub mod civilizations;
 pub mod constellations;
+pub mod cosmology_markers;
 pub mod dark_matter;
 pub mod elevator_shadow;
 pub mod fractured_shards;
@@ -31,6 +32,7 @@ pub mod volcanism;
 
 pub use civilizations::*;
 pub use constellations::*;
+pub use cosmology_markers::draw_cosmology_markers_system;
 pub use dark_matter::{draw_cosmic_web_overlay_system, draw_dark_matter_halos};
 pub use fractured_shards::*;
 pub use gravity_well::*;
