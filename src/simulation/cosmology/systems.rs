@@ -23,7 +23,7 @@ use super::types::{
 };
 
 fn halo_render_position(node: &CosmologyHaloNode, universe_visual_radius: f64) -> DVec3 {
-    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(0.01, 3.6);
+    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(0.01, 8.0);
     node.comoving_pos * scale
 }
 

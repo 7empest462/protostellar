@@ -63,15 +63,25 @@ pub fn setup_space_environment(
     info!("🌌 setup_space_environment: Procedural Celestial Skybox spawned (1,000,000 AU)");
 }
 
-/// Keeps the celestial sphere locked to the camera position so the viewer is always at the center,
-/// completely eliminating depth clipping and artificial parallax.
+/// Keeps the celestial sphere locked to the camera position and dynamically scaled beyond the
+/// camera's orbital radius so the viewer is always at the center with zero depth clipping or
+/// icosphere-facet occlusion at extreme cosmological zoom-out distances.
 pub fn sync_skybox_to_camera(
-    camera_query: Query<&Transform, (With<Camera3d>, Without<CelestialSkybox>)>,
+    camera_query: Query<
+        (
+            &Transform,
+            Option<&crate::rendering::camera::PanOrbitCamera>,
+        ),
+        (With<Camera3d>, Without<CelestialSkybox>),
+    >,
     mut skybox_query: Query<&mut Transform, With<CelestialSkybox>>,
 ) {
-    if let Ok(camera_tf) = camera_query.single() {
+    if let Ok((camera_tf, opt_orbit)) = camera_query.single() {
+        let cam_dist = opt_orbit.map_or(0.0, |c| c.radius);
+        let scale_factor = ((cam_dist * 8.0) / 1_000_000.0).max(1.0);
         for mut skybox_tf in skybox_query.iter_mut() {
             skybox_tf.translation = camera_tf.translation;
+            skybox_tf.scale = Vec3::splat(scale_factor);
         }
     }
 }

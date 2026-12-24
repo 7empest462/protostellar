@@ -290,3 +290,30 @@ fn test_builder_click_spawn_inclined_plane_and_above_horizon_fallback() {
         false,
     );
 }
+
+#[test]
+fn cosmological_scale_bar_reports_true_proper_mly_and_gly() {
+    use protostellar::rendering::capture::compute_cosmological_scale_bar;
+
+    // At z = 8.5 (Little Red Dot era, a = 1/9.5 ~ 0.1053), 200 cMpc box is ~68.7 Mly proper
+    let (lrd_label, lrd_ly) = compute_cosmological_scale_bar(120_000.0, 100_000.0, 1.0 / 9.5);
+    assert!(
+        lrd_label.ends_with("Mly"),
+        "Expected Mly scale bar at z=8.5, got {lrd_label}"
+    );
+    assert!(
+        lrd_ly > 1.0e6 && lrd_ly < 5.0e7,
+        "Expected tens of Mly scale bar, got {lrd_ly}"
+    );
+
+    // At dark-energy late expansion (a = 3.0), 200 cMpc box is ~1.96 Gly proper
+    let (late_label, late_ly) = compute_cosmological_scale_bar(500_000.0, 400_000.0, 3.0);
+    assert!(
+        late_label.ends_with("Mly") || late_label.ends_with("Gly"),
+        "Expected Mly/Gly scale bar at a=3.0, got {late_label}"
+    );
+    assert!(
+        late_ly > 1.0e8,
+        "Expected >100 Mly scale bar, got {late_ly}"
+    );
+}

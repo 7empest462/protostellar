@@ -275,23 +275,23 @@ pub fn compute_universe_visual_expansion(
         return (r, flash);
     }
 
-    // 1. Singularity & Slow-Roll Inflation Explosion (-36 -> -31.8): 15 -> 11,000 units
+    // 1. Singularity & Slow-Roll Inflation Explosion (-36 -> -31.8): 15 -> 12,000 units
     let radius = if log10_sec < -31.8 {
         let u = ((log10_sec + 36.0) / 4.2).clamp(0.0, 1.0);
-        15.0 + 10_985.0 * u.powf(2.4)
+        15.0 + 11_985.0 * u.powf(2.4)
     } else if log10_sec < 13.1 {
-        // 2. Radiation & BAO Plasma Expansion (-31.8 -> Recombination): 11,000 -> 28,000 units
+        // 2. Radiation & BAO Plasma Expansion (-31.8 -> Recombination): 12,000 -> 36,000 units
         let u = ((log10_sec + 31.8) / 44.9).clamp(0.0, 1.0);
-        11_000.0 + 17_000.0 * u.sqrt()
+        12_000.0 + 24_000.0 * u.sqrt()
     } else if log10_sec < 17.28 {
-        // 3. Post-Recombination Hubble Expansion (Dark Ages -> LRDs -> Cosmic Noon): 28,000 -> 75,000 units
+        // 3. Post-Recombination Hubble Expansion (Dark Ages -> LRDs -> Cosmic Noon): 36,000 -> 120,000 units
         // Galaxies continue separating smoothly throughout the late era as a(t) grows!
         let u = ((log10_sec - 13.1) / 4.18).clamp(0.0, 1.0);
-        28_000.0 + 47_000.0 * u.powf(1.25)
+        36_000.0 + 84_000.0 * u.powf(1.25)
     } else {
-        // 4. Endless Dark-Energy Sandbox Expansion (> 6 Gyr): continues stretching smoothly
-        let extra = ((log10_sec - 17.28) * 32_000.0).clamp(0.0, 180_000.0);
-        75_000.0 + extra
+        // 4. Endless Dark-Energy Sandbox Expansion (> 6 Gyr): continues stretching across hundreds of thousands of units
+        let extra = ((log10_sec - 17.28) * 140_000.0).clamp(0.0, 400_000.0);
+        120_000.0 + extra
     };
 
     // Blinding detonation flash peaks right at Singularity & Inflation reheating, fading smoothly

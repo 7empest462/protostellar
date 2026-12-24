@@ -449,8 +449,12 @@ impl Material for SkyboxMaterial {
         _layout: &bevy::mesh::MeshVertexBufferLayoutRef,
         _key: bevy::pbr::MaterialPipelineKey<Self>,
     ) -> Result<(), bevy::render::render_resource::SpecializedMeshPipelineError> {
-        // Double-sided / inside rendering on celestial sphere
+        // Double-sided / inside rendering on celestial sphere; never write depth so
+        // distant volumetric objects (e.g. Big Bang universe) are never occluded by skybox facets.
         descriptor.primitive.cull_mode = None;
+        if let Some(depth_stencil) = descriptor.depth_stencil.as_mut() {
+            depth_stencil.depth_write_enabled = Some(false);
+        }
         Ok(())
     }
 }

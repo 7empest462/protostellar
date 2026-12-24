@@ -102,12 +102,31 @@ pub fn format_cosmology_telemetry(state: &CosmologyState, config: &CosmologyConf
         "—".to_string()
     };
 
-    let mut out = String::with_capacity(420);
+    let proper_mpc =
+        crate::simulation::cosmology::COSMOLOGY_BOX_SIZE_CMPC * state.scale_factor.max(1e-30);
+    let proper_ly = proper_mpc * crate::rendering::capture::LIGHT_YEARS_PER_MPC;
+    let proper_size_str = if proper_ly >= 1.0e9 {
+        format!("{:.2} Gly ({proper_mpc:.0} Mpc)", proper_ly / 1.0e9)
+    } else if proper_ly >= 1.0e6 {
+        format!("{:.1} Mly ({proper_mpc:.1} Mpc)", proper_ly / 1.0e6)
+    } else if proper_ly >= 1.0e3 {
+        format!("{:.1} kly", proper_ly / 1.0e3)
+    } else if proper_ly >= 0.01 {
+        format!("{proper_ly:.2} ly")
+    } else {
+        format!("{proper_ly:.2e} ly")
+    };
+
+    let mut out = String::with_capacity(480);
     let _ = writeln!(out, "EPOCH: {}", state.epoch.label());
     let _ = writeln!(
         out,
         "t = {t_str} | z = {z_str} | a = {:.3e} | H = {:.1} km/s/Mpc",
         state.scale_factor, state.hubble_km_s_mpc
+    );
+    let _ = writeln!(
+        out,
+        "Proper Domain: {proper_size_str} | Comoving: 652 Mly (200 cMpc)"
     );
     let _ = writeln!(
         out,
@@ -583,7 +602,7 @@ pub fn handle_cosmology_panel_interactions_system(
                 cam.target_entity = None;
                 cam.target_focus = Vec3::ZERO;
                 cam.target_radius =
-                    ((state.universe_visual_radius as f32) * 1.48).clamp(1_600.0, 135_000.0);
+                    ((state.universe_visual_radius as f32) * 1.48).clamp(1_600.0, 780_000.0);
             }
         } else if let Some(&(ent, _)) = pois.get((btn.0 - 1) as usize) {
             player_state.selected_entity = Some(ent);
