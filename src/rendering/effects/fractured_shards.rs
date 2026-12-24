@@ -20,12 +20,12 @@ use bevy::shader::ShaderRef;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::simulation::components::{CelestialBody, SimPosition, SpinState};
-use crate::simulation::resources::ImpactEjectaPool;
+use crate::simulation::resources::{ImpactEjectaPool, TimeWarp};
 
 /// Maximum globally active 3D Voronoi collision shards to keep GPU/ECS budgets bounded.
-const MAX_ACTIVE_FRACTURED_SHARDS: usize = 72;
+const MAX_ACTIVE_FRACTURED_SHARDS: usize = 96;
 /// Number of tumbling 3D Voronoi shards spawned per planetary impact event.
-const SHARDS_PER_IMPACT: usize = 16;
+const SHARDS_PER_IMPACT: usize = 28;
 
 /// Uniform buffer for the 3D volumetric toroidal post-impact synestia / silicate-vapor veil shader.
 #[derive(Clone, ShaderType, Debug, PartialEq)]
@@ -69,7 +69,9 @@ impl Material for SynestiaVeilMaterial {
         _layout: &bevy::mesh::MeshVertexBufferLayoutRef,
         _key: bevy::pbr::MaterialPipelineKey<Self>,
     ) -> Result<(), bevy::render::render_resource::SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = None;
+        // Render back faces only so each pixel raymarches the bounding volume exactly once
+        // (avoids double-rendering front+back faces and still works when camera is inside).
+        descriptor.primitive.cull_mode = Some(bevy::render::render_resource::Face::Front);
         if let Some(depth_stencil) = descriptor.depth_stencil.as_mut() {
             depth_stencil.depth_write_enabled = Some(false);
         }
@@ -297,9 +299,9 @@ fn spawn_fractured_shard_burst(
             raw_dir
         };
 
-        let launch_r = host_r * (1.06 + deterministic_hash(s + 2) * 0.28);
+        let launch_r = host_r * (1.08 + deterministic_hash(s + 2) * 0.34);
         let local_offset = dir * launch_r;
-        let speed = host_r * (0.65 + deterministic_hash(s + 3) * 1.65);
+        let speed = host_r * (0.55 + deterministic_hash(s + 3) * 1.35);
         let tang = Vec3::new(-dir.z, 0.15 * (deterministic_hash(s + 4) - 0.5), dir.x)
             .normalize_or(Vec3::Z);
         let local_velocity = dir * (speed * 0.72) + tang * (speed * 0.45);
@@ -311,7 +313,7 @@ fn spawn_fractured_shard_burst(
         )
         .normalize_or(Vec3::Y);
         let spin_rate = 1.6 + deterministic_hash(s + 8) * 4.4;
-        let base_scale = host_r * (0.055 + deterministic_hash(s + 9) * 0.095);
+        let base_scale = host_r * (0.035 + deterministic_hash(s + 9) * 0.085);
         let initial_temp_k = 2600.0 + deterministic_hash(s + 10) * 1800.0;
         let cooling_tau_s = 1.4 + deterministic_hash(s + 11) * 2.4;
         let lifetime = (max_timer * 0.92).clamp(4.0, 14.0);
@@ -359,22 +361,23 @@ fn build_synestia_veil_uniforms(
     host_r: f32,
     star_dir: Vec3,
     spin_axis: Vec3,
-    elapsed_secs: f32,
 ) -> (f32, SynestiaVeilUniforms) {
     let age = (timer / max_timer.max(0.1)).clamp(0.0, 1.0);
     let host_r = host_r.max(1e-6);
-    let outer_r = host_r * (2.2 + age * 2.4);
+    let outer_r = host_r * (2.3 + age * 2.5);
     let inner_ratio = (host_r / outer_r).clamp(0.18, 0.55);
     let temp_k = compute_shard_blackbody_temp_k(3900.0, timer, 2.2);
-    let opacity = ((1.0 - age).powf(0.85) * 0.92).clamp(0.0, 1.0);
+    let opacity = ((1.0 - age).powf(0.85) * 0.90).clamp(0.0, 1.0);
 
     (
         outer_r,
         SynestiaVeilUniforms {
             center_and_radius: Vec4::new(center.x, center.y, center.z, outer_r),
-            state_params: Vec4::new(age, temp_k, elapsed_secs, opacity),
+            // Use the impact's own bounded timer (0..max_timer) rather than unbounded session time
+            // so Keplerian differential shear winds smoothly without high-frequency stripe aliasing.
+            state_params: Vec4::new(age, temp_k, timer, opacity),
             star_dir_and_inner: Vec4::new(star_dir.x, star_dir.y, star_dir.z, inner_ratio),
-            spin_axis_and_flat: Vec4::new(spin_axis.x, spin_axis.y, spin_axis.z, 0.44),
+            spin_axis_and_flat: Vec4::new(spin_axis.x, spin_axis.y, spin_axis.z, 0.48),
         },
     )
 }
@@ -438,29 +441,32 @@ fn step_active_fractured_shards(
         }
         live_shard_count += 1;
 
-        let host_center = active_impacts
+        let (host_center, host_r) = active_impacts
             .get(&shard.primary_entity)
-            .map(|s| s.center)
+            .map(|s| (s.center, s.host_r))
             .or_else(|| {
                 body_q
                     .get(shard.primary_entity)
                     .ok()
-                    .map(|(t, _, _, _)| t.translation)
+                    .map(|(t, _, _, _)| (t.translation, t.scale.x.max(1e-6)))
             })
-            .unwrap_or(tf.translation - shard.local_offset);
+            .unwrap_or((tf.translation - shard.local_offset, shard.base_scale * 12.0));
 
-        let r_len = shard.local_offset.length().max(1e-6);
-        let grav_pull =
-            -shard.local_offset / (r_len * r_len * r_len).max(1e-12) * (shard.base_scale * 0.18);
-        shard.local_velocity += grav_pull * dt;
-        let vel = shard.local_velocity;
-        shard.local_offset += vel * dt;
+        if dt > 0.0 {
+            let r_len = shard.local_offset.length().max(host_r * 0.5);
+            let mu_eff = 2.4_f32 * 2.4_f32 * host_r * host_r * host_r;
+            let grav_pull = -shard.local_offset / (r_len * r_len * r_len).max(1e-24) * mu_eff;
+            shard.local_velocity += grav_pull * dt;
+            let vel = shard.local_velocity;
+            shard.local_offset += vel * dt;
+
+            tf.rotate_axis(
+                Dir3::new(shard.spin_axis).unwrap_or(Dir3::Y),
+                shard.spin_rate * dt,
+            );
+        }
 
         tf.translation = host_center + shard.local_offset;
-        tf.rotate_axis(
-            Dir3::new(shard.spin_axis).unwrap_or(Dir3::Y),
-            shard.spin_rate * dt,
-        );
 
         let life_frac = (shard.age / shard.lifetime.max(0.1)).clamp(0.0, 1.0);
         let scale_fade = if life_frac > 0.78 {
@@ -541,6 +547,7 @@ fn collect_active_impacts(
 pub fn sync_fractured_shards_and_synestia_system(
     mut commands: Commands,
     time: Res<Time>,
+    time_warp: Option<Res<TimeWarp>>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     ejecta_pool: Option<Res<ImpactEjectaPool>>,
     shard_assets: Option<Res<FracturedShardAssets>>,
@@ -562,8 +569,14 @@ pub fn sync_fractured_shards_and_synestia_system(
     let (Some(pool), Some(assets)) = (ejecta_pool, shard_assets) else {
         return;
     };
-    let dt = time.delta_secs().clamp(0.0, 0.05);
-    let elapsed = time.elapsed_secs();
+    let is_paused = time_warp
+        .as_ref()
+        .is_some_and(|w| w.is_paused && !w.step_once);
+    let dt = if is_paused {
+        0.0
+    } else {
+        time.delta_secs().clamp(0.0, 0.05)
+    };
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
 
     // Locate nearest star in render coordinates for illuminating outer cooling silicate smoke
@@ -606,7 +619,6 @@ pub fn sync_fractured_shards_and_synestia_system(
             state.host_r,
             star_dir,
             state.spin_axis,
-            elapsed,
         );
         tf.translation = state.center;
         tf.scale = Vec3::splat(outer_r);
@@ -640,7 +652,6 @@ pub fn sync_fractured_shards_and_synestia_system(
                 state.host_r,
                 star_dir,
                 state.spin_axis,
-                elapsed,
             );
             let mat_handle = synestia_materials.add(SynestiaVeilMaterial { uniforms });
             commands.spawn((

@@ -184,7 +184,7 @@ fn spawn_ballistic_ejecta_fountain(
             initial_temperature: temp,
             temperature: temp,
             cooling_rate: 0.42 + ((i as f32 * 0.5).sin() * 0.5 + 0.5) * 0.28,
-            radius: (r_surf * (0.024 + size_frac * 0.034)).clamp(0.0002, 0.012),
+            radius: (r_surf * (0.024 + size_frac * 0.034)).clamp(1e-7, 0.012),
             mass: total_ejecta_mass / f64::from(n_spawn.max(1) as u32),
             primary_entity: p_ent,
             age: 0.0,
@@ -491,7 +491,7 @@ fn collect_collision_bounce_ejecta(
                 initial_temperature: temp,
                 temperature: temp,
                 cooling_rate: 0.38,
-                radius: (r_surf * 0.025).clamp(0.0002, 0.008),
+                radius: (r_surf * 0.025).clamp(1e-7, 0.008),
                 mass: 1e-10,
                 primary_entity: ev.entity1,
                 age: 0.0,
@@ -653,75 +653,6 @@ pub fn update_impact_ejecta(
     step_ejecta_simulation(&mut ejecta_pool, dt_secs, &bodies_query);
 }
 
-/// Draws individual 3D incandescent fragments as glowing ballistic streaks with trailing molten streamers
-/// (using zero wireframe gizmo spheres so no circular wire cages / "ball of string" ever appear).
-fn draw_molten_fragments(
-    gizmos: &mut Gizmos,
-    fragments: &[MoltenDebrisFragment],
-    transforms_query: &Query<&Transform>,
-    origin: crate::rendering::origin::RenderOrigin,
-) {
-    let mut cached_ent = Entity::PLACEHOLDER;
-    let mut p_center = Vec3::ZERO;
-    let mut has_center = false;
-
-    for frag in fragments {
-        if frag.primary_entity != cached_ent {
-            cached_ent = frag.primary_entity;
-            if let Ok(tf) = transforms_query.get(cached_ent) {
-                p_center = tf.translation;
-                has_center = true;
-            } else {
-                has_center = false;
-            }
-        }
-
-        let (pos, t0, t1, t2, t3) = if has_center {
-            (
-                p_center + frag.local_position,
-                p_center + frag.local_trail[0],
-                p_center + frag.local_trail[1],
-                p_center + frag.local_trail[2],
-                p_center + frag.local_trail[3],
-            )
-        } else {
-            (
-                origin.shift_vec3(frag.position),
-                origin.shift_vec3(frag.trail[0]),
-                origin.shift_vec3(frag.trail[1]),
-                origin.shift_vec3(frag.trail[2]),
-                origin.shift_vec3(frag.trail[3]),
-            )
-        };
-
-        let col = if let Some(tint) = frag.color_tint {
-            let bb = frag.blackbody_color().to_srgba();
-            let tr = tint.to_srgba();
-            Color::srgba(
-                (bb.red * 0.45 + tr.red * 0.55).min(1.0),
-                (bb.green * 0.45 + tr.green * 0.55).min(1.0),
-                (bb.blue * 0.35 + tr.blue * 0.65).min(1.0),
-                bb.alpha * tr.alpha,
-            )
-        } else {
-            frag.blackbody_color()
-        };
-        let srgba = col.to_srgba();
-
-        // Short warm incandescent magma spark fleck (no long spiky wireframe needles)
-        let vel_dir = frag.local_velocity.normalize_or_zero();
-        let spark_len = (frag.radius * 0.16).clamp(1e-7, 0.0006);
-        let warm_r = srgba.red.max(0.95);
-        let warm_g = (srgba.green * 0.58).clamp(0.18, 0.72);
-        let warm_b = (srgba.blue * 0.16).clamp(0.02, 0.22);
-        let spark_col = Color::srgba(warm_r, warm_g, warm_b, srgba.alpha * 0.72);
-        let tail_col = Color::srgba(warm_r * 0.8, warm_g * 0.35, 0.02, srgba.alpha * 0.25);
-        gizmos.line(pos + vel_dir * spark_len, pos, spark_col);
-        gizmos.line(pos, pos - vel_dir * (spark_len * 1.4), tail_col);
-        let _ = (t0, t1, t2, t3);
-    }
-}
-
 /// Draws coalescing equatorial protolunar rings.
 fn draw_ejecta_rings(
     gizmos: &mut Gizmos,
@@ -785,7 +716,9 @@ fn draw_ejecta_rings(
     }
 }
 
-/// Renders all active molten collision fragments, Keplerian ribbons, and ejecta rings.
+/// Renders active coalescing protolunar ejecta rings (individual 3D collision fragments are
+/// rendered as physical 3D Voronoi-fractured rock/magma shards + volumetric synestia veils
+/// in `fractured_shards.rs`, avoiding wireframe gizmo spikes).
 pub fn draw_impact_ejecta_system(
     mut gizmos: Gizmos,
     ejecta_pool: Option<Res<ImpactEjectaPool>>,
@@ -796,9 +729,6 @@ pub fn draw_impact_ejecta_system(
         return;
     };
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
-    if !pool.fragments.is_empty() {
-        draw_molten_fragments(&mut gizmos, &pool.fragments, &transforms_query, origin);
-    }
     if !pool.rings.is_empty() {
         draw_ejecta_rings(&mut gizmos, &pool.rings, &transforms_query, origin);
     }
