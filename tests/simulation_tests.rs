@@ -86,6 +86,8 @@ mod gmc_promotion;
 mod gpu_and_particles;
 #[path = "simulation_tests/gpu_swarm_tiers.rs"]
 mod gpu_swarm_tiers;
+#[path = "simulation_tests/graphics_and_builder.rs"]
+mod graphics_and_builder;
 #[path = "simulation_tests/habitable_biosphere.rs"]
 mod habitable_biosphere;
 #[path = "simulation_tests/habitable_zone_and_lagrange.rs"]

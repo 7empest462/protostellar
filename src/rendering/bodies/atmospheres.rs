@@ -867,18 +867,3 @@ pub fn sync_planetary_atmospheres(
         );
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_ozone_column_health_couples_to_supernova_depletion() {
-        assert_eq!(compute_effective_ozone_column_health(false, 0.0), 0.0);
-        assert_eq!(compute_effective_ozone_column_health(false, 0.7), 0.0);
-        assert!((compute_effective_ozone_column_health(true, 0.0) - 1.0).abs() < 1e-6);
-        let depleted = compute_effective_ozone_column_health(true, 0.75);
-        assert!((depleted - 0.25).abs() < 1e-6);
-        assert!(compute_effective_ozone_column_health(true, 1.5) >= 0.02);
-    }
-}
