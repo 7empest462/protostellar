@@ -903,50 +903,51 @@ fn handle_timeline_panel_hotkeys(
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_builder_click_spawn_works_for_inclined_planet_focus() {
-        // Mars on an inclined orbit at y = -0.04 AU; render origin centered on Mars
-        let mars_pos = DVec3::new(1.52, -0.04, 0.20);
-        let origin = crate::rendering::origin::RenderOrigin(mars_pos);
-        // Camera hovering slightly above Mars looking down-forward toward Mars
-        let ray = Ray3d::new(
-            Vec3::new(0.0, 0.002, 0.005),
-            Dir3::new(Vec3::new(0.15, -0.35, -0.92).normalize()).unwrap(),
-        );
-        let cam_fwd = Vec3::new(0.0, -0.35, -0.94).normalize();
+    fn assert_builder_click_spawn_near_focus(
+        focus_pos: DVec3,
+        ray_origin: Vec3,
+        ray_dir: Vec3,
+        cam_fwd: Vec3,
+        require_exact_plane_y: bool,
+    ) {
+        let origin = crate::rendering::origin::RenderOrigin(focus_pos);
+        let ray = Ray3d::new(ray_origin, Dir3::new(ray_dir.normalize()).unwrap());
+        let hit = compute_builder_click_spawn_point(ray, cam_fwd.normalize(), focus_pos, origin)
+            .expect("Builder 3D click must resolve a spawn coordinate near focus");
 
-        let hit = compute_builder_click_spawn_point(ray, cam_fwd, mars_pos, origin)
-            .expect("Click near an inclined planet must intersect the planet's orbital plane");
+        if require_exact_plane_y {
+            assert!(
+                (hit.y - focus_pos.y).abs() < 1e-6,
+                "Spawned body must lie in the target's orbital plane (y={}), got {}",
+                focus_pos.y,
+                hit.y
+            );
+        }
         assert!(
-            (hit.y - mars_pos.y).abs() < 1e-6,
-            "Spawned body must lie in Mars's orbital plane (y={}), got {}",
-            mars_pos.y,
-            hit.y
-        );
-        assert!(
-            (hit - mars_pos).length() < 0.02,
-            "Spawned body must appear near Mars where the user clicked, got dist {}",
-            (hit - mars_pos).length()
+            (hit - focus_pos).length() < 0.02,
+            "Spawned body must appear near the focused target, got dist {}",
+            (hit - focus_pos).length()
         );
     }
 
     #[test]
-    fn test_builder_click_spawn_falls_back_when_clicking_above_horizon() {
-        let mars_pos = DVec3::new(1.52, 0.0, 0.0);
-        let origin = crate::rendering::origin::RenderOrigin(mars_pos);
-        // Camera slightly above Mars clicking slightly upward (above horizon -> horizontal plane t < 0)
-        let ray = Ray3d::new(
-            Vec3::new(0.0, 0.001, 0.005),
-            Dir3::new(Vec3::new(0.20, 0.12, -0.97).normalize()).unwrap(),
+    fn test_builder_click_spawn_inclined_plane_and_above_horizon_fallback() {
+        // Inclined planet (Mars at y = -0.04 AU) viewed downward: lands in Mars's orbital plane
+        assert_builder_click_spawn_near_focus(
+            DVec3::new(1.52, -0.04, 0.20),
+            Vec3::new(0.0, 0.002, 0.005),
+            Vec3::new(0.15, -0.35, -0.92),
+            Vec3::new(0.0, -0.35, -0.94),
+            true,
         );
-        let cam_fwd = Vec3::new(0.0, 0.0, -1.0);
 
-        let hit = compute_builder_click_spawn_point(ray, cam_fwd, mars_pos, origin)
-            .expect("Above-horizon click must fall back cleanly to camera-facing focus plane");
-        assert!(
-            (hit - mars_pos).length() < 0.02,
-            "Fallback spawn must stay near the focused planet depth, got dist {}",
-            (hit - mars_pos).length()
+        // Above-horizon click (horizontal plane t < 0): falls back to camera-facing focus plane
+        assert_builder_click_spawn_near_focus(
+            DVec3::new(1.52, 0.0, 0.0),
+            Vec3::new(0.0, 0.001, 0.005),
+            Vec3::new(0.20, 0.12, -0.97),
+            Vec3::new(0.0, 0.0, -1.0),
+            false,
         );
     }
 }
