@@ -487,11 +487,15 @@ pub fn update_publication_scale_bar_hud_system(
         .next()
         .map_or(1.0, |c| f64::from(c.radius).max(1e-6));
     let (scale_label, _) = match cosmology_state.as_deref() {
-        Some(cosmo) if cosmo.active => compute_cosmological_scale_bar(
-            cam_dist,
-            cosmo.universe_visual_radius,
-            cosmo.scale_factor,
-        ),
+        // Zoomed to individual-body scale (stars/BHs are rendered in true AU units), use the
+        // real AU/km bar; only use the proper cosmological bar when viewing the large-scale web.
+        Some(cosmo) if cosmo.active && cam_dist > cosmo.universe_visual_radius * 0.05 => {
+            compute_cosmological_scale_bar(
+                cam_dist,
+                cosmo.universe_visual_radius,
+                cosmo.scale_factor,
+            )
+        }
         _ => compute_astronomical_scale_bar(cam_dist, settings.scale_unit),
     };
 
