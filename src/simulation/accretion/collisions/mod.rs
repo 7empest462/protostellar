@@ -30,6 +30,7 @@ use super::impact_regimes::{
 fn collect_collision_snapshots(
     bodies_query: &AccretionQuery,
     rel_query: &Query<(), With<RelativisticState>>,
+    phys_col_query: &Query<(), With<PhysicalCollisionBody>>,
     snapshots: &mut Vec<BodySnapshot>,
 ) -> (f64, f64) {
     let mut star_mass = 1.0;
@@ -58,6 +59,7 @@ fn collect_collision_snapshots(
             is_central: star.is_some(),
             satellite_parent: sat.map(|s| s.parent),
             has_relativistic_state: rel_query.contains(e),
+            physical_collision_only: phys_col_query.contains(e),
         });
     }
     (star_mass, max_nonstar_speed)
@@ -79,7 +81,11 @@ pub fn process_accretion_and_collisions(
     mut bounce_events: MessageWriter<CollisionBounceEvent>,
     mut roche_events: MessageWriter<RocheDisruptionEvent>,
     mut tde_events: Option<MessageWriter<TidalDisruptionEvent>>,
-    (mut bodies_query, rel_query): (AccretionQuery, Query<(), With<RelativisticState>>),
+    (mut bodies_query, rel_query, phys_col_query): (
+        AccretionQuery,
+        Query<(), With<RelativisticState>>,
+        Query<(), With<PhysicalCollisionBody>>,
+    ),
     mut snapshots: Local<Vec<BodySnapshot>>,
     mut merged_away: Local<FxHashSet<Entity>>,
     mut newly_formed_moons: Local<FxHashSet<Entity>>,
@@ -93,7 +99,7 @@ pub fn process_accretion_and_collisions(
     }
 
     let (star_mass, max_nonstar_speed) =
-        collect_collision_snapshots(&bodies_query, &rel_query, &mut snapshots);
+        collect_collision_snapshots(&bodies_query, &rel_query, &phys_col_query, &mut snapshots);
 
     let raw_dt_yr = if sim_time.current_dt_yr > 0.0 {
         sim_time.current_dt_yr
@@ -453,6 +459,11 @@ fn compute_effective_collision_radius(
             // Devourment occurs if body plunges into the star's visual photosphere
             (r_star_vis + other_b.radius.max(r_other_vis * 0.40)).max(r_phys)
         }
+    } else if has_satellite || b1.physical_collision_only || b2.physical_collision_only {
+        // Bound satellites and player-launched Builder/Slingshot bodies operate on close-up
+        // circumplanetary scales: use true physical contact `r_phys` rather than inflated
+        // solar-system-overview visual radii or Hill-sphere planetesimal capture vacuums.
+        r_phys
     } else if both_major {
         let r_orb1 = (b1.pos.x * b1.pos.x + b1.pos.z * b1.pos.z).sqrt() as f32;
         let r_orb2 = (b2.pos.x * b2.pos.x + b2.pos.z * b2.pos.z).sqrt() as f32;
@@ -463,10 +474,6 @@ fn compute_effective_collision_radius(
             f64::from(config.calc_visual_radius_with_orbit(b2.radius, b2.body_type, r_orb2, min_r));
         // Major planets collide if physically touching or passing halfway through each other visually
         ((r1_vis + r2_vis) * 0.40).max(r_phys)
-    } else if has_satellite {
-        // Bound satellites orbit on 0.001-0.02 AU scales: never inflate their contact radius to
-        // circumstellar screen-space visual radii (which can exceed the entire Galilean system).
-        r_phys
     } else {
         let r1_vis = f64::from(config.calc_visual_radius_for_type(b1.radius, b1.body_type));
         let r2_vis = f64::from(config.calc_visual_radius_for_type(b2.radius, b2.body_type));
@@ -479,12 +486,14 @@ fn compute_effective_collision_radius(
     let v_rel_vec = b1.vel - b2.vel;
     let v_rel = v_rel_vec.length();
 
-    let safronov_factor = if is_stellar || both_major || both_satellites {
+    let is_physical_only = b1.physical_collision_only || b2.physical_collision_only;
+    let safronov_factor = if is_stellar || both_major || both_satellites || is_physical_only {
         1.0
     } else {
         1.0 + (v_esc * v_esc) / (v_rel * v_rel + 1e-4)
     };
     let capture_r = if !has_satellite
+        && !is_physical_only
         && ((b1.body_type.is_planet() && is_minor(b2.body_type))
             || (b2.body_type.is_planet() && is_minor(b1.body_type)))
     {
@@ -923,5 +932,48 @@ fn execute_collision_regimes(
                 r_contact,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_physical_collision_body_uses_exact_surface_radius_near_mars() {
+        let config = SimulationConfig::default();
+        let mars = BodySnapshot {
+            entity: Entity::from_bits(1),
+            mass: EARTH_MASS_SOLAR * 0.25,
+            pos: DVec3::new(1.62, 0.0, 0.0),
+            vel: DVec3::new(0.0, 0.0, 4.8),
+            radius: 4.39e-5, // ~6571 km
+            temp: 320.0,
+            comp: Composition::default(),
+            elem: None,
+            body_type: BodyType::TerrestrialPlanet,
+            spin: DVec3::ZERO,
+            name: "Proto-Mars".to_string(),
+            is_central: false,
+            satellite_parent: None,
+            has_relativistic_state: false,
+            physical_collision_only: false,
+        };
+        let mut enceladus = mars.clone();
+        enceladus.entity = Entity::from_bits(2);
+        enceladus.mass = EARTH_MASS_SOLAR * 0.0001;
+        enceladus.pos = DVec3::new(1.62 + 0.0005, 0.0, 0.0);
+        enceladus.radius = 2.5e-6;
+        enceladus.body_type = BodyType::Asteroid;
+        enceladus.name = "Cryo-Enceladus".to_string();
+        enceladus.physical_collision_only = true;
+
+        let (r_contact, _, _, eff_r) =
+            compute_effective_collision_radius(&config, 1.0, &mars, &enceladus);
+        let expected_phys = mars.radius + enceladus.radius;
+        assert!(
+            (r_contact - expected_phys).abs() < 1e-10 && (eff_r - expected_phys).abs() < 1e-10,
+            "Player-launched moon must only collide on physical surface contact ({expected_phys}), got r_contact={r_contact}, eff_r={eff_r}"
+        );
     }
 }

@@ -221,6 +221,7 @@ fn spawn_builder_planet_entity(
             name: builder_state.custom_name.clone(),
             body_type: spec.body_type,
         },
+        PhysicalCollisionBody,
         InternalDifferentiation {
             is_differentiated: true,
             differentiation_fraction: 0.9,

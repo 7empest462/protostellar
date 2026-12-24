@@ -51,6 +51,7 @@ pub struct BodySnapshot {
     pub is_central: bool,
     pub satellite_parent: Option<Entity>,
     pub has_relativistic_state: bool,
+    pub physical_collision_only: bool,
 }
 
 #[derive(Clone)]

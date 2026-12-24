@@ -652,6 +652,7 @@ fn test_kdtree_broadphase_matches_exhaustive_pair_search() {
         is_central: false,
         satellite_parent: None,
         has_relativistic_state: false,
+        physical_collision_only: false,
     };
 
     let snapshots = vec![

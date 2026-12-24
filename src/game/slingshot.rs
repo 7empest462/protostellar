@@ -617,6 +617,7 @@ pub fn spawn_slingshot_world(
             body_type: cfg.body_type,
             name: cfg.name,
         },
+        PhysicalCollisionBody,
         diff,
         SpinState {
             spin_vector: DVec3::new(0.0, 1e-12, 0.0),

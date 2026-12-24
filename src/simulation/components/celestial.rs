@@ -43,6 +43,11 @@ pub struct CelestialBody {
     pub name: String,
 }
 
+/// Marker for player-spawned Builder / Slingshot bodies that collide only on true physical
+/// surface contact (`r1 + r2`), never inflated overview visual radii or Hill-sphere accretion vacuums.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct PhysicalCollisionBody;
+
 /// Astrophysical classification of a body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BodyType {
