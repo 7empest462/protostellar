@@ -11,6 +11,12 @@ pub const COSMOLOGY_BOX_HALF_EXTENT: f64 = 75_000.0;
 /// (`28,500 cMpc ≈ 93.0 billion comoving light-years`, matching our real Observable Universe).
 pub const COSMOLOGY_BOX_SIZE_CMPC: f64 = 28_500.0;
 
+/// Fixed physical ruler for `BigBangCosmology`: `1 render unit = 100,000 light-years (0.1 Mly)`.
+/// Because this ruler is constant, the 3D universe physically expands from a tiny `0.5`-unit
+/// pinpoint at Singularity → `426` units at Recombination (85 Mly) → `49,000` units at Little Red
+/// Dots (9.8 Gly) → `465,000` units at Present Day (93 Gly) → `1.8M+` units in Dark Energy expansion.
+pub const COSMOLOGY_LY_PER_RENDER_UNIT: f64 = 100_000.0;
+
 /// Number of deterministic 3D Fourier perturbation modes shared between CPU halo peak detection
 /// and the GPU Zel'dovich Cosmic Web compute shader.
 pub const COSMOLOGY_MODE_COUNT: usize = 24;

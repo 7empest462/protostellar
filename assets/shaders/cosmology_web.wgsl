@@ -94,7 +94,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let r_s_cmpc = u.time_params.y;
     let redshift = u.time_params.z;
     let vis_t = u.time_params.w;
-    let univ_r = max(u.expansion_params.x, 15.0);
+    let univ_r = max(u.expansion_params.x, 0.5);
     let exp_flash = clamp(u.expansion_params.y, 0.0, 1.0);
     let highlight_web = u.expansion_params.z > 0.5;
 
@@ -170,7 +170,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             }
         }
         let np = u.nodes_pos_kind[best_idx];
-        let domain_r = select(4200.0, 6800.0, np.w >= 2.5);
+        let domain_r = univ_r * select(0.055, 0.090, np.w >= 2.5);
         if (best_dist < domain_r) {
             let to_node = np.xyz - pos;
             let w = pow(1.0 - best_dist / domain_r, 1.55);

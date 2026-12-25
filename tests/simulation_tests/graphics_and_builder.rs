@@ -292,28 +292,44 @@ fn test_builder_click_spawn_inclined_plane_and_above_horizon_fallback() {
 }
 
 #[test]
-fn cosmological_scale_bar_reports_true_proper_mly_and_gly() {
+fn cosmological_scale_bar_uses_fixed_ruler_and_universe_physically_expands() {
     use protostellar::rendering::capture::compute_cosmological_scale_bar;
+    use protostellar::simulation::cosmology::compute_universe_visual_expansion;
 
-    // At z = 8.5 (Little Red Dot era, a = 1/9.5 ~ 0.1053), 93 Gly Observable Universe is ~9.8 Gly proper
-    let (lrd_label, lrd_ly) = compute_cosmological_scale_bar(120_000.0, 100_000.0, 1.0 / 9.5);
+    // Fixed ruler: 1 render unit = 100,000 ly (0.1 Mly), independent of time
+    let (near_label, near_ly) = compute_cosmological_scale_bar(120.0);
     assert!(
-        lrd_label.ends_with("Gly"),
-        "Expected Gly scale bar at z=8.5, got {lrd_label}"
+        near_label.ends_with("Mly"),
+        "Expected Mly scale bar at cam=120, got {near_label}"
     );
     assert!(
-        lrd_ly > 5.0e8 && lrd_ly < 5.0e9,
-        "Expected ~1-2 Gly scale bar at z=8.5, got {lrd_ly}"
+        (1.0e6..=5.0e6).contains(&near_ly),
+        "Expected ~2 Mly at cam=120, got {near_ly}"
     );
 
-    // At dark-energy late expansion (a = 3.0), Observable Universe is ~279 Gly proper
-    let (late_label, late_ly) = compute_cosmological_scale_bar(500_000.0, 400_000.0, 3.0);
+    let (far_label, far_ly) = compute_cosmological_scale_bar(500_000.0);
     assert!(
-        late_label.ends_with("Gly"),
-        "Expected Gly scale bar at a=3.0, got {late_label}"
+        far_label.ends_with("Gly"),
+        "Expected Gly scale bar at cam=500k, got {far_label}"
     );
     assert!(
-        late_ly > 1.0e10,
-        "Expected >10 Gly scale bar, got {late_ly}"
+        far_ly >= 1.0e10,
+        "Expected >=10 Gly at cam=500k, got {far_ly}"
+    );
+
+    // Universe physically expands across 6 orders of magnitude in 3D render units
+    let (r_sing, _) = compute_universe_visual_expansion(-36.0, false, 1e-30);
+    let (r_cmb, _) = compute_universe_visual_expansion(13.08, false, 1.0 / 1091.0);
+    let (r_lrd, _) = compute_universe_visual_expansion(16.27, false, 1.0 / 9.5);
+    let (r_now, _) = compute_universe_visual_expansion(17.64, false, 1.0);
+    assert!(r_sing < 1.0, "Singularity must start tiny: {r_sing}");
+    assert!(r_cmb > 300.0 && r_cmb < 600.0, "CMB ~426 units: {r_cmb}");
+    assert!(
+        r_lrd > 40_000.0 && r_lrd < 60_000.0,
+        "LRD ~49k units: {r_lrd}"
+    );
+    assert!(
+        r_now > 450_000.0 && r_now < 480_000.0,
+        "Present ~465k units: {r_now}"
     );
 }

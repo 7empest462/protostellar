@@ -261,38 +261,47 @@ pub fn advance_hybrid_cosmic_clock(
     sync_friedmann_state_from_clock(state, config);
 }
 
-/// Computes the expanding 3D visual radius (`15` at singularity -> `75_000` at Cosmic Noon)
-/// and inflationary explosion flash intensity (`0..1`) from `log10_cosmic_seconds`.
+/// Computes the true expanding 3D visual radius in render units (`1 unit = 100,000 ly`)
+/// and inflationary explosion flash intensity (`0..1`) from `log10_cosmic_seconds` and `a(t)`.
+///
+/// With a fixed physical ruler (`COSMOLOGY_LY_PER_RENDER_UNIT`), the universe genuinely expands
+/// across orders of magnitude in 3D space:
+/// - Singularity (`10^-36 s`): `0.5` units (glowing pinpoint)
+/// - Recombination (`z = 1090`): `~426` units (`85 Mly` proper diameter)
+/// - Cosmic Dawn (`z = 20`): `~22,140` units (`4.4 Gly` proper diameter)
+/// - Little Red Dots (`z = 8.5`): `~48,950` units (`9.8 Gly` proper diameter)
+/// - Present Day (`z = 0`, `a = 1`): `~464,773` units (`93.0 Gly` proper diameter)
+/// - Dark Energy future (`a > 1`): expands past `1,500,000+` units (`300+ Gly`)
 #[must_use]
 pub fn compute_universe_visual_expansion(
     log10_sec: f64,
     is_contracting: bool,
     a: f64,
 ) -> (f64, f64) {
+    // 0.5 * 28,500 cMpc * 3.261563777e6 ly/Mpc / 100,000 ly/unit ≈ 464,772.8 units at a = 1.0
+    const PRESENT_RADIUS_UNITS: f64 = 0.5 * super::types::COSMOLOGY_BOX_SIZE_CMPC * 3_261_563.777
+        / super::types::COSMOLOGY_LY_PER_RENDER_UNIT;
+
+    let true_radius = (PRESENT_RADIUS_UNITS * a.max(0.0)).clamp(0.5, 2_500_000.0);
+
     if is_contracting {
-        let r = (75_000.0 * a.clamp(0.002, 1.0)).clamp(120.0, 75_000.0);
-        let flash = (1.0 - (r / 5000.0).clamp(0.0, 1.0)).powi(2);
-        return (r, flash);
+        let flash = (1.0 - (true_radius / 5000.0).clamp(0.0, 1.0)).powi(2);
+        return (true_radius.max(1.0), flash);
     }
 
-    // 1. Singularity & Slow-Roll Inflation Explosion (-36 -> -31.8): 15 -> 12,000 units
-    let radius = if log10_sec < -31.8 {
+    // During the earliest microsecond/inflation burst, true_radius is sub-unit; give a dramatic
+    // visible detonation expanding from a 0.5-unit pinpoint to ~35 units, then seamlessly join
+    // exact Friedmann-Lemaître physical expansion `PRESENT_RADIUS_UNITS * a(t)`!
+    let inflation_floor = if log10_sec < -31.8 {
         let u = ((log10_sec + 36.0) / 4.2).clamp(0.0, 1.0);
-        15.0 + 11_985.0 * u.powf(2.4)
-    } else if log10_sec < 13.1 {
-        // 2. Radiation & BAO Plasma Expansion (-31.8 -> Recombination): 12,000 -> 36,000 units
-        let u = ((log10_sec + 31.8) / 44.9).clamp(0.0, 1.0);
-        12_000.0 + 24_000.0 * u.sqrt()
-    } else if log10_sec < 17.28 {
-        // 3. Post-Recombination Hubble Expansion (Dark Ages -> LRDs -> Cosmic Noon): 36,000 -> 120,000 units
-        // Galaxies continue separating smoothly throughout the late era as a(t) grows!
-        let u = ((log10_sec - 13.1) / 4.18).clamp(0.0, 1.0);
-        36_000.0 + 84_000.0 * u.powf(1.25)
+        0.5 + 34.5 * u.powf(2.4)
+    } else if log10_sec < 12.0 {
+        let u = ((log10_sec + 31.8) / 43.8).clamp(0.0, 1.0);
+        35.0 + 185.0 * u.powf(1.8)
     } else {
-        // 4. Endless Dark-Energy Sandbox Expansion (> 6 Gyr): continues stretching across hundreds of thousands of units
-        let extra = ((log10_sec - 17.28) * 140_000.0).clamp(0.0, 400_000.0);
-        120_000.0 + extra
+        0.5
     };
+    let radius = true_radius.max(inflation_floor);
 
     // Blinding detonation flash peaks right at Singularity & Inflation reheating, fading smoothly
     let flash = if log10_sec < -30.0 {

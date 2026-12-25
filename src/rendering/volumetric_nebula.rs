@@ -152,7 +152,7 @@ fn compute_cosmology_nebula_params(
             c.explosion_intensity as f32,
         )
     });
-    let half_box = (vis_r * (1.12 + 1.25 * flash.clamp(0.0, 1.0))).max(36.0);
+    let half_box = (vis_r * (1.12 + 1.25 * flash.clamp(0.0, 1.0))).max(0.8);
     let vis_t = sim_time.map_or(0.0, |t| t.visual_time_secs);
     let mode_flag = if cosmology_config.is_some_and(|c| c.highlight_cosmic_web) {
         2.0

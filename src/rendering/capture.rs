@@ -14,7 +14,7 @@ use crate::game::diagnostics::LivePerformanceBenchmark;
 use crate::game::ui::NotificationToast;
 use crate::rendering::camera::PanOrbitCamera;
 use crate::simulation::components::CelestialBody;
-use crate::simulation::cosmology::{COSMOLOGY_BOX_SIZE_CMPC, CosmologyState};
+use crate::simulation::cosmology::{COSMOLOGY_LY_PER_RENDER_UNIT, CosmologyState};
 use crate::simulation::experiments::ExperimentEditorState;
 use crate::simulation::resources::{SimTime, SimulationConfig};
 use crate::simulation::scenarios::ActiveScenarioState;
@@ -29,20 +29,13 @@ pub const AU_PER_LIGHT_YEAR: f64 = 63_241.077_084_266_28;
 /// Light-years per Megaparsec (`3.261563777e6 ly / Mpc`).
 pub const LIGHT_YEARS_PER_MPC: f64 = 3_261_563.777;
 
-/// Computes a 1–2–5 nice-number **proper cosmological scale bar** label and physical width (in ly)
-/// for `ScenarioPreset::BigBangCosmology`, mapping 3D scene render units to the real expanding
-/// `200 cMpc × a(t)` ΛCDM physical volume (from km/AU during early inflation up to Mly / Gly).
+/// Computes a 1–2–5 nice-number **fixed-ruler cosmological scale bar** label and physical width (in ly)
+/// for `ScenarioPreset::BigBangCosmology`, using the constant ruler `1 render unit = 100,000 ly`
+/// (`COSMOLOGY_LY_PER_RENDER_UNIT`). The ruler never shifts with time; instead, the universe
+/// physically expands across the screen as `a(t)` grows.
 #[must_use]
-pub fn compute_cosmological_scale_bar(
-    camera_radius_render: f64,
-    universe_visual_radius: f64,
-    scale_factor_a: f64,
-) -> (String, f64) {
-    let box_diameter_render = (2.0 * universe_visual_radius).max(1.0);
-    let proper_box_ly =
-        (COSMOLOGY_BOX_SIZE_CMPC * LIGHT_YEARS_PER_MPC * scale_factor_a.max(1e-30)).max(1e-24);
-    let ly_per_render_unit = proper_box_ly / box_diameter_render;
-    let raw_ly = (camera_radius_render.max(1e-6) * 0.22) * ly_per_render_unit;
+pub fn compute_cosmological_scale_bar(camera_radius_render: f64) -> (String, f64) {
+    let raw_ly = (camera_radius_render.max(1e-6) * 0.22) * COSMOLOGY_LY_PER_RENDER_UNIT;
 
     if raw_ly >= 1.0e9 {
         let nice_gly = snap_to_1_2_5(raw_ly / 1.0e9);
@@ -492,11 +485,7 @@ pub fn update_publication_scale_bar_hud_system(
             let (body_lbl, au) = compute_astronomical_scale_bar(cam_dist, settings.scale_unit);
             (format!("Body: {body_lbl}"), au)
         }
-        Some(cosmo) if cosmo.active => compute_cosmological_scale_bar(
-            cam_dist,
-            cosmo.universe_visual_radius,
-            cosmo.scale_factor,
-        ),
+        Some(cosmo) if cosmo.active => compute_cosmological_scale_bar(cam_dist),
         _ => compute_astronomical_scale_bar(cam_dist, settings.scale_unit),
     };
 
