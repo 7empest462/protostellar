@@ -104,7 +104,7 @@ impl Default for PanOrbitCamera {
             target_pitch: 0.62,
             target_entity: None,
             min_radius: 1e-7,
-            max_radius: 6_000_000.0,
+            max_radius: 1.0e17,
             orbit_sensitivity: 0.005,
             zoom_sensitivity: 0.13,
             pan_sensitivity: 0.02,
@@ -704,6 +704,19 @@ fn handle_surface_horizon_mode_camera_pause(
     }
 }
 
+fn update_adaptive_clip_planes(projection: &mut Projection, camera_radius: f32) {
+    if let Projection::Perspective(p) = projection {
+        let target_near = (camera_radius * 1e-4).clamp(1e-5, 1e13);
+        let target_far = (camera_radius * 50.0).max(2_000_000.0);
+        if (p.near - target_near).abs() > p.near * 0.05 {
+            p.near = target_near;
+        }
+        if (p.far - target_far).abs() > p.far * 0.05 {
+            p.far = target_far;
+        }
+    }
+}
+
 /// Handles user mouse, keyboard camera control, and 3D raycast click selection of celestial bodies.
 #[allow(
     deprecated,
@@ -727,6 +740,7 @@ pub fn update_pan_orbit_camera(
             &mut PanOrbitCamera,
             &mut Transform,
             &GlobalTransform,
+            &mut Projection,
         ),
         With<PanOrbitCamera>,
     >,
@@ -743,7 +757,8 @@ pub fn update_pan_orbit_camera(
         Local<bevy::ecs::message::MessageCursor<PinchGesture>>,
     ),
 ) {
-    let Ok((camera_comp, mut camera, mut transform, global_transform)) = camera_query.single_mut()
+    let Ok((camera_comp, mut camera, mut transform, global_transform, mut projection)) =
+        camera_query.single_mut()
     else {
         return;
     };
@@ -847,4 +862,5 @@ pub fn update_pan_orbit_camera(
     let (eye_au, rot) = integrate_orbital_camera_pose(&mut camera, dt);
     transform.translation = origin.to_render(eye_au);
     transform.rotation = rot;
+    update_adaptive_clip_planes(&mut projection, camera.radius);
 }

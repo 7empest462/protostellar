@@ -252,7 +252,9 @@ pub fn advance_hybrid_cosmic_clock(
     let max_log_sec = if closed_universe_turnaround_scale_factor(config).is_some() {
         17.75
     } else {
-        19.50 // Endless sandbox expansion up to ~1,000 Gyr so players can experiment freely
+        // Stop cleanly at ~1.0 Gyr (z ≈ 5.6): Reionization complete, JWST Little Red Dots &
+        // protogalactic clusters formed, right before mature spiral galaxies take over.
+        16.50
     };
     state.log10_cosmic_seconds = (state.log10_cosmic_seconds
         + direction_sign * decades_per_sec * dt)
@@ -261,45 +263,44 @@ pub fn advance_hybrid_cosmic_clock(
     sync_friedmann_state_from_clock(state, config);
 }
 
-/// Computes the true expanding 3D visual radius in render units (`1 unit = 100,000 ly`)
+/// Computes the true 1:1 physical universe radius **in AU** (`1 render unit = 1 AU`)
 /// and inflationary explosion flash intensity (`0..1`) from `log10_cosmic_seconds` and `a(t)`.
 ///
-/// With a fixed physical ruler (`COSMOLOGY_LY_PER_RENDER_UNIT`), the universe genuinely expands
-/// across orders of magnitude in 3D space:
-/// - Singularity (`10^-36 s`): `0.5` units (glowing pinpoint)
-/// - Recombination (`z = 1090`): `~426` units (`85 Mly` proper diameter)
-/// - Cosmic Dawn (`z = 20`): `~22,140` units (`4.4 Gly` proper diameter)
-/// - Little Red Dots (`z = 8.5`): `~48,950` units (`9.8 Gly` proper diameter)
-/// - Present Day (`z = 0`, `a = 1`): `~464,773` units (`93.0 Gly` proper diameter)
-/// - Dark Energy future (`a > 1`): expands past `1,500,000+` units (`300+ Gly`)
+/// Because every star, black hole, Little Red Dot, and the Observable Universe share the exact
+/// same true 1:1 AU coordinate space (with `f64` floating-origin rendering):
+/// - Singularity (`10^-36 s`): `100 AU` glowing pinpoint
+/// - Inflation detonation (`10^-32 s`): erupts to `100,000 AU` (`~1.6 ly`)
+/// - Recombination (`z = 1090`): `~2.70e12 AU` (`85 Mly` proper diameter)
+/// - Cosmic Dawn (`z = 20`): `~1.40e14 AU` (`4.4 Gly` proper diameter)
+/// - Little Red Dots (`z = 8.5`): `~3.10e14 AU` (`9.8 Gly` proper diameter)
+/// - Present Day (`z = 0`, `a = 1`): `~2.94e15 AU` (`93.0 Gly` proper diameter)
+/// - Dark Energy future (`a > 1`): expands past `1.0e16+ AU` (`300+ Gly`)
 #[must_use]
 pub fn compute_universe_visual_expansion(
     log10_sec: f64,
     is_contracting: bool,
     a: f64,
 ) -> (f64, f64) {
-    // 0.5 * 28,500 cMpc * 3.261563777e6 ly/Mpc / 100,000 ly/unit ≈ 464,772.8 units at a = 1.0
-    const PRESENT_RADIUS_UNITS: f64 = 0.5 * super::types::COSMOLOGY_BOX_SIZE_CMPC * 3_261_563.777
-        / super::types::COSMOLOGY_LY_PER_RENDER_UNIT;
+    // True 1:1 AU radius of the 93.0 Gly Observable Universe at a = 1.0:
+    // 0.5 * 28,500 cMpc * 3.261563777e6 ly/Mpc * 63,241.077084 AU/ly ≈ 2.9393e15 AU
+    const PRESENT_RADIUS_AU: f64 =
+        0.5 * super::types::COSMOLOGY_BOX_SIZE_CMPC * 3_261_563.777 * 63_241.077_084_266_28;
 
-    let true_radius = (PRESENT_RADIUS_UNITS * a.max(0.0)).clamp(0.5, 2_500_000.0);
+    let true_radius = (PRESENT_RADIUS_AU * a.max(0.0)).clamp(100.0, 2.0e16);
 
     if is_contracting {
-        let flash = (1.0 - (true_radius / 5000.0).clamp(0.0, 1.0)).powi(2);
-        return (true_radius.max(1.0), flash);
+        let flash = (1.0 - (true_radius / 1.0e9).clamp(0.0, 1.0)).powi(2);
+        return (true_radius.max(100.0), flash);
     }
 
-    // During the earliest microsecond/inflation burst, true_radius is sub-unit; give a dramatic
-    // visible detonation expanding from a 0.5-unit pinpoint to ~35 units, then seamlessly join
-    // exact Friedmann-Lemaître physical expansion `PRESENT_RADIUS_UNITS * a(t)`!
+    // During the earliest microsecond/inflation burst, true_radius is sub-AU; give a dramatic
+    // visible detonation expanding from 100 AU to 100,000 AU (~1.6 ly), then seamlessly join
+    // exact Friedmann-Lemaître physical expansion `PRESENT_RADIUS_AU * a(t)` in true 1:1 AU!
     let inflation_floor = if log10_sec < -31.8 {
         let u = ((log10_sec + 36.0) / 4.2).clamp(0.0, 1.0);
-        0.5 + 34.5 * u.powf(2.4)
-    } else if log10_sec < 12.0 {
-        let u = ((log10_sec + 31.8) / 43.8).clamp(0.0, 1.0);
-        35.0 + 185.0 * u.powf(1.8)
+        100.0 + 99_900.0 * u.powf(2.6)
     } else {
-        0.5
+        100.0
     };
     let radius = true_radius.max(inflation_floor);
 

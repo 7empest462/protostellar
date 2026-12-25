@@ -33,7 +33,7 @@ fn schwarzschild_radius_au(mass_solar: f64) -> f64 {
 }
 
 fn halo_render_position(node: &CosmologyHaloNode, universe_visual_radius: f64) -> DVec3 {
-    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).clamp(1e-5, 40.0);
+    let scale = (universe_visual_radius / COSMOLOGY_BOX_HALF_EXTENT).max(1e-6);
     node.comoving_pos * scale
 }
 

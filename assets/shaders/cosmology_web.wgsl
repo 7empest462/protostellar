@@ -161,7 +161,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let node_count = min(u.num_nodes, 32u);
     if (node_count > 0u && redshift < 45.0) {
         var best_idx = 0u;
-        var best_dist = 1e9;
+        var best_dist = 1e30;
         for (var n = 0u; n < node_count; n = n + 1u) {
             let d = length(u.nodes_pos_kind[n].xyz - pos);
             if (d < best_dist) {

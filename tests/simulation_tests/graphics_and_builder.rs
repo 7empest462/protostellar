@@ -292,44 +292,46 @@ fn test_builder_click_spawn_inclined_plane_and_above_horizon_fallback() {
 }
 
 #[test]
-fn cosmological_scale_bar_uses_fixed_ruler_and_universe_physically_expands() {
-    use protostellar::rendering::capture::compute_cosmological_scale_bar;
+fn unified_true_au_scale_bar_spans_au_to_gly_without_skew() {
+    use protostellar::rendering::capture::{
+        AU_PER_LIGHT_YEAR, ScaleBarUnit, compute_astronomical_scale_bar,
+    };
     use protostellar::simulation::cosmology::compute_universe_visual_expansion;
 
-    // Fixed ruler: 1 render unit = 100,000 ly (0.1 Mly), independent of time
-    let (near_label, near_ly) = compute_cosmological_scale_bar(120.0);
+    // Close-up on a 44 AU Little Red Dot (camera at 200 AU) -> scale bar reads ~50 AU
+    let (lrd_close_label, _) = compute_astronomical_scale_bar(200.0, ScaleBarUnit::AutoMetric);
     assert!(
-        near_label.ends_with("Mly"),
-        "Expected Mly scale bar at cam=120, got {near_label}"
-    );
-    assert!(
-        (1.0e6..=5.0e6).contains(&near_ly),
-        "Expected ~2 Mly at cam=120, got {near_ly}"
+        lrd_close_label.ends_with("AU"),
+        "Expected AU scale bar near 44 AU LRD, got {lrd_close_label}"
     );
 
-    let (far_label, far_ly) = compute_cosmological_scale_bar(500_000.0);
+    // Full 93 Gly Observable Universe (camera at 5e15 AU ≈ 79 Gly) -> scale bar reads ~20 Gly
+    let (uni_label, _) = compute_astronomical_scale_bar(5.0e15, ScaleBarUnit::AutoMetric);
     assert!(
-        far_label.ends_with("Gly"),
-        "Expected Gly scale bar at cam=500k, got {far_label}"
-    );
-    assert!(
-        far_ly >= 1.0e10,
-        "Expected >=10 Gly at cam=500k, got {far_ly}"
+        uni_label.ends_with("Gly"),
+        "Expected Gly scale bar at 5e15 AU, got {uni_label}"
     );
 
-    // Universe physically expands across 6 orders of magnitude in 3D render units
+    // Universe physically expands in TRUE 1:1 AU across 13+ orders of magnitude
     let (r_sing, _) = compute_universe_visual_expansion(-36.0, false, 1e-30);
     let (r_cmb, _) = compute_universe_visual_expansion(13.08, false, 1.0 / 1091.0);
     let (r_lrd, _) = compute_universe_visual_expansion(16.27, false, 1.0 / 9.5);
     let (r_now, _) = compute_universe_visual_expansion(17.64, false, 1.0);
-    assert!(r_sing < 1.0, "Singularity must start tiny: {r_sing}");
-    assert!(r_cmb > 300.0 && r_cmb < 600.0, "CMB ~426 units: {r_cmb}");
     assert!(
-        r_lrd > 40_000.0 && r_lrd < 60_000.0,
-        "LRD ~49k units: {r_lrd}"
+        (r_sing - 100.0).abs() < 1.0,
+        "Singularity ~100 AU: {r_sing}"
     );
     assert!(
-        r_now > 450_000.0 && r_now < 480_000.0,
-        "Present ~465k units: {r_now}"
+        (2.0e12..=3.5e12).contains(&r_cmb),
+        "CMB ~2.7e12 AU (42.6 Mly radius): {r_cmb}"
+    );
+    assert!(
+        (2.5e14..=3.5e14).contains(&r_lrd),
+        "LRD ~3.1e14 AU (4.9 Gly radius): {r_lrd}"
+    );
+    let present_gly_radius = (r_now / AU_PER_LIGHT_YEAR) / 1.0e9;
+    assert!(
+        (45.0..=48.0).contains(&present_gly_radius),
+        "Present day radius must be ~46.5 Gly (93 Gly diameter), got {present_gly_radius}"
     );
 }

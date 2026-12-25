@@ -84,6 +84,7 @@ fn collect_nebula_ionizing_sources(
     >,
     origin: crate::rendering::origin::RenderOrigin,
     is_cosmo_active: bool,
+    cosmo_vis_r: f32,
     q_hii: f32,
 ) -> ([Vec4; 16], [Vec4; 16], u32) {
     let mut star_positions = [Vec4::ZERO; 16];
@@ -101,9 +102,9 @@ fn collect_nebula_ionizing_sources(
             let lum_val = (lum.0 as f32).clamp(0.1, 5000.0);
             let cavity_r = if is_cosmo_active {
                 let base_r = if body.body_type == BodyType::QuasiStar {
-                    5_800.0
+                    cosmo_vis_r * 0.085
                 } else {
-                    3_600.0
+                    cosmo_vis_r * 0.055
                 };
                 base_r * (0.45 + 1.15 * q_hii)
             } else {
@@ -268,8 +269,11 @@ pub fn sync_volumetric_nebula(
     let q_hii = cosmology_state
         .as_deref()
         .map_or(0.0, |c| c.reionized_fraction as f32);
+    let cosmo_vis_r = cosmology_state
+        .as_deref()
+        .map_or(100.0, |c| c.universe_visual_radius as f32);
     let (star_positions, star_colors, count) =
-        collect_nebula_ionizing_sources(&star_query, origin, is_cosmo_active, q_hii);
+        collect_nebula_ionizing_sources(&star_query, origin, is_cosmo_active, cosmo_vis_r, q_hii);
     let box_min = Vec3::splat(-cosmo_half_box) - origin_v;
     let box_max = Vec3::splat(cosmo_half_box) - origin_v;
 

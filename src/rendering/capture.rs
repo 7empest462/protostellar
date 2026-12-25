@@ -14,7 +14,6 @@ use crate::game::diagnostics::LivePerformanceBenchmark;
 use crate::game::ui::NotificationToast;
 use crate::rendering::camera::PanOrbitCamera;
 use crate::simulation::components::CelestialBody;
-use crate::simulation::cosmology::{COSMOLOGY_LY_PER_RENDER_UNIT, CosmologyState};
 use crate::simulation::experiments::ExperimentEditorState;
 use crate::simulation::resources::{SimTime, SimulationConfig};
 use crate::simulation::scenarios::ActiveScenarioState;
@@ -28,73 +27,6 @@ pub const AU_PER_LIGHT_YEAR: f64 = 63_241.077_084_266_28;
 
 /// Light-years per Megaparsec (`3.261563777e6 ly / Mpc`).
 pub const LIGHT_YEARS_PER_MPC: f64 = 3_261_563.777;
-
-/// Computes a 1–2–5 nice-number **fixed-ruler cosmological scale bar** label and physical width (in ly)
-/// for `ScenarioPreset::BigBangCosmology`, using the constant ruler `1 render unit = 100,000 ly`
-/// (`COSMOLOGY_LY_PER_RENDER_UNIT`). The ruler never shifts with time; instead, the universe
-/// physically expands across the screen as `a(t)` grows.
-#[must_use]
-pub fn compute_cosmological_scale_bar(camera_radius_render: f64) -> (String, f64) {
-    let raw_ly = (camera_radius_render.max(1e-6) * 0.22) * COSMOLOGY_LY_PER_RENDER_UNIT;
-
-    if raw_ly >= 1.0e9 {
-        let nice_gly = snap_to_1_2_5(raw_ly / 1.0e9);
-        let label = if nice_gly >= 10.0 {
-            format!("{nice_gly:.0} Gly")
-        } else {
-            format!("{nice_gly:.1} Gly")
-        };
-        (label, nice_gly * 1.0e9)
-    } else if raw_ly >= 1.0e6 {
-        let nice_mly = snap_to_1_2_5(raw_ly / 1.0e6);
-        let label = if nice_mly >= 10.0 {
-            format!("{nice_mly:.0} Mly")
-        } else {
-            format!("{nice_mly:.1} Mly")
-        };
-        (label, nice_mly * 1.0e6)
-    } else if raw_ly >= 1.0e3 {
-        let nice_kly = snap_to_1_2_5(raw_ly / 1.0e3);
-        let label = if nice_kly >= 10.0 {
-            format!("{nice_kly:.0} kly")
-        } else {
-            format!("{nice_kly:.1} kly")
-        };
-        (label, nice_kly * 1.0e3)
-    } else if raw_ly >= 0.01 {
-        let nice_ly = snap_to_1_2_5(raw_ly);
-        let label = if nice_ly >= 1.0 {
-            format!("{nice_ly:.0} ly")
-        } else {
-            format!("{nice_ly:.2} ly")
-        };
-        (label, nice_ly)
-    } else {
-        let raw_au = raw_ly * AU_PER_LIGHT_YEAR;
-        if raw_au >= 0.01 {
-            let nice_au = snap_to_1_2_5(raw_au);
-            let label = if nice_au >= 1.0 {
-                format!("{nice_au:.0} AU")
-            } else {
-                format!("{nice_au:.2} AU")
-            };
-            (label, nice_au / AU_PER_LIGHT_YEAR)
-        } else {
-            let raw_km = raw_au * AU_TO_KM;
-            let nice_km = snap_to_1_2_5(raw_km);
-            let label = if nice_km >= 1.0e6 {
-                format!("{:.0}M km", nice_km / 1.0e6)
-            } else if nice_km >= 1.0e3 {
-                format!("{:.0}k km", nice_km / 1.0e3)
-            } else if nice_km >= 1.0 {
-                format!("{nice_km:.0} km")
-            } else {
-                format!("{nice_km:.1e} km")
-            };
-            (label, nice_km / (AU_TO_KM * AU_PER_LIGHT_YEAR))
-        }
-    }
-}
 
 /// Physical unit displayed on the publication astronomical scale bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -196,10 +128,27 @@ pub fn compute_astronomical_scale_bar(camera_radius_au: f64, unit: ScaleBarUnit)
             }
         }
         ScaleBarUnit::LightYears => {
-            if nice_val >= 1.0e6 {
-                format!("{:.1}M ly", nice_val / 1.0e6)
+            if nice_val >= 1.0e9 {
+                let gly = nice_val / 1.0e9;
+                if gly >= 10.0 {
+                    format!("{gly:.0} Gly")
+                } else {
+                    format!("{gly:.1} Gly")
+                }
+            } else if nice_val >= 1.0e6 {
+                let mly = nice_val / 1.0e6;
+                if mly >= 10.0 {
+                    format!("{mly:.0} Mly")
+                } else {
+                    format!("{mly:.1} Mly")
+                }
             } else if nice_val >= 1.0e3 {
-                format!("{:.0}k ly", nice_val / 1.0e3)
+                let kly = nice_val / 1.0e3;
+                if kly >= 10.0 {
+                    format!("{kly:.0} kly")
+                } else {
+                    format!("{kly:.1} kly")
+                }
             } else if nice_val >= 1.0 {
                 format!("{nice_val:.0} ly")
             } else if nice_val >= 0.01 {
@@ -427,15 +376,10 @@ pub fn spawn_publication_scale_bar_overlay(commands: &mut Commands) {
 }
 
 /// Keeps the bottom-right astronomical scale bar, epoch timestamp, and seed badge synchronized.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Reads publication settings, cosmology scale state, camera, and HUD queries"
-)]
 pub fn update_publication_scale_bar_hud_system(
     settings: Res<PublicationCaptureSettings>,
     sim_time: Res<SimTime>,
     editor: Option<Res<ExperimentEditorState>>,
-    cosmology_state: Option<Res<CosmologyState>>,
     visibility: Option<Res<crate::game::ui::HudVisibilityState>>,
     camera_q: Query<&PanOrbitCamera>,
     mut root_q: Query<&mut Node, With<PublicationOverlayHudRoot>>,
@@ -475,19 +419,11 @@ pub fn update_publication_scale_bar_hud_system(
         return;
     }
 
-    let (cam_dist, has_target) = camera_q.iter().next().map_or((1.0, false), |c| {
-        (f64::from(c.radius).max(1e-6), c.target_entity.is_some())
-    });
-    let (scale_label, _) = match cosmology_state.as_deref() {
-        // Only switch to local AU/km body scale when locked onto an individual star/BH/LRD up close;
-        // everywhere else in BigBangCosmology, keep a smooth continuous proper cosmological scale.
-        Some(cosmo) if cosmo.active && has_target && cam_dist < 50.0 => {
-            let (body_lbl, au) = compute_astronomical_scale_bar(cam_dist, settings.scale_unit);
-            (format!("Body: {body_lbl}"), au)
-        }
-        Some(cosmo) if cosmo.active => compute_cosmological_scale_bar(cam_dist),
-        _ => compute_astronomical_scale_bar(cam_dist, settings.scale_unit),
-    };
+    let cam_dist = camera_q
+        .iter()
+        .next()
+        .map_or(1.0, |c| f64::from(c.radius).max(1e-6));
+    let (scale_label, _) = compute_astronomical_scale_bar(cam_dist, settings.scale_unit);
 
     let mut parts: Vec<String> = Vec::with_capacity(4);
     if settings.show_scale_bar {

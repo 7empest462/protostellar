@@ -608,7 +608,7 @@ pub fn handle_cosmology_panel_interactions_system(
                 cam.target_entity = None;
                 cam.target_focus = Vec3::ZERO;
                 cam.target_radius =
-                    ((state.universe_visual_radius as f32) * 1.48).clamp(8.0, 3_600_000.0);
+                    ((state.universe_visual_radius as f32) * 1.65).clamp(200.0, 5.0e16);
             }
         } else if let Some(&(ent, _)) = pois.get((btn.0 - 1) as usize) {
             player_state.selected_entity = Some(ent);
