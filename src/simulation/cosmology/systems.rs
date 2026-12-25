@@ -309,6 +309,9 @@ fn spawn_virialized_halos_and_update_census(
     state: &mut CosmologyState,
     config: &CosmologyConfig,
 ) {
+    if state.halos.iter().all(|h| h.has_spawned) {
+        return;
+    }
     let z = state.redshift;
     let a = state.scale_factor;
 
@@ -398,7 +401,7 @@ fn grow_early_smbhs_and_collapse_pop3(
             body.body_type = BodyType::BlackHole;
             body.name = format!("Pop-III Light BH Seed #{}", tele.node_id + 1);
             mass.0 = (mass.0 * 0.72).max(95.0);
-            rad.0 = 10.0;
+            rad.0 = schwarzschild_radius_au(mass.0);
             state.light_seed_bh_count += 1;
             if let Some(node) = state.halos.iter_mut().find(|h| h.entity == Some(ent)) {
                 node.has_collapsed_to_bh = true;

@@ -46,6 +46,7 @@ pub struct GpuCosmologyEngine {
     pub num_particles: u32,
     pub is_ready: bool,
     pub last_reload_generation: u64,
+    pub last_uniforms: CosmologyGpuUniforms,
 }
 
 /// Extracted cosmology parameters synced from Main World to Render World every frame.
@@ -254,6 +255,7 @@ fn create_cosmology_engine(
         num_particles: count,
         is_ready: true,
         last_reload_generation: reload_generation,
+        last_uniforms: *uniforms,
     }
 }
 
@@ -300,9 +302,14 @@ pub fn step_cosmology_simulation_render_world(
         return;
     }
 
-    let Some(engine) = engine_opt else {
+    let Some(mut engine) = engine_opt else {
         return;
     };
+    // Skip redundant 500k-particle GPU compute dispatch while paused / state unchanged
+    if bytemuck::bytes_of(&engine.last_uniforms) == bytemuck::bytes_of(&uniforms) {
+        return;
+    }
+    engine.last_uniforms = uniforms;
     render_queue.write_buffer(&engine.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("Cosmology Web Step Encoder"),

@@ -17,7 +17,9 @@ use crate::game::ui::window_frame::{
     spawn_window_dock_reset_button,
 };
 use crate::rendering::camera::PanOrbitCamera;
-use crate::simulation::components::{BlackHoleStarState, CelestialBody};
+use crate::simulation::components::{
+    BlackHoleStarState, BodyType, CelestialBody, Radius, SimPosition,
+};
 use crate::simulation::cosmology::{
     CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch, CosmologyJumpEpochEvent,
     CosmologyState, SmhbSeedChannel, ZoomIntoLittleRedDotEvent, rebuild_cosmology_field,
@@ -566,6 +568,7 @@ pub fn handle_cosmology_panel_interactions_system(
     )>,
     poi_btns: Query<(
         &CosmologyPoiButton,
+        &Node,
         &ComputedNode,
         &UiGlobalTransform,
         Option<&bevy::picking::hover::Hovered>,
@@ -573,6 +576,7 @@ pub fn handle_cosmology_panel_interactions_system(
     mut camera_q: Query<&mut PanOrbitCamera>,
     lrd_q: Query<(Entity, &CosmologicalSeedTelemetry, &BlackHoleStarState)>,
     poi_bodies_q: Query<(Entity, &CelestialBody, &CosmologicalSeedTelemetry)>,
+    poi_spatial_q: Query<(&SimPosition, &Radius, &CelestialBody)>,
 ) {
     if !state.active || !mouse.just_pressed(MouseButton::Left) {
         return;
@@ -587,15 +591,17 @@ pub fn handle_cosmology_panel_interactions_system(
 
     for (btn, comp, gtf, hovered) in &epoch_btns {
         if is_hit(comp, gtf, hovered) {
+            player_state.just_selected_via_ui = true;
             jump_events.write(CosmologyJumpEpochEvent(btn.0));
         }
     }
 
     let pois = collect_top_cosmology_pois(&poi_bodies_q);
-    for (btn, comp, gtf, hovered) in &poi_btns {
-        if !is_hit(comp, gtf, hovered) {
+    for (btn, node, comp, gtf, hovered) in &poi_btns {
+        if node.display == Display::None || !is_hit(comp, gtf, hovered) {
             continue;
         }
+        player_state.just_selected_via_ui = true;
         if btn.0 == 0 {
             player_state.selected_entity = None;
             if let Some(mut cam) = camera_q.iter_mut().next() {
@@ -607,8 +613,17 @@ pub fn handle_cosmology_panel_interactions_system(
         } else if let Some(&(ent, _)) = pois.get((btn.0 - 1) as usize) {
             player_state.selected_entity = Some(ent);
             if let Some(mut cam) = camera_q.iter_mut().next() {
-                cam.target_entity = Some(ent);
-                cam.target_radius = 1_450.0;
+                if let Ok((pos, rad, body)) = poi_spatial_q.get(ent) {
+                    let frame_r = match body.body_type {
+                        BodyType::BlackHole => ((rad.0 as f32) * 14.0).clamp(0.0005, 80.0),
+                        BodyType::QuasiStar => ((rad.0 as f32) * 4.5).clamp(40.0, 220.0),
+                        _ => ((rad.0 as f32) * 10.0).clamp(0.05, 80.0),
+                    };
+                    cam.initiate_target_transition_au(ent, pos.0, frame_r);
+                } else {
+                    cam.target_entity = Some(ent);
+                    cam.target_radius = 120.0;
+                }
             }
         }
     }
@@ -618,6 +633,7 @@ pub fn handle_cosmology_panel_interactions_system(
         if !is_hit(comp, gtf, hovered) {
             continue;
         }
+        player_state.just_selected_via_ui = true;
         if apply_cosmology_param_action(
             *btn,
             &mut config,

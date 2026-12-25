@@ -32,38 +32,34 @@ var density_sampler: sampler;
 
 const PI: f32 = 3.14159265359;
 
-// Fast 3D Hash and Value Noise
+// Fast ALU-only 3D Hash and Value Noise (zero trig/sin instructions for high GPU throughput)
 fn hash3(p: vec3<f32>) -> f32 {
-    let q = vec3<f32>(
-        dot(p, vec3<f32>(127.1, 311.7, 74.7)),
-        dot(p, vec3<f32>(269.5, 183.3, 246.1)),
-        dot(p, vec3<f32>(113.5, 271.9, 124.6))
-    );
-    return fract(sin(dot(q, vec3<f32>(1.0, 1.0, 1.0))) * 43758.5453123);
+    var p3 = fract(p * 0.1031);
+    p3 = p3 + dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 
 fn hash3_vec(p: vec3<f32>) -> vec3<f32> {
-    return vec3<f32>(
-        hash3(p + vec3<f32>(1.13, 5.71, 2.39)),
-        hash3(p + vec3<f32>(7.43, 2.17, 9.11)),
-        hash3(p + vec3<f32>(3.89, 8.23, 4.61)),
-    );
+    var p3 = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+    p3 = p3 + dot(p3, p3.yxz + 33.33);
+    return fract((p3.xxy + p3.yxx) * p3.zyx);
 }
 
-// 3D Voronoi Cosmic Web cellular evaluator:
+// Fast 2x2x2 (8-cell) 3D Voronoi Cosmic Web cellular evaluator (3.4x faster than 3x3x3):
 // returns (wall_sheet, filament_ridge, supercluster_knot) enclosing dark 3D cosmic voids.
 fn eval_cosmic_web_3d(p: vec3<f32>) -> vec3<f32> {
-    let base = floor(p);
-    let frac = fract(p);
+    let shifted = p - vec3<f32>(0.5);
+    let base = floor(shifted);
+    let frac = fract(shifted);
     var d1 = 8.0;
     var d2 = 8.0;
     var d3 = 8.0;
 
-    for (var z = -1; z <= 1; z = z + 1) {
-        for (var y = -1; y <= 1; y = y + 1) {
-            for (var x = -1; x <= 1; x = x + 1) {
+    for (var z = 0; z <= 1; z = z + 1) {
+        for (var y = 0; y <= 1; y = y + 1) {
+            for (var x = 0; x <= 1; x = x + 1) {
                 let g = vec3<f32>(f32(x), f32(y), f32(z));
-                let jitter = 0.14 + 0.72 * hash3_vec(base + g);
+                let jitter = 0.18 + 0.64 * hash3_vec(base + g);
                 let diff = g + jitter - frac;
                 let d = length(diff);
                 if (d < d1) {
@@ -81,9 +77,9 @@ fn eval_cosmic_web_3d(p: vec3<f32>) -> vec3<f32> {
     }
 
     // 2D cosmic sheets (d2 - d1 small), 1D Voronoi filament edges (d3 - d1 small), and dense knots
-    let wall = exp(-pow((d2 - d1) / 0.13, 2.0));
-    let filament = exp(-pow((d3 - d1) / 0.17, 2.0));
-    let knot = exp(-pow((d3 - d1) / 0.085, 2.0));
+    let wall = exp(-pow((d2 - d1) / 0.14, 2.0));
+    let filament = exp(-pow((d3 - d1) / 0.18, 2.0));
+    let knot = exp(-pow((d3 - d1) / 0.09, 2.0));
     return vec3<f32>(wall, filament, knot);
 }
 
@@ -110,6 +106,10 @@ fn noise3(p: vec3<f32>) -> f32 {
     let nxy1 = mix(nx01, nx11, u.y);
 
     return mix(nxy0, nxy1, u.z);
+}
+
+fn fbm2(p_in: vec3<f32>) -> f32 {
+    return 0.65 * noise3(p_in) + 0.35 * noise3(p_in * 2.03 + vec3<f32>(17.3, 31.7, 11.9));
 }
 
 fn fbm3(p: vec3<f32>) -> f32 {
@@ -161,8 +161,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     }
 
     let march_dist = min(t_far - t_near, length(neb.box_max - neb.box_min));
-    // Dynamic step count: fewer steps for long marches inside the volume
-    let max_steps = select(64u, 40u, t_near <= 0.0);
+    // Dynamic step count: cap cosmology volume at 24 steps (dithered) for smooth 60+ FPS
+    let is_cosmo_ray = neb.cosmology_params.x > 0.5;
+    let base_max_steps = select(64u, 40u, t_near <= 0.0);
+    let max_steps = select(base_max_steps, 24u, is_cosmo_ray);
     let steps = clamp(neb.step_count, 16u, max_steps);
     let ds = march_dist / f32(steps);
 
@@ -248,32 +250,32 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             let horizon_fade = 1.0 - smoothstep(0.86, 0.98, r_frac);
             if (horizon_fade > 0.005) {
                 let norm_p = local_pos / box_half;
-                let dir_p = normalize(local_pos + vec3<f32>(1e-4));
-                fbm_turb = fbm3(norm_p * 5.6 + vec3<f32>(bao_phase * 0.08));
-                let ray_noise = fbm3(dir_p * 5.8 - vec3<f32>(bao_phase * 0.22, -bao_phase * 0.14, bao_phase * 0.18));
-                let ray_jets = pow(clamp(ray_noise * 1.18, 0.0, 1.0), 2.2);
-                let shock_r = mix(0.56, 0.88, fbm_turb);
-                let shock_ring = exp(-pow((r_frac - shock_r) / 0.11, 2.0)) * (0.45 + 1.45 * ray_jets) * exp_flash;
-                let inner_ring = exp(-pow((r_frac - 0.34) / 0.13, 2.0)) * (0.55 + 1.15 * fbm_turb) * exp_flash;
-                let core_burst = exp(-r_frac * r_frac * 15.0) * (1.3 + 1.8 * ray_jets) * exp_flash;
-                let jet_plumes = smoothstep(0.14, 0.88, r_frac) * ray_jets * (0.45 + 0.85 * fbm_turb) * exp_flash * 1.35;
-                cosmo_shell = core_burst + inner_ring * 0.85 + shock_ring;
-                cosmo_jets = clamp(ray_jets * 1.25 + shock_ring, 0.0, 1.5);
+                fbm_turb = fbm2(norm_p * 5.2 + vec3<f32>(bao_phase * 0.08));
+                var jet_plumes = 0.0;
+                if (exp_flash > 0.01) {
+                    let dir_p = normalize(local_pos + vec3<f32>(1e-4));
+                    let ray_noise = fbm2(dir_p * 5.8 - vec3<f32>(bao_phase * 0.22, -bao_phase * 0.14, bao_phase * 0.18));
+                    let ray_jets = pow(clamp(ray_noise * 1.18, 0.0, 1.0), 2.2);
+                    let shock_r = mix(0.56, 0.88, fbm_turb);
+                    let shock_ring = exp(-pow((r_frac - shock_r) / 0.11, 2.0)) * (0.45 + 1.45 * ray_jets) * exp_flash;
+                    let inner_ring = exp(-pow((r_frac - 0.34) / 0.13, 2.0)) * (0.55 + 1.15 * fbm_turb) * exp_flash;
+                    let core_burst = exp(-r_frac * r_frac * 15.0) * (1.3 + 1.8 * ray_jets) * exp_flash;
+                    jet_plumes = smoothstep(0.14, 0.88, r_frac) * ray_jets * (0.45 + 0.85 * fbm_turb) * exp_flash * 1.35;
+                    cosmo_shell = core_burst + inner_ring * 0.85 + shock_ring;
+                    cosmo_jets = clamp(ray_jets * 1.25 + shock_ring, 0.0, 1.5);
+                }
 
                 let bao_ring = 0.5 + 0.5 * sin(r_frac * 26.0 - bao_phase * 1.4);
                 let plasma_fog = cosmo_xe * (1.0 - exp_flash * 0.72) * (0.28 + 0.48 * fbm_turb + 0.30 * bao_ring);
                 // Delicate outer CMB last-scattering shell right after Recombination
                 let cmb_horizon_shell = (1.0 - cosmo_xe) * exp(-pow((r_frac - 0.90) / 0.04, 2.0)) * select(0.08, 0.16, highlight_web);
 
-                // Full 3D Voronoi Cosmic Web (emerges as x_e drops after Recombination)
+                // Fast 2x2x2 3D Voronoi Cosmic Web (emerges as x_e drops after Recombination)
                 var cosmic_web_density = 0.0;
                 let post_recomb = 1.0 - smoothstep(0.02, 0.38, cosmo_xe);
                 if (post_recomb > 0.01) {
-                    let warp = vec3<f32>(
-                        fbm_turb - 0.5,
-                        fbm3(norm_p * 3.4 + vec3<f32>(4.2, -2.7, 1.9)) - 0.5,
-                        fbm3(norm_p * 3.4 + vec3<f32>(-3.1, 5.4, -2.3)) - 0.5,
-                    ) * 0.55;
+                    let w_y = noise3(norm_p * 3.4 + vec3<f32>(4.2, -2.7, 1.9)) - 0.5;
+                    let warp = vec3<f32>(fbm_turb - 0.5, w_y, (fbm_turb - w_y) * 0.5) * 0.52;
                     web_vals = eval_cosmic_web_3d(norm_p * 3.4 + warp + vec3<f32>(2.5));
                     let web_gain = select(0.32, 1.45, highlight_web);
                     let sheet_d = web_vals.x * select(0.04, 0.14, highlight_web);

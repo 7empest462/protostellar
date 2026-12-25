@@ -7,7 +7,10 @@ use bevy::prelude::*;
 pub fn update_auto_generated_names(
     mut query: Query<
         (&mut CelestialBody, &Mass, &Composition),
-        Without<crate::simulation::probes::SpaceProbe>,
+        (
+            Without<crate::simulation::probes::SpaceProbe>,
+            Without<crate::simulation::cosmology::CosmologicalSeedTelemetry>,
+        ),
     >,
 ) {
     for (mut body, mass, comp) in query.iter_mut() {
