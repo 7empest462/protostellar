@@ -159,6 +159,7 @@ fn spawn_star_visual(
     visual_radius: f32,
     star_mesh: Handle<Mesh>,
     materials: &mut Assets<PlanetMaterial>,
+    spawn_light: bool,
 ) {
     let (p_type, unlit_flag, emissive_val, alpha_mode, star_col) =
         resolve_star_material_mode(body.body_type, base_color);
@@ -191,15 +192,15 @@ fn spawn_star_visual(
 
     let initial_intensity = resolve_initial_star_light_intensity(body.body_type);
 
-    entity_cmd
-        .try_insert((
-            VisualBody,
-            Mesh3d(star_mesh),
-            MeshMaterial3d(material),
-            Transform::from_translation(trans).with_scale(Vec3::splat(visual_radius)),
-            Visibility::default(),
-        ))
-        .with_children(|parent| {
+    entity_cmd.try_insert((
+        VisualBody,
+        Mesh3d(star_mesh),
+        MeshMaterial3d(material),
+        Transform::from_translation(trans).with_scale(Vec3::splat(visual_radius)),
+        Visibility::default(),
+    ));
+    if spawn_light {
+        entity_cmd.with_children(|parent| {
             parent.spawn((
                 PointLight {
                     color: base_color,
@@ -211,6 +212,7 @@ fn spawn_star_visual(
                 Transform::IDENTITY,
             ));
         });
+    }
 }
 
 fn spawn_planet_visual(
@@ -301,6 +303,7 @@ fn spawn_planet_visual(
 pub fn spawn_missing_visuals(
     mut commands: Commands,
     config: Res<SimulationConfig>,
+    scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
     opt_origin: Option<Res<crate::rendering::origin::RenderOrigin>>,
     visual_assets: Res<VisualAssets>,
     mut materials: ResMut<Assets<PlanetMaterial>>,
@@ -348,6 +351,11 @@ pub fn spawn_missing_visuals(
         let visual_radius = config.calc_visual_radius_for_type(radius.0, body.body_type);
 
         if is_star_like {
+            // Skip per-star PointLights in BigBangCosmology (140+ emissive stars, 0 planets)
+            // to avoid Bevy clustered-lighting overhead while keeping full HDR emissive visuals.
+            let spawn_light = !scenario_state.as_deref().is_some_and(|s| {
+                s.current_preset == crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+            });
             spawn_star_visual(
                 &mut entity_cmd,
                 body,
@@ -358,6 +366,7 @@ pub fn spawn_missing_visuals(
                 visual_radius,
                 visual_assets.star_mesh.clone(),
                 &mut materials,
+                spawn_light,
             );
         } else {
             spawn_planet_visual(

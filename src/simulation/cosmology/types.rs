@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 /// Half-width of the comoving cosmological simulation box in render units (`[-75_000, +75_000]`).
 pub const COSMOLOGY_BOX_HALF_EXTENT: f64 = 75_000.0;
 
-/// Physical comoving side length of the simulated cosmological volume in comoving Mpc.
-pub const COSMOLOGY_BOX_SIZE_CMPC: f64 = 200.0;
+/// Physical comoving diameter of the simulated Observable Universe horizon in comoving Mpc
+/// (`28,500 cMpc ≈ 93.0 billion comoving light-years`, matching our real Observable Universe).
+pub const COSMOLOGY_BOX_SIZE_CMPC: f64 = 28_500.0;
 
 /// Number of deterministic 3D Fourier perturbation modes shared between CPU halo peak detection
 /// and the GPU Zel'dovich Cosmic Web compute shader.

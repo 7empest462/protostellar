@@ -114,7 +114,9 @@ pub fn extract_cosmology_sim_data(
         return;
     };
 
-    let count = (config.target_particle_count as u32).clamp(16_384, MAX_GPU_PARTICLES);
+    // Cap cosmology GPU particle budget at 120k to keep 3D cosmic-web billboard overdraw
+    // and 24-mode Fourier compute silky smooth at 60+ FPS on Retina displays.
+    let count = (config.target_particle_count as u32).clamp(16_384, MAX_GPU_PARTICLES.min(120_000));
     let is_swarm_visible = swarm_vis_query
         .iter()
         .next()

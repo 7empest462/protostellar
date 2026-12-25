@@ -155,7 +155,7 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 24] = [
     (
         UiButtonAction::LoadScenarioBigBangCosmology,
         "Big Bang & Little Red Dots",
-        "200 cMpc ΛCDM comoving box from Inflation (10⁻³⁶ s), BBN & Recombination (CMB) to 3D Cosmic Web, early SMBHs & JWST Little Red Dots.",
+        "93 Gly ΛCDM Observable Universe from Inflation (10⁻³⁶ s), BBN & Recombination (CMB) to 3D Cosmic Web, early SMBHs & JWST Little Red Dots.",
         Color::srgba(0.24, 0.08, 0.14, 0.92),
         Color::srgb(1.00, 0.52, 0.36),
     ),

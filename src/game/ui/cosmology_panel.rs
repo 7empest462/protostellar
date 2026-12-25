@@ -128,7 +128,7 @@ pub fn format_cosmology_telemetry(state: &CosmologyState, config: &CosmologyConf
     );
     let _ = writeln!(
         out,
-        "Proper Domain: {proper_size_str} | Comoving: 652 Mly (200 cMpc)"
+        "Proper Diameter: {proper_size_str} | Comoving: 93.0 Gly (Observable Universe)"
     );
     let _ = writeln!(
         out,
@@ -449,7 +449,7 @@ pub fn spawn_cosmology_panel(parent: &mut ChildSpawnerCommands) {
                 .with_children(|bar| {
                     spawn_drag_grip_dots(bar, Color::srgb(1.0, 0.68, 0.45));
                     bar.spawn((
-                        Text::new("💥 COSMOLOGY LAB (200 cMpc ΛCDM)"),
+                        Text::new("💥 COSMOLOGY LAB (93 Gly ΛCDM)"),
                         TextFont {
                             font_size: FontSize::Px(10.5),
                             ..default()

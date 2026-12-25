@@ -467,10 +467,14 @@ pub fn draw_dark_matter_halos(
     }
 
     let origin = opt_origin.as_deref().copied().unwrap_or_default();
-    let is_galaxy_collision = scenario_state
+    let is_cosmo = scenario_state
         .as_deref()
-        .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision)
-        || disk_params.outer_radius_au >= 10_000.0;
+        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
+    let is_galaxy_collision = !is_cosmo
+        && (scenario_state
+            .as_deref()
+            .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision)
+            || disk_params.outer_radius_au >= 10_000.0);
 
     let is_dm_overlay = player_state.overlay_mode == DiagnosticOverlayMode::DarkMatterHalos;
 

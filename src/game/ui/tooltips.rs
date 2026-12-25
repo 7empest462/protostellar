@@ -837,7 +837,7 @@ fn science_drawer_tooltip(action: &UiButtonAction) -> Option<&'static str> {
 fn extra_cosmic_scenario_tooltip(action: &UiButtonAction) -> Option<&'static str> {
     Some(match action {
         UiButtonAction::LoadScenarioBigBangCosmology => {
-            "Load Big Bang & Inflation: 200 cMpc ΛCDM universe from 10⁻³⁶ s through BBN, CMB Recombination, 3D Cosmic Web, and JWST Little Red Dots."
+            "Load Big Bang & Inflation: 93 Gly ΛCDM Observable Universe from 10⁻³⁶ s through BBN, CMB Recombination, 3D Cosmic Web, and JWST Little Red Dots."
         }
         UiButtonAction::LoadScenarioGlobularClusterCoreCollapse => {
             "Load Globular Cluster Core Collapse: 64-body 3D Plummer cluster with mass segregation, blue straggler mergers, runaway ejections, and central IMBH growth."

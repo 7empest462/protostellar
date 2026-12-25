@@ -129,7 +129,7 @@ impl ScenarioPreset {
                 "Magnetized 1.45 M☉ neutron star inspiraling into a rapidly spinning 7.5 M☉ Kerr black hole (a* = 0.88): live GW chirp, tidal disruption outside ISCO, collimated short-GRB polar jets, and an r-process kilonova fireball."
             }
             ScenarioPreset::BigBangCosmology => {
-                "200 cMpc ΛCDM comoving box from Slow-Roll Inflation (10⁻³⁶ s), BBN & Saha Recombination (z=1090 CMB flash) through 3D Cosmic Web collapse, Pop-III Dawn, and JWST Little Red Dots."
+                "93 Gly ΛCDM Observable Universe from Slow-Roll Inflation (10⁻³⁶ s), BBN & Saha Recombination (z=1090 CMB flash) through 3D Cosmic Web collapse, Pop-III Dawn, and JWST Little Red Dots."
             }
             ScenarioPreset::GlobularClusterCoreCollapse => {
                 "Dense 64-body 3D Plummer globular cluster undergoing gravothermal catastrophe: Chandrasekhar mass segregation, blue straggler mergers, hypervelocity runaway ejections, and central IMBH growth."

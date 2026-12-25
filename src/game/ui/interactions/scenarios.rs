@@ -143,7 +143,7 @@ fn scenario_preset_from_action(
         ),
         UiButtonAction::LoadScenarioBigBangCosmology => (
             ScenarioPreset::BigBangCosmology,
-            "💥 Loaded Scenario: Big Bang, Inflation & Early SMBH / JWST Little Red Dot Genesis (200 cMpc ΛCDM Box)",
+            "💥 Loaded Scenario: Big Bang, Inflation & Early SMBH / JWST Little Red Dot Genesis (93 Gly Observable Universe)",
             6.0,
         ),
         UiButtonAction::LoadScenarioGlobularClusterCoreCollapse => (
