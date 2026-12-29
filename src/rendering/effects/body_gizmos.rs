@@ -236,15 +236,13 @@ fn draw_body_physical_features(
     is_selected: bool,
 ) {
     let is_active_escape = opt_tail.is_some_and(|t| t.is_active && t.tail_length_au > 0.05);
-    let should_draw_tail = if is_active_escape {
-        match player_state.orbit_mode {
+    let should_draw_tail = is_active_escape
+        && match player_state.orbit_mode {
             OrbitVisualizationMode::Off => false,
             OrbitVisualizationMode::SelectedOnly => is_selected,
             OrbitVisualizationMode::All => true,
         }
-    } else {
-        false
-    } && player_state.overlay_mode != DiagnosticOverlayMode::Hidden;
+        && player_state.overlay_mode != DiagnosticOverlayMode::Hidden;
 
     if should_draw_tail {
         draw_cometary_escape_tails(

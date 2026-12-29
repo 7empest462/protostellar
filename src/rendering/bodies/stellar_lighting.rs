@@ -175,8 +175,8 @@ pub fn compute_stellar_maclaurin_oblateness(
         return 0.0;
     }
 
-    let period_hours = opt_spin.map_or_else(
-        || match body_type {
+    let period_hours = opt_spin.map_or(
+        match body_type {
             // Canonical rapid rotators (Achernar / Vega / Altair / Blue Stragglers)
             BodyType::BlueMainSequence
             | BodyType::BlueGiant
