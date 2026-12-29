@@ -645,7 +645,7 @@ pub struct VolumetricNebulaUniforms {
     pub elapsed_years: f32,
     pub star_positions_and_cavities: [Vec4; 16],
     pub star_colors_and_lum: [Vec4; 16],
-    /// Cosmology mode parameters: `(is_cosmology, ionization_xe, cmb_temp_k, bao_phase)`.
+    /// Cosmology mode parameters: `(is_cosmology, thomson_tau, cmb_temp_k, bao_phase)`.
     pub cosmology_params: Vec4,
 }
 

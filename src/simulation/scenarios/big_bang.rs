@@ -3,8 +3,8 @@
 use bevy::prelude::*;
 
 use crate::simulation::cosmology::{
-    CosmologyConfig, CosmologyState, rebuild_cosmology_field, sync_friedmann_state_from_clock,
-    sync_thermal_history_state,
+    CosmologyConfig, CosmologyState, RecombinationHistory, rebuild_cosmology_field,
+    sync_friedmann_state_from_clock, sync_thermal_history_state,
 };
 use crate::simulation::resources::DiskParameters;
 
@@ -22,7 +22,11 @@ pub fn spawn_big_bang_cosmology_scenario(disk_params: &mut DiskParameters) -> Op
 
 /// Resets `CosmologyState` to $t = 10^{-36}\text{ s}$ (Slow-Roll Inflation) and regenerates
 /// the deterministic 3D inflationary perturbation spectrum & halo peak catalog.
-pub fn reset_cosmology_for_big_bang(state: &mut CosmologyState, config: &CosmologyConfig) {
+pub fn reset_cosmology_for_big_bang(
+    state: &mut CosmologyState,
+    config: &CosmologyConfig,
+    recombination_history: &mut RecombinationHistory,
+) -> Result<(), String> {
     let pending = state.pending_lrd_zoom;
     *state = CosmologyState {
         active: true,
@@ -31,5 +35,5 @@ pub fn reset_cosmology_for_big_bang(state: &mut CosmologyState, config: &Cosmolo
     };
     rebuild_cosmology_field(state, config);
     sync_friedmann_state_from_clock(state, config);
-    sync_thermal_history_state(state, config);
+    sync_thermal_history_state(state, config, recombination_history)
 }

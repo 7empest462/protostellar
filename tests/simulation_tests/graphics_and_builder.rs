@@ -313,13 +313,28 @@ fn unified_true_au_scale_bar_spans_au_to_gly_without_skew() {
     );
 
     // Universe physically expands in TRUE 1:1 AU across 13+ orders of magnitude
-    let (r_sing, _) = compute_universe_visual_expansion(-36.0, false, 1e-30);
+    let (r_sing, flash_sing) = compute_universe_visual_expansion(-36.0, false, 1e-30);
+    let (r_inflation, flash_inflation) = compute_universe_visual_expansion(-35.5, false, 1e-30);
+    let (r_inflation_end, _) = compute_universe_visual_expansion(-31.8, false, 1e-30);
+    let (r_after_inflation, _) = compute_universe_visual_expansion(-31.79, false, 1e-30);
     let (r_cmb, _) = compute_universe_visual_expansion(13.08, false, 1.0 / 1091.0);
     let (r_lrd, _) = compute_universe_visual_expansion(16.27, false, 1.0 / 9.5);
     let (r_now, _) = compute_universe_visual_expansion(17.64, false, 1.0);
     assert!(
-        (r_sing - 100.0).abs() < 1.0,
-        "Singularity ~100 AU: {r_sing}"
+        r_sing < 1.0e-5,
+        "Initial singularity must be pointlike: {r_sing} AU"
+    );
+    assert_eq!(
+        flash_sing, 0.0,
+        "The detonation should ignite after the initial pointlike frame"
+    );
+    assert!(
+        (300.0..=500.0).contains(&r_inflation) && flash_inflation > 0.8,
+        "Early inflation should expand and ignite the blast: radius={r_inflation} AU, flash={flash_inflation}"
+    );
+    assert!(
+        r_inflation_end >= 100_000.0 && r_after_inflation >= r_inflation_end,
+        "The visual expansion must not collapse at the end of inflation: {r_inflation_end} -> {r_after_inflation}"
     );
     assert!(
         (2.0e12..=3.5e12).contains(&r_cmb),

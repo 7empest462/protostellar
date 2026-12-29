@@ -161,6 +161,12 @@ pub(super) fn spawn_saved_body(
     if let Some(cycle) = save.carbon_cycle {
         cmd.insert(cycle);
     }
+    if let Some(telemetry) = &save.cosmological_seed_telemetry {
+        cmd.insert(telemetry.clone());
+    }
+    if let Some(orbit) = save.protogalactic_orbit_star {
+        cmd.insert(orbit);
+    }
     if let Some(em) = save.electromagnetic {
         cmd.insert(em);
     }
@@ -621,6 +627,37 @@ pub(super) struct LinkedSpawnResult {
     pub first_body_ent: Option<Entity>,
     pub id_to_entity: FxHashMap<u64, Entity>,
     pub name_to_entity: FxHashMap<String, Entity>,
+}
+
+pub(super) fn restore_cosmology_snapshot(
+    save_data: &SystemSaveData,
+    links: &LinkedSpawnResult,
+    cosmology_config: &mut Option<ResMut<crate::simulation::cosmology::CosmologyConfig>>,
+    cosmology_state: &mut Option<ResMut<crate::simulation::cosmology::CosmologyState>>,
+) {
+    if let Some(config) = cosmology_config.as_deref_mut() {
+        *config = save_data.cosmology_config.unwrap_or_default();
+    }
+
+    let Some(state) = cosmology_state.as_deref_mut() else {
+        return;
+    };
+    *state = save_data.cosmology_state.clone().unwrap_or_default();
+    for halo in &mut state.halos {
+        halo.entity = save_data
+            .bodies
+            .iter()
+            .find(|body| {
+                body.cosmological_seed_telemetry
+                    .as_ref()
+                    .is_some_and(|telemetry| telemetry.node_id == halo.node_id)
+            })
+            .and_then(|body| {
+                body.save_id
+                    .and_then(|id| links.id_to_entity.get(&id).copied())
+                    .or_else(|| links.name_to_entity.get(&body.name).copied())
+            });
+    }
 }
 
 fn spawn_reconstructed_central_star(

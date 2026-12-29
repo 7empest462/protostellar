@@ -5,10 +5,10 @@ use protostellar::simulation::components::{
 };
 use protostellar::simulation::cosmology::{
     CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch, CosmologyJumpEpochEvent,
-    CosmologyState, SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
-    closed_universe_turnaround_scale_factor, compute_bbn_abundances, compute_recombination_state,
-    compute_starobinsky_inflation, cosmic_age_at_redshift_gyr, hubble_km_s_mpc,
-    scale_factor_from_cosmic_seconds,
+    CosmologyState, RecombinationHistory, SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
+    closed_universe_turnaround_scale_factor, compute_bao_sound_horizon_cmpc,
+    compute_bbn_abundances, compute_starobinsky_inflation, cosmic_age_at_redshift_gyr,
+    hubble_km_s_mpc, scale_factor_from_cosmic_seconds,
 };
 use protostellar::simulation::scenarios::{ActiveScenarioState, LoadScenarioEvent, ScenarioPreset};
 
@@ -28,7 +28,11 @@ fn test_planck_2018_friedmann_age_equality_and_big_crunch_turnaround() {
     );
 
     let (efolds_end, eps_end, r_end) = compute_starobinsky_inflation(-32.0);
-    assert!((efolds_end - 60.0).abs() < 1e-6 && eps_end >= 0.99 && r_end < 0.01);
+    assert!((efolds_end - 60.0).abs() < 1e-6 && eps_end >= 0.99);
+    assert!((r_end - 12.0 / 3600.0).abs() < 1e-9);
+    let (_, eps_before_end, r_before_end) = compute_starobinsky_inflation(-32.000_001);
+    assert!((eps_before_end - eps_end).abs() < 1e-5);
+    assert!((r_before_end - r_end).abs() < 1e-9);
 
     // Closed universe with Omega_m = 1.6, Omega_Lambda = 0.0 must turn around and contract (H < 0)
     let closed = CosmologyConfig {
@@ -56,30 +60,55 @@ fn test_planck_2018_friedmann_age_equality_and_big_crunch_turnaround() {
 }
 
 #[test]
-fn test_bbn_abundances_and_saha_recombination_benchmarks() {
+fn test_bbn_abundances_and_hyrec2_recombination_benchmarks() {
     let planck = CosmologyConfig::planck_2018();
-    let (x_h, y_p, d_h, li7_h) = compute_bbn_abundances(planck.omega_b_h2());
+    let abundances = compute_bbn_abundances(planck.omega_b_h2())
+        .expect("AlterBBN table must cover the Planck baryon density");
+    let x_h = abundances.x_h_mass;
+    let y_p = abundances.y_p_he4_mass;
+    let d_h = abundances.d_over_h;
+    let li7_h = abundances.li7_over_h;
     assert!(
-        (0.242..=0.252).contains(&y_p),
-        "Planck 2018 BBN He-4 mass fraction Y_p should be ~0.247, got {y_p}"
+        (y_p - 0.246_829_3).abs() < 1.0e-5,
+        "AlterBBN 2.2 Planck-density He-4 reference is 0.2468293, got {y_p}"
     );
     assert!((x_h + y_p - 1.0).abs() < 1e-9);
     assert!(
-        (2.2e-5..=2.9e-5).contains(&d_h),
-        "Planck 2018 BBN D/H should be ~2.53e-5, got {d_h:.3e}"
+        (d_h / 2.496_182e-5 - 1.0).abs() < 0.002,
+        "AlterBBN 2.2 Planck-density D/H reference is 2.49618e-5, got {d_h:.6e}"
     );
-    assert!(li7_h > 1.0e-10);
+    assert!((li7_h / 1.034_480e-9 - 1.0).abs() < 0.002);
+    assert!(abundances.sigma_y_p > 0.0);
+    assert!(abundances.sigma_d_over_h > 0.0);
+    assert!(abundances.sigma_li7_over_h > 0.0);
 
     // Higher baryon density must monotonically burn more deuterium (lower D/H)
-    let (_, _, d_h_high_baryon, _) = compute_bbn_abundances(planck.omega_b_h2() * 1.5);
+    let d_h_high_baryon = compute_bbn_abundances(planck.omega_b_h2() * 1.5)
+        .unwrap()
+        .d_over_h;
     assert!(
         d_h_high_baryon < d_h,
         "Increasing Omega_b must decrease primordial D/H"
     );
+    assert!(compute_bbn_abundances(0.0018).is_err());
+    assert!(compute_bbn_abundances(0.2).is_err());
+    assert!(compute_bbn_abundances(f64::NAN).is_err());
 
-    // Saha/Peebles recombination transition around z ~ 1090 (T ~ 2970 K)
-    let (xe_pre, tau_pre, _) = compute_recombination_state(1600.0, &planck);
-    let (xe_post, tau_post, r_s) = compute_recombination_state(800.0, &planck);
+    // Hydrogen recombination and last-scattering opacity around z ~ 1090.
+    let mut recombination = RecombinationHistory::default();
+    let (xe_pre, tau_pre) = recombination
+        .sample(1600.0, &planck)
+        .expect("HYREC-2 must calculate the Planck recombination history");
+    let (xe_last_scattering, tau_last_scattering) = recombination
+        .sample(1090.0, &planck)
+        .expect("cached HYREC-2 history must interpolate last scattering");
+    let (xe_post, tau_post) = recombination
+        .sample(800.0, &planck)
+        .expect("cached HYREC-2 history must interpolate post-recombination");
+    let (xe_reionized, tau_reionized) = recombination
+        .sample(6.5, &planck)
+        .expect("cached HYREC-2 history must interpolate reionization");
+    let r_s = compute_bao_sound_horizon_cmpc(1.0 / 1090.0, &planck);
     assert!(
         xe_pre > 0.90 && tau_pre > 5.0,
         "Pre-recombination plasma must be ionized & opaque"
@@ -89,9 +118,116 @@ fn test_bbn_abundances_and_saha_recombination_benchmarks() {
         "Post-recombination universe must be transparent: xe={xe_post}, tau={tau_post}"
     );
     assert!(
+        (0.08..=0.20).contains(&xe_last_scattering),
+        "HYREC-2 recombination should be partway through at z=1090, got x_e={xe_last_scattering}"
+    );
+    assert!(
+        (0.8..=1.2).contains(&tau_last_scattering),
+        "Integrated Thomson optical depth should be near unity at last scattering, got {tau_last_scattering}"
+    );
+    assert!(
+        xe_reionized > 1.0 && (0.03..=0.08).contains(&tau_reionized),
+        "Reionization must restore hydrogen and helium electrons with plausible optical depth; xe={xe_reionized}, tau={tau_reionized}"
+    );
+    let mut delayed_reionization = planck;
+    delayed_reionization.reionization_midpoint_redshift = 9.0;
+    let (xe_fiducial_transition, _) = recombination
+        .sample(8.5, &planck)
+        .expect("Fiducial reionization history must interpolate through its transition");
+    let (xe_delayed, _) = recombination
+        .sample(8.5, &delayed_reionization)
+        .expect("Changed reionization parameters must rebuild the cached history");
+    assert!(
+        xe_delayed > xe_fiducial_transition,
+        "A higher reionization midpoint must increase x_e at fixed z=8.5"
+    );
+    assert!(
         (130.0..=165.0).contains(&r_s),
         "Comoving BAO sound horizon r_s should be ~144-147 cMpc, got {r_s:.1}"
     );
+    let invalid_reionization = CosmologyConfig {
+        reionization_width_redshift: 0.0,
+        ..planck
+    };
+    assert!(
+        recombination.sample(6.5, &invalid_reionization).is_err(),
+        "Invalid reionization widths must be reported instead of silently accepted"
+    );
+}
+
+#[test]
+fn test_massive_neutrino_background_has_correct_limits_and_closes_today() {
+    use protostellar::simulation::cosmology::{friedmann_e_squared, massive_neutrino_density};
+
+    let planck = CosmologyConfig::planck_2018();
+    let massless = CosmologyConfig {
+        sum_neutrino_mass_ev: 0.0,
+        ..planck
+    };
+    let a = 0.01_f64;
+    let expected_massless = massless.omega_r / a.powi(4)
+        + massless.omega_m / a.powi(3)
+        + massless.omega_k() / a.powi(2)
+        + massless.omega_lambda;
+    assert!(
+        (friedmann_e_squared(a, &massless) / expected_massless - 1.0).abs() < 1e-12,
+        "Zero-mass neutrinos must recover the massless-radiation Friedmann model"
+    );
+    assert!((friedmann_e_squared(1.0, &planck) - 1.0).abs() < 1e-12);
+    assert!((friedmann_e_squared(1.0, &massless) - 1.0).abs() < 1e-12);
+    assert!(planck.omega_k().abs() < 1.0e-5);
+    let omega_nu_h2 = massive_neutrino_density(&planck, 1.0) * planck.little_h().powi(2);
+    assert!(
+        (omega_nu_h2 / (planck.sum_neutrino_mass_ev / 93.14) - 1.0).abs() < 0.02,
+        "Thermal neutrino density must approach the standard non-relativistic conversion"
+    );
+
+    let relativistic_density = massive_neutrino_density(&planck, 1.0e-3);
+    let massless_reference = massive_neutrino_density(&massless, 1.0e-3);
+    assert!(
+        relativistic_density / massless_reference < 1.01,
+        "Neutrinos must approach their massless density well before the non-relativistic transition"
+    );
+    assert!(
+        massive_neutrino_density(&planck, 1.0) > massive_neutrino_density(&massless, 1.0) * 10.0,
+        "Massive neutrinos must transition to a larger matter-like density today"
+    );
+}
+
+#[test]
+fn test_hyrec2_history_matches_upstream_reference_output() {
+    let h = 0.673_583_7;
+    let omega_m = 0.312_420_792_164_780_97;
+    let omega_r = 9.24e-5;
+    let reference_cosmology = CosmologyConfig {
+        h0_km_s_mpc: 100.0 * h,
+        omega_b: 0.049_414_279_790_718_8,
+        omega_m,
+        omega_r,
+        omega_lambda: 1.0 - omega_m - omega_r,
+        ..CosmologyConfig::default()
+    };
+    let mut history = RecombinationHistory::default();
+
+    // Reference x_e values from HYREC-2's upstream input.dat/output_xe.dat sample.
+    // The reference uses the upstream sample cosmology; the simulator adds a thermal
+    // massive-neutrino background and AlterBBN helium yields, so allow for input differences.
+    let reference_points: [(f64, f64, f64); 4] = [
+        (2_500.0, 1.073_537_667_5, 0.03),
+        (1_600.0, 0.994_404_032_01, 0.03),
+        (1_090.0, 0.131_549_765_13, 0.05),
+        (800.0, 0.003_548_988_689_2, 0.08),
+    ];
+    for (redshift, reference_xe, relative_tolerance) in reference_points {
+        let (xe, _) = history
+            .sample(redshift, &reference_cosmology)
+            .expect("HYREC-2 must reproduce its upstream reference history");
+        let tolerance = (reference_xe * relative_tolerance).max(1.0e-5_f64);
+        assert!(
+            (xe - reference_xe).abs() <= tolerance,
+            "HYREC-2 reference mismatch at z={redshift}: expected {reference_xe}, got {xe}"
+        );
+    }
 }
 
 #[test]
@@ -349,4 +485,42 @@ fn test_camera_framing_radius_handles_giant_and_tiny_bodies_without_panic() {
         tiny_frame.is_finite() && tiny_frame > 0.0,
         "Tiny stripped body framing must be finite and positive, got {tiny_frame}"
     );
+}
+
+#[test]
+fn cosmology_ionization_plot_bins_capture_recombination_and_reionization() {
+    use protostellar::game::ui::cosmology_diagnostics::{
+        IONIZATION_PLOT_BINS, redshift_to_curve_bin, sample_ionization_curve_bins,
+    };
+    use protostellar::simulation::cosmology::{CosmologyConfig, RecombinationHistory};
+
+    let config = CosmologyConfig::planck_2018();
+    let mut history = RecombinationHistory::default();
+    let (heights, zs) = sample_ionization_curve_bins(&mut history, &config);
+
+    // Left edge is primordial plasma (z=3000, high x_e -> tall bar)
+    assert!(
+        heights[0] > 0.90,
+        "Primordial bin should be near 1.0, got {}",
+        heights[0]
+    );
+    // Middle Dark Ages bin (z ~ 80..120) must be a deep trough
+    let dark_bin = redshift_to_curve_bin(100.0);
+    assert!(
+        heights[dark_bin] < 0.25,
+        "Dark Ages bin (z~{:.0}) should be a low trough, got {}",
+        zs[dark_bin],
+        heights[dark_bin]
+    );
+    // Right edge (z=0, after H & He III reionization) must rise back near 1.0
+    assert!(
+        heights[IONIZATION_PLOT_BINS - 1] > 0.90,
+        "Reionized z=0 bin should rise back >0.9, got {}",
+        heights[IONIZATION_PLOT_BINS - 1]
+    );
+    // Cursor mapping must be monotonic from high z (bin 0) to z=0 (last bin)
+    assert_eq!(redshift_to_curve_bin(3000.0), 0);
+    assert_eq!(redshift_to_curve_bin(0.0), IONIZATION_PLOT_BINS - 1);
+    assert!(redshift_to_curve_bin(1090.0) < redshift_to_curve_bin(100.0));
+    assert!(redshift_to_curve_bin(100.0) < redshift_to_curve_bin(7.7));
 }

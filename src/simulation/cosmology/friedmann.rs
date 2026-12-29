@@ -4,9 +4,21 @@
 use super::types::{
     CMB_T0_KELVIN, COSMOLOGY_SECONDS_PER_YEAR, CosmologyConfig, CosmologyEpoch, CosmologyState,
 };
+use std::sync::OnceLock;
 
 /// Megaparsec in meters (`3.0856775814913673e22 m`).
 const MPC_METERS: f64 = 3.085_677_581_491_367e22;
+const EFFECTIVE_NEUTRINO_SPECIES: f64 = 3.044;
+const NEUTRINO_TO_PHOTON_RELATIVE_DENSITY: f64 = 0.227_107_317_66;
+const NEUTRINO_TEMPERATURE_TODAY_EV: f64 = 1.676e-4;
+const FERMI_DIRAC_I2: f64 = 1.5 * 1.202_056_903_159_594;
+const FERMI_DIRAC_I3: f64 = 5.682_196_976_983_475;
+const FERMI_DIRAC_I4: f64 = 22.5 * 1.036_927_755_143_37;
+const FERMI_DIRAC_I6: f64 = 708.75 * 1.008_349_277_381_923;
+const NEUTRINO_RATIO_MIN_Y: f64 = 1.0e-5;
+const NEUTRINO_RATIO_MAX_Y: f64 = 100.0;
+const NEUTRINO_RATIO_TABLE_STEPS: usize = 512;
+const FERMI_DIRAC_INTEGRATION_STEPS: usize = 400;
 
 /// Converts $H_0$ in $\text{km s}^{-1}\text{ Mpc}^{-1}$ to $\text{s}^{-1}$.
 #[must_use]
@@ -14,8 +26,87 @@ pub fn h0_per_second(config: &CosmologyConfig) -> f64 {
     (config.h0_km_s_mpc.max(1.0) * 1000.0) / MPC_METERS
 }
 
+/// Present photon density inferred from `omega_r`, which stores photons plus massless-equivalent
+/// neutrinos.
+#[must_use]
+pub fn omega_gamma_today(config: &CosmologyConfig) -> f64 {
+    config.omega_r / (1.0 + NEUTRINO_TO_PHOTON_RELATIVE_DENSITY * EFFECTIVE_NEUTRINO_SPECIES)
+}
+
+/// Thermal massive-neutrino density parameter at scale factor `a`.
+///
+/// The distribution is a Fermi-Dirac background with three degenerate masses. `omega_r` defines
+/// the relativistic normalization; the returned density transitions continuously from radiation
+/// to matter rather than counting the neutrinos as massless at every epoch.
+#[must_use]
+pub fn massive_neutrino_density(config: &CosmologyConfig, a: f64) -> f64 {
+    let omega_gamma = omega_gamma_today(config);
+    let omega_nu_relativistic =
+        omega_gamma * NEUTRINO_TO_PHOTON_RELATIVE_DENSITY * EFFECTIVE_NEUTRINO_SPECIES;
+    let mass_per_species = config.sum_neutrino_mass_ev.max(0.0) / 3.0;
+    let y = mass_per_species * a.max(1.0e-30) / NEUTRINO_TEMPERATURE_TODAY_EV;
+    omega_nu_relativistic * a.max(1.0e-30).powi(-4) * neutrino_energy_ratio(y)
+}
+
+fn neutrino_energy_ratio(y: f64) -> f64 {
+    static TABLE: OnceLock<Vec<f64>> = OnceLock::new();
+
+    if y <= NEUTRINO_RATIO_MIN_Y {
+        return 1.0;
+    }
+    if y >= NEUTRINO_RATIO_MAX_Y {
+        let integral =
+            FERMI_DIRAC_I2 * y + FERMI_DIRAC_I4 / (2.0 * y) - FERMI_DIRAC_I6 / (8.0 * y.powi(3));
+        return integral / FERMI_DIRAC_I3;
+    }
+
+    let table = TABLE.get_or_init(build_neutrino_energy_ratio_table);
+    let log_step = (NEUTRINO_RATIO_MAX_Y / NEUTRINO_RATIO_MIN_Y).ln()
+        / (NEUTRINO_RATIO_TABLE_STEPS - 1) as f64;
+    let position = (y / NEUTRINO_RATIO_MIN_Y).ln() / log_step;
+    let lower = (position.floor() as usize).min(NEUTRINO_RATIO_TABLE_STEPS - 2);
+    let fraction = position - lower as f64;
+    let Some((lower_ratio, upper_ratio)) = table
+        .get(lower)
+        .zip(table.get(lower.saturating_add(1)))
+        .map(|(lower, upper)| (*lower, *upper))
+    else {
+        bevy::log::error!("Massive-neutrino lookup table is missing interpolation values at y={y}");
+        return integrate_neutrino_energy(y) / FERMI_DIRAC_I3;
+    };
+    lower_ratio + fraction * (upper_ratio - lower_ratio)
+}
+
+fn build_neutrino_energy_ratio_table() -> Vec<f64> {
+    (0..NEUTRINO_RATIO_TABLE_STEPS)
+        .map(|index| {
+            let fraction = index as f64 / (NEUTRINO_RATIO_TABLE_STEPS - 1) as f64;
+            let y =
+                NEUTRINO_RATIO_MIN_Y * (NEUTRINO_RATIO_MAX_Y / NEUTRINO_RATIO_MIN_Y).powf(fraction);
+            integrate_neutrino_energy(y) / FERMI_DIRAC_I3
+        })
+        .collect()
+}
+
+fn integrate_neutrino_energy(y: f64) -> f64 {
+    let step = 40.0 / FERMI_DIRAC_INTEGRATION_STEPS as f64;
+    let mut sum = 0.0;
+    for index in 0..=FERMI_DIRAC_INTEGRATION_STEPS {
+        let q = index as f64 * step;
+        let weight = if index == 0 || index == FERMI_DIRAC_INTEGRATION_STEPS {
+            1.0
+        } else if index % 2 == 0 {
+            2.0
+        } else {
+            4.0
+        };
+        sum += weight * q * q * q.hypot(y) / (q.exp() + 1.0);
+    }
+    sum * step / 3.0
+}
+
 /// Evaluates the dimensionless squared Hubble function
-/// $E^2(a) = \Omega_r a^{-4} + \Omega_m a^{-3} + \Omega_k a^{-2} + \Omega_\Lambda$.
+/// with photons, thermal massive neutrinos, cold matter, curvature, and dark energy.
 /// Returns a negative value beyond a closed universe's turnaround scale factor.
 #[must_use]
 pub fn friedmann_e_squared(a: f64, config: &CosmologyConfig) -> f64 {
@@ -24,7 +115,8 @@ pub fn friedmann_e_squared(a: f64, config: &CosmologyConfig) -> f64 {
     let inv_a2 = inv_a * inv_a;
     let inv_a3 = inv_a2 * inv_a;
     let inv_a4 = inv_a2 * inv_a2;
-    config.omega_r * inv_a4
+    omega_gamma_today(config) * inv_a4
+        + massive_neutrino_density(config, a_safe)
         + config.omega_m * inv_a3
         + config.omega_k() * inv_a2
         + config.omega_lambda
@@ -170,6 +262,8 @@ fn solve_expanding_scale_factor(t_sec: f64, a_upper: f64, config: &CosmologyConf
 /// Evaluates the linear matter perturbation growth factor $D(a)$ using the
 /// Carroll–Press–Turner (1992) approximation with radiation-era Meszaros suppression,
 /// normalized so $D(a=1) \approx 1$ for flat Planck 2018 $\Lambda\text{CDM}$.
+///
+/// This scale-independent approximation does not model massive-neutrino free streaming.
 #[must_use]
 pub fn linear_growth_factor(a: f64, config: &CosmologyConfig) -> f64 {
     let a_safe = a.clamp(1.0e-12, 10.0);
@@ -221,7 +315,7 @@ pub fn classify_cosmology_epoch(
 
 /// Advances the hybrid cosmic clock by one frame (`real_dt_secs` scaled by `warp_speed_factor`)
 /// with slow, dramatic pacing during key physical events (Singularity & Inflation explosion,
-/// BBN fusion, Saha Recombination CMB flash, and Pop-III / Little Red Dot emergence) and brisk
+/// BBN fusion, hydrogen-recombination CMB flash, and Pop-III / Little Red Dot emergence) and brisk
 /// cruising across quiet intermediate stretches.
 pub fn advance_hybrid_cosmic_clock(
     state: &mut CosmologyState,
@@ -240,7 +334,7 @@ pub fn advance_hybrid_cosmic_clock(
     } else if state.log10_cosmic_seconds < 10.8 {
         3.4 // Brisk sweep through quiet mid-radiation era
     } else if state.log10_cosmic_seconds < 13.45 {
-        0.22 // ~12 s to watch BAO ripples and the dramatic Saha Recombination CMB flash
+        0.22 // ~12 s to watch BAO ripples and the hydrogen-recombination CMB flash
     } else if state.log10_cosmic_seconds < 15.1 {
         0.72 // Smooth cruise through early Dark Ages
     } else if state.log10_cosmic_seconds < 17.28 {
@@ -268,7 +362,7 @@ pub fn advance_hybrid_cosmic_clock(
 ///
 /// Because every star, black hole, Little Red Dot, and the Observable Universe share the exact
 /// same true 1:1 AU coordinate space (with `f64` floating-origin rendering):
-/// - Singularity (`10^-36 s`): `100 AU` glowing pinpoint
+/// - Singularity (`10^-36 s`): `10^-6 AU` near-invisible pinpoint
 /// - Inflation detonation (`10^-32 s`): erupts to `100,000 AU` (`~1.6 ly`)
 /// - Recombination (`z = 1090`): `~2.70e12 AU` (`85 Mly` proper diameter)
 /// - Cosmic Dawn (`z = 20`): `~1.40e14 AU` (`4.4 Gly` proper diameter)
@@ -285,29 +379,35 @@ pub fn compute_universe_visual_expansion(
     // 0.5 * 28,500 cMpc * 3.261563777e6 ly/Mpc * 63,241.077084 AU/ly ≈ 2.9393e15 AU
     const PRESENT_RADIUS_AU: f64 =
         0.5 * super::types::COSMOLOGY_BOX_SIZE_CMPC * 3_261_563.777 * 63_241.077_084_266_28;
+    const SINGULARITY_RADIUS_AU: f64 = 1.0e-6;
+    const INFLATION_VISUAL_RADIUS_AU: f64 = 100_000.0;
 
-    let true_radius = (PRESENT_RADIUS_AU * a.max(0.0)).clamp(100.0, 2.0e16);
+    let true_radius = (PRESENT_RADIUS_AU * a.max(0.0)).clamp(1.0e-6, 2.0e16);
 
     if is_contracting {
         let flash = (1.0 - (true_radius / 1.0e9).clamp(0.0, 1.0)).powi(2);
         return (true_radius.max(100.0), flash);
     }
 
-    // During the earliest microsecond/inflation burst, true_radius is sub-AU; give a dramatic
-    // visible detonation expanding from 100 AU to 100,000 AU (~1.6 ly), then seamlessly join
-    // exact Friedmann-Lemaître physical expansion `PRESENT_RADIUS_AU * a(t)` in true 1:1 AU!
+    // Keep the singularity pointlike, then let the cinematic inflation front expand to 100,000 AU.
+    // Hold that visual floor until the physical FLRW radius catches up, avoiding a sudden collapse
+    // when the inflation-era scale-factor approximation transitions to radiation domination.
     let inflation_floor = if log10_sec < -31.8 {
         let u = ((log10_sec + 36.0) / 4.2).clamp(0.0, 1.0);
-        100.0 + 99_900.0 * u.powf(2.6)
+        SINGULARITY_RADIUS_AU + (INFLATION_VISUAL_RADIUS_AU - SINGULARITY_RADIUS_AU) * u.powf(2.6)
     } else {
-        100.0
+        INFLATION_VISUAL_RADIUS_AU
     };
     let radius = true_radius.max(inflation_floor);
 
-    // Blinding detonation flash peaks right at Singularity & Inflation reheating, fading smoothly
-    let flash = if log10_sec < -30.0 {
-        let u = ((log10_sec + 36.0) / 6.0).clamp(0.0, 1.0);
-        (1.0 - 0.55 * u).clamp(0.0, 1.0)
+    // Let the blast ignite just after the initial singularity, peak early in inflation, then fade.
+    let flash = if log10_sec < -31.8 {
+        let u = ((log10_sec + 36.0) / 4.2).clamp(0.0, 1.0);
+        let ignition = (u / 0.12).clamp(0.0, 1.0);
+        let ignition = ignition * ignition * (3.0 - 2.0 * ignition);
+        (ignition * (1.0 - 0.55 * u)).clamp(0.0, 1.0)
+    } else if log10_sec < -30.0 {
+        0.45
     } else {
         let fade = ((log10_sec + 30.0) / 14.0).clamp(0.0, 1.0);
         (0.45 * (1.0 - fade) * (1.0 - fade)).clamp(0.0, 1.0)

@@ -196,6 +196,7 @@ struct ActivePullSource<'a> {
     source_uid: u64,
     instance_count: u32,
     is_galaxy: bool,
+    is_cosmology: bool,
     outer_radius_au: f32,
     render_scale: f32,
     base_mass: f32,
@@ -216,7 +217,8 @@ fn resolve_active_pull_source<'a>(
                 source_uid: ce.buffer_uid,
                 instance_count: ce.num_particles.min(MAX_GPU_PARTICLES),
                 is_galaxy: true,
-                outer_radius_au: cp.universe_visual_radius.clamp(600.0, 22_000.0),
+                is_cosmology: true,
+                outer_radius_au: cp.universe_visual_radius.max(100.0),
                 render_scale: cp.particle_render_scale,
                 base_mass: 1.0,
             });
@@ -231,6 +233,7 @@ fn resolve_active_pull_source<'a>(
                 source_uid: ge.buffer_uid,
                 instance_count: ge.num_particles.min(MAX_GPU_PARTICLES),
                 is_galaxy: true,
+                is_cosmology: false,
                 outer_radius_au: gp.outer_radius.max(10_000.0),
                 render_scale: gp.particle_render_scale,
                 base_mass: 1.0,
@@ -251,6 +254,7 @@ fn resolve_active_pull_source<'a>(
             source_uid: de.buffer_uid,
             instance_count: de.num_particles.min(MAX_GPU_PARTICLES),
             is_galaxy: false,
+            is_cosmology: false,
             outer_radius_au: dp.outer_radius.max(0.1),
             render_scale: dp.particle_render_scale,
             base_mass: de.base_mass,
@@ -387,11 +391,20 @@ fn prepare_gpu_particle_pull_resources(
             bevy::math::DMat4::from_cols_array(&clip_from_world.to_cols_array().map(f64::from));
         let cam_right = view.world_from_view.right().as_vec3();
         let cam_up = view.world_from_view.up().as_vec3();
-        let cam_pos = view.world_from_view.translation() + origin_v;
-        let clip_from_sim = clip_from_world_d * sim_to_render;
+        // Cosmology particles are already computed in RenderOrigin-relative coordinates on the GPU
+        // to avoid f32 catastrophic cancellation at 10^14+ AU; use clip_from_world directly.
+        let (clip_mat, cam_pos) = if source.is_cosmology {
+            (clip_from_world, view.world_from_view.translation())
+        } else {
+            let clip_from_sim = clip_from_world_d * sim_to_render;
+            (
+                clip_from_sim.as_mat4(),
+                view.world_from_view.translation() + origin_v,
+            )
+        };
 
         let uniforms = GpuParticlePullUniforms {
-            clip_from_world: clip_from_sim.as_mat4().to_cols_array_2d(),
+            clip_from_world: clip_mat.to_cols_array_2d(),
             camera_right_and_base_r: [cam_right.x, cam_right.y, cam_right.z, base_render_r],
             camera_up_and_scale: [cam_up.x, cam_up.y, cam_up.z, source.render_scale],
             camera_pos_and_base_mass: [cam_pos.x, cam_pos.y, cam_pos.z, source.base_mass],
@@ -399,7 +412,7 @@ fn prepare_gpu_particle_pull_resources(
                 if source.is_galaxy { 1.0 } else { 0.0 },
                 source.instance_count as f32,
                 1.0,
-                0.0,
+                if source.is_cosmology { 1.0 } else { 0.0 },
             ],
         };
 

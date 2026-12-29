@@ -669,6 +669,7 @@ pub fn spawn_streaming_instability_minor_bodies(
                 ScenarioPreset::MolecularCloudCluster
                     | ScenarioPreset::GalacticCollision
                     | ScenarioPreset::TidalDisruptionEvent
+                    | ScenarioPreset::Pds70MoonFactory
                     | ScenarioPreset::BigBangCosmology
                     | ScenarioPreset::GlobularClusterCoreCollapse
                     | ScenarioPreset::DegenerateBlackHoleEra

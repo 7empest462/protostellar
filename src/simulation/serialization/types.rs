@@ -450,6 +450,11 @@ pub struct CelestialBodySave {
     pub surface_grid: Option<crate::simulation::geology::PlanetarySurfaceGrid>,
     #[serde(default)]
     pub carbon_cycle: Option<crate::simulation::thermodynamics::CarbonSilicateCycleState>,
+    #[serde(default)]
+    pub cosmological_seed_telemetry:
+        Option<crate::simulation::cosmology::CosmologicalSeedTelemetry>,
+    #[serde(default)]
+    pub protogalactic_orbit_star: Option<crate::simulation::cosmology::ProtogalacticOrbitStar>,
 }
 
 impl Default for CelestialBodySave {
@@ -520,6 +525,8 @@ impl Default for CelestialBodySave {
             crisis_impactor_target_id: None,
             surface_grid: None,
             carbon_cycle: None,
+            cosmological_seed_telemetry: None,
+            protogalactic_orbit_star: None,
         }
     }
 }

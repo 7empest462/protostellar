@@ -740,7 +740,7 @@ pub fn update_pan_orbit_camera(
             &mut PanOrbitCamera,
             &mut Transform,
             &GlobalTransform,
-            &mut Projection,
+            Option<&mut Projection>,
         ),
         With<PanOrbitCamera>,
     >,
@@ -757,7 +757,7 @@ pub fn update_pan_orbit_camera(
         Local<bevy::ecs::message::MessageCursor<PinchGesture>>,
     ),
 ) {
-    let Ok((camera_comp, mut camera, mut transform, global_transform, mut projection)) =
+    let Ok((camera_comp, mut camera, mut transform, global_transform, projection)) =
         camera_query.single_mut()
     else {
         return;
@@ -862,5 +862,7 @@ pub fn update_pan_orbit_camera(
     let (eye_au, rot) = integrate_orbital_camera_pose(&mut camera, dt);
     transform.translation = origin.to_render(eye_au);
     transform.rotation = rot;
-    update_adaptive_clip_planes(&mut projection, camera.radius);
+    if let Some(mut projection) = projection {
+        update_adaptive_clip_planes(&mut projection, camera.radius);
+    }
 }

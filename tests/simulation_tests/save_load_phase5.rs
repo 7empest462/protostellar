@@ -4,18 +4,27 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 
 use protostellar::game::phases::LateHeavyBombardmentState;
+use protostellar::rendering::effects::fractured_shards::{
+    FracturedCollisionShard, SynestiaVeilVisual,
+};
+use protostellar::rendering::effects::impact_debris::{ImpactFlashLight, ImpactPlumeVisual};
 use protostellar::rendering::effects::megastructures::DysonSwarm;
 use protostellar::rendering::effects::supernova::SupernovaVisualShell;
 use protostellar::rendering::surface_terrain::{PlanetarySurfaceTerrainRoot, SurfaceTerrainState};
 use protostellar::simulation::accretion::{RocheLobeOverflow, TheiaImpactState};
 use protostellar::simulation::biology::civilization::HabitabilityTimer;
 use protostellar::simulation::components::*;
+use protostellar::simulation::cosmology::{
+    CosmologicalSeedTelemetry, CosmologyConfig, CosmologyHaloNode, CosmologyMode, CosmologyState,
+    ProtogalacticOrbitStar, SmhbSeedChannel,
+};
 use protostellar::simulation::events::{HazardComet, RogueInterloper};
 use protostellar::simulation::kozai_lidov::{KozaiLidovState, KozaiRegime};
 use protostellar::simulation::neutron_stars::AlfvenBlastWave;
 use protostellar::simulation::probes::{FlightComputer, ProbeCounter, ProbeType, SpaceProbe};
 use protostellar::simulation::resources::*;
 use protostellar::simulation::scenarios::molecular_cloud::GmcPromotedSystem;
+use protostellar::simulation::scenarios::{ActiveScenarioState, ScenarioPreset};
 use protostellar::simulation::serialization::*;
 use protostellar::simulation::space_weather::{AuroralStormExcitation, StellarActivityClock};
 use protostellar::simulation::terraforming::{BombardmentProjectile, BombardmentType};
@@ -33,6 +42,9 @@ fn build_phase5_roundtrip_test_app() -> App {
         .init_resource::<LateHeavyBombardmentState>()
         .init_resource::<ProbeCounter>()
         .init_resource::<ImpactShockwavePool>()
+        .init_resource::<CosmologyConfig>()
+        .init_resource::<CosmologyState>()
+        .init_resource::<ActiveScenarioState>()
         .init_resource::<SurfaceTerrainState>()
         .add_message::<SaveSystemEvent>()
         .add_message::<LoadSystemEvent>()
@@ -304,6 +316,28 @@ fn test_phase5_14_missing_components_probes_and_persistent_id_roundtrip() {
         Transform::default(),
     ));
     app.world_mut().spawn(PlanetarySurfaceTerrainRoot);
+    app.world_mut().spawn(FracturedCollisionShard {
+        primary_entity: star,
+        local_offset: Vec3::ZERO,
+        local_velocity: Vec3::ZERO,
+        spin_axis: Vec3::Y,
+        spin_rate: 0.0,
+        age: 0.0,
+        lifetime: 5.0,
+        initial_temp_k: 1000.0,
+        cooling_tau_s: 1.0,
+        base_scale: 1.0,
+    });
+    app.world_mut().spawn(SynestiaVeilVisual {
+        primary_entity: star,
+    });
+    app.world_mut().spawn(ImpactPlumeVisual {
+        primary_entity: star,
+        is_torus: true,
+    });
+    app.world_mut().spawn(ImpactFlashLight {
+        primary_entity: star,
+    });
     app.world_mut()
         .resource_mut::<ImpactShockwavePool>()
         .shockwaves
@@ -320,6 +354,10 @@ fn test_phase5_14_missing_components_probes_and_persistent_id_roundtrip() {
     app.world_mut()
         .resource_mut::<LateHeavyBombardmentState>()
         .comets_scattered = 0;
+    *app.world_mut().resource_mut::<CosmologyConfig>() = CosmologyConfig {
+        seed: 42,
+        ..Default::default()
+    };
 
     app.world_mut()
         .resource_mut::<Messages<LoadSystemEvent>>()
@@ -329,6 +367,149 @@ fn test_phase5_14_missing_components_probes_and_persistent_id_roundtrip() {
     app.update();
 
     assert_phase5_loaded_world(app.world_mut());
+    assert_eq!(
+        *app.world().resource::<CosmologyConfig>(),
+        CosmologyConfig::default(),
+        "Loading a non-cosmology save must clear the previous cosmology configuration"
+    );
+    let (shard_count, veil_count, plume_count, flash_count) = {
+        let world = app.world_mut();
+        let shard_count = world
+            .query::<&FracturedCollisionShard>()
+            .iter(world)
+            .count();
+        let veil_count = world.query::<&SynestiaVeilVisual>().iter(world).count();
+        let plume_count = world.query::<&ImpactPlumeVisual>().iter(world).count();
+        let flash_count = world.query::<&ImpactFlashLight>().iter(world).count();
+        (shard_count, veil_count, plume_count, flash_count)
+    };
+    assert_eq!(shard_count, 0, "Reset must remove fractured shards");
+    assert_eq!(veil_count, 0, "Reset must remove synestia veils");
+    assert_eq!(plume_count, 0, "Reset must remove impact plumes");
+    assert_eq!(flash_count, 0, "Reset must remove impact flash lights");
+    let _ = std::fs::remove_file(save_path);
+}
+
+#[test]
+fn test_big_bang_cosmology_state_and_seed_components_roundtrip() {
+    let mut app = build_phase5_roundtrip_test_app();
+    let config = CosmologyConfig {
+        fluctuation_amp_mult: 1.7,
+        seed: 42,
+        ..Default::default()
+    };
+    *app.world_mut().resource_mut::<CosmologyConfig>() = config;
+    app.world_mut()
+        .resource_mut::<ActiveScenarioState>()
+        .current_preset = ScenarioPreset::BigBangCosmology;
+
+    let telemetry = CosmologicalSeedTelemetry {
+        node_id: 7,
+        seed_channel: SmhbSeedChannel::ClusterRunawayMedium,
+        birth_redshift: 15.5,
+        host_halo_mass_solar: 3.0e7,
+        lyman_werner_j21: 12.0,
+        hydrogen_column_density_cm2: 4.0e21,
+        is_little_red_dot: false,
+    };
+    let orbit = ProtogalacticOrbitStar {
+        host_node_id: 7,
+        semi_major_radius: 850.0,
+        inclination_rad: 0.12,
+        asc_node_rad: 0.48,
+        phase_rad: 1.2,
+        angular_speed_rad_per_sec: 0.31,
+    };
+    let seed_entity = app
+        .world_mut()
+        .spawn((
+            CelestialBody {
+                body_type: BodyType::MainSequenceStar,
+                name: "Cosmology Seed 7".to_string(),
+            },
+            Mass(8.0),
+            SimPosition(DVec3::new(100.0, 20.0, 40.0)),
+            SimVelocity(DVec3::ZERO),
+            Radius(0.02),
+            Temperature(10_000.0),
+            Luminosity(50.0),
+            Composition::pure_hydrogen(),
+            SpinState::default(),
+            telemetry.clone(),
+            orbit,
+        ))
+        .id();
+    {
+        let mut state = app.world_mut().resource_mut::<CosmologyState>();
+        state.active = true;
+        state.log10_cosmic_seconds = 15.8;
+        state.cosmic_time_years = 1.0e8;
+        state.scale_factor = 0.05;
+        state.redshift = 19.0;
+        state.modes = vec![CosmologyMode {
+            wavevector: [0.3, -0.5, 0.8],
+            amplitude: 0.12,
+            phase: 1.4,
+        }];
+        state.halos = vec![CosmologyHaloNode {
+            node_id: 7,
+            comoving_pos: DVec3::new(10.0, 20.0, 30.0),
+            sigma_peak: 3.2,
+            collapse_redshift: 15.5,
+            host_halo_mass_solar: 3.0e7,
+            seed_channel: SmhbSeedChannel::ClusterRunawayMedium,
+            lyman_werner_j21: 12.0,
+            has_spawned: true,
+            has_collapsed_to_bh: false,
+            entity: Some(seed_entity),
+        }];
+    }
+
+    let save_path = "target/test_saves_bevy/big_bang_cosmology_roundtrip.postcard";
+    app.world_mut()
+        .resource_mut::<Messages<SaveSystemEvent>>()
+        .write(SaveSystemEvent {
+            filename: save_path.to_string(),
+        });
+    app.update();
+
+    let saved = load_system_from_file(save_path).expect("Big Bang snapshot must load");
+    assert_eq!(saved.cosmology_config, Some(config));
+    let saved_state = saved
+        .cosmology_state
+        .as_ref()
+        .expect("Big Bang snapshot must include live cosmology state");
+    assert_eq!(saved_state.halos.len(), 1);
+    assert!(saved_state.halos[0].entity.is_none());
+    assert_eq!(
+        saved.bodies[0].cosmological_seed_telemetry,
+        Some(telemetry.clone())
+    );
+    assert_eq!(saved.bodies[0].protogalactic_orbit_star, Some(orbit));
+
+    app.world_mut()
+        .resource_mut::<Messages<LoadSystemEvent>>()
+        .write(LoadSystemEvent {
+            filename: save_path.to_string(),
+        });
+    app.update();
+
+    let state = app.world().resource::<CosmologyState>();
+    assert_eq!(state.log10_cosmic_seconds, 15.8);
+    assert_eq!(state.modes.len(), 1);
+    let restored_entity = state.halos[0]
+        .entity
+        .expect("Cosmology halo must reconnect to its restored seed body");
+    assert_ne!(restored_entity, seed_entity);
+    assert_eq!(
+        app.world()
+            .get::<CosmologicalSeedTelemetry>(restored_entity),
+        Some(&telemetry)
+    );
+    assert_eq!(
+        app.world().get::<ProtogalacticOrbitStar>(restored_entity),
+        Some(&orbit)
+    );
     let _ = std::fs::remove_file(save_path);
 }
 

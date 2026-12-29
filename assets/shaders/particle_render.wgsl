@@ -158,9 +158,13 @@ fn vs_main(
     let vertex_world = pos_world + (cam_right * uv.x + cam_up * uv.y) * half_size;
 
     // Color & alpha matching `setup.rs` / `billboards.rs`
+    let is_cosmology = pull.mode_params.w > 0.5;
     var rgb: vec3<f32>;
     var base_alpha: f32;
-    if (is_galaxy) {
+    if (is_cosmology) {
+        rgb = p.composition.rgb;
+        base_alpha = clamp(p.composition.w, 0.0, 1.0);
+    } else if (is_galaxy) {
         if (p.composition.w > 0.5) {
             rgb = p.composition.rgb;
         } else {

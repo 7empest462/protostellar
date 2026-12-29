@@ -150,6 +150,7 @@ fn register_simulation_resources_and_events(app: &mut App) {
         .init_resource::<crate::simulation::scenarios::SolarAlmanacState>()
         .init_resource::<crate::simulation::cosmology::CosmologyConfig>()
         .init_resource::<crate::simulation::cosmology::CosmologyState>()
+        .init_resource::<crate::simulation::cosmology::RecombinationHistory>()
         .add_message::<crate::simulation::cosmology::CosmologyJumpEpochEvent>()
         .add_message::<crate::simulation::cosmology::ZoomIntoLittleRedDotEvent>()
         .add_message::<crate::simulation::accretion::FragmentBodyEvent>()
@@ -458,8 +459,11 @@ fn reset_phase2_resources_on_scenario_load_system(
     mut surface_laser: Option<ResMut<crate::simulation::terraforming::laser::SurfaceLaserState>>,
     mut galaxy_map: Option<ResMut<crate::simulation::campaign::GalaxyCampaignMap>>,
     mut undo_history: Option<ResMut<crate::simulation::undo_history::SandboxUndoHistory>>,
-    mut cosmology_state: Option<ResMut<crate::simulation::cosmology::CosmologyState>>,
-    cosmology_config: Option<Res<crate::simulation::cosmology::CosmologyConfig>>,
+    (mut cosmology_state, cosmology_config, mut recombination_history): (
+        Option<ResMut<crate::simulation::cosmology::CosmologyState>>,
+        Option<Res<crate::simulation::cosmology::CosmologyConfig>>,
+        ResMut<crate::simulation::cosmology::RecombinationHistory>,
+    ),
     mut lrd_bodies: Query<(&mut Mass, &mut BlackHoleStarState), With<CentralStar>>,
 ) {
     let last_scenario = load_events.read().last().map(|ev| ev.0);
@@ -500,7 +504,13 @@ fn reset_phase2_resources_on_scenario_load_system(
     if let Some(ref mut cosmo) = cosmology_state {
         if last_scenario == Some(ScenarioPreset::BigBangCosmology) {
             let cfg = cosmology_config.as_deref().copied().unwrap_or_default();
-            crate::simulation::scenarios::reset_cosmology_for_big_bang(cosmo, &cfg);
+            if let Err(error) = crate::simulation::scenarios::reset_cosmology_for_big_bang(
+                cosmo,
+                &cfg,
+                &mut recombination_history,
+            ) {
+                bevy::log::error!("Failed to initialize HYREC-2 cosmology history: {error}");
+            }
         } else {
             cosmo.active = false;
             if last_scenario == Some(ScenarioPreset::LittleRedDot)

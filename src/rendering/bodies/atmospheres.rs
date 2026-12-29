@@ -574,17 +574,27 @@ fn build_stellar_corona_state(
     elapsed_secs: f32,
 ) -> (AtmosphereUniforms, bool, f32) {
     let world_pos = origin.to_render(p_pos.0);
-    let spin_axis = opt_planet_mat.map_or_else(
+    let mut spin_axis = opt_planet_mat.map_or_else(
         || compute_spin_axis(opt_spin),
         |m| m.extension.uniforms.spin_axis,
     );
+    if let Some(m) = opt_planet_mat {
+        // Only standard stars (`planet_type == 0`) store Maclaurin rotational oblateness in
+        // `atmosphere_params.w` (0.0..0.24); QuasiStars (`planet_type == 7`) use `w = 1.0`
+        // and must not inherit rotational flattening.
+        spin_axis.w = if m.extension.uniforms.planet_type == 0 {
+            m.extension.uniforms.atmosphere_params.w.clamp(0.0, 0.24)
+        } else {
+            0.0
+        };
+    }
     let tidal_def = opt_planet_mat.map_or(Vec4::ZERO, |m| {
         let u_td = m.extension.uniforms.tidal_deformation;
         let rw = if u_td.w >= 1.5 { u_td.w - 2.0 } else { u_td.w };
         Vec4::new(u_td.x, u_td.y, u_td.z, rw.clamp(0.0, 0.85))
     });
     let flare_int = opt_flare.map_or(0.25, |f| f.current_flare_intensity);
-    let (corona_u, corona_scale) = compute_stellar_corona_uniforms(
+    let (corona_u, base_corona_scale) = compute_stellar_corona_uniforms(
         body_type,
         temp_k,
         visual_r,
@@ -594,7 +604,9 @@ fn build_stellar_corona_state(
         flare_int,
         elapsed_secs,
     );
-    (corona_u, true, corona_scale)
+    // Expand the bounding shell mesh when tidally stretched so the elongated corona never clips
+    let effective_corona_scale = base_corona_scale * (1.0 + tidal_def.w * 0.85);
+    (corona_u, true, effective_corona_scale)
 }
 
 fn should_skip_atmosphere_shell(

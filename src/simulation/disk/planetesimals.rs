@@ -304,6 +304,7 @@ pub fn auto_spawn_planetesimals(
                 ScenarioPreset::MolecularCloudCluster
                     | ScenarioPreset::GalacticCollision
                     | ScenarioPreset::TidalDisruptionEvent
+                    | ScenarioPreset::Pds70MoonFactory
             )
         })
     {

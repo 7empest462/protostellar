@@ -1,8 +1,8 @@
 //! Interactive `COSMOLOGY LAB` Floating Drawer for `ScenarioPreset::BigBangCosmology`.
 //!
 //! Displays live $\Lambda\text{CDM}$ epoch telemetry (proper time $10^{-36}\text{ s} \to \text{Gyr}$,
-//! redshift $z$, $T_{\text{CMB}}$, Saha $x_e$, reionized fraction $Q_{\text{HII}}$, BBN abundances,
-//! and 3-pathway SMBH seed census), provides 7 one-click epoch jump pills, 6 live cosmological
+//! redshift $z$, $T_{\text{CMB}}$, HYREC-2 $x_e$, prescribed reionization assumptions, BBN abundances,
+//! and 3-pathway SMBH seed census), provides 7 one-click epoch jump pills, live cosmological
 //! parameter controls, and a one-click **"🔭 Zoom Into Little Red Dot"** system handoff.
 
 use std::fmt::Write;
@@ -22,8 +22,9 @@ use crate::simulation::components::{
 };
 use crate::simulation::cosmology::{
     CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch, CosmologyJumpEpochEvent,
-    CosmologyState, SmhbSeedChannel, ZoomIntoLittleRedDotEvent, rebuild_cosmology_field,
-    sync_friedmann_state_from_clock, sync_thermal_history_state,
+    CosmologyState, RecombinationHistory, SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
+    compute_bbn_abundances, rebuild_cosmology_field, sync_friedmann_state_from_clock,
+    sync_thermal_history_state,
 };
 use crate::simulation::resources::PlayerInteractionState;
 use crate::simulation::scenarios::{ActiveScenarioState, ScenarioPreset};
@@ -45,6 +46,9 @@ pub enum CosmologyParamButton {
     FluctuationAmp(f64),
     SpectralTilt(f64),
     LymanWerner(f64),
+    NeutrinoMass(f64),
+    ReionizationMidpoint(f64),
+    ReionizationWidth(f64),
     ResetPlanck,
     ToggleCosmicWeb,
     ZoomLittleRedDot,
@@ -119,12 +123,18 @@ pub fn format_cosmology_telemetry(state: &CosmologyState, config: &CosmologyConf
         format!("{proper_ly:.2e} ly")
     };
 
-    let mut out = String::with_capacity(480);
+    let h_str = if state.hubble_km_s_mpc.abs() >= 1.0e5 {
+        format!("{:.2e}", state.hubble_km_s_mpc)
+    } else {
+        format!("{:.1}", state.hubble_km_s_mpc)
+    };
+
+    let mut out = String::with_capacity(680);
     let _ = writeln!(out, "EPOCH: {}", state.epoch.label());
     let _ = writeln!(
         out,
-        "t = {t_str} | z = {z_str} | a = {:.3e} | H = {:.1} km/s/Mpc",
-        state.scale_factor, state.hubble_km_s_mpc
+        "t = {t_str} | z = {z_str} | a = {:.3e} | H = {h_str} km/s/Mpc",
+        state.scale_factor
     );
     let _ = writeln!(
         out,
@@ -137,10 +147,19 @@ pub fn format_cosmology_telemetry(state: &CosmologyState, config: &CosmologyConf
     );
     let _ = writeln!(
         out,
-        "Inflation: N_e = {:.1}/60 | r = {:.4} | Reionization Q_HII = {:.0}%",
+        "Inflation: N_e = {:.1}/60 | r = {:.4} | Source-driven Q_HII = {:.0}%",
         state.inflaton_efolds,
         state.tensor_to_scalar_r,
         state.reionized_fraction * 100.0
+    );
+    let _ = writeln!(
+        out,
+        "Optical-depth x_e model (separate tanh history): H z_re = {:.1}, Δz = {:.1}; He III z_re = {:.1}, Δz = {:.1} | Σm_ν = {:.2} eV",
+        config.reionization_midpoint_redshift,
+        config.reionization_width_redshift,
+        config.helium_double_ionization_midpoint_redshift,
+        config.helium_double_ionization_width_redshift,
+        config.sum_neutrino_mass_ev
     );
     let _ = writeln!(
         out,
@@ -150,6 +169,18 @@ pub fn format_cosmology_telemetry(state: &CosmologyState, config: &CosmologyConf
         state.bbn_d_over_h,
         state.bbn_li7_over_h
     );
+    match compute_bbn_abundances(config.omega_b_h2()) {
+        Ok(abundances) => {
+            let _ = writeln!(
+                out,
+                "BBN nuclear-rate 1σ: Yp {:.2e} | D/H {:.2e} | ⁷Li/H {:.2e}",
+                abundances.sigma_y_p, abundances.sigma_d_over_h, abundances.sigma_li7_over_h
+            );
+        }
+        Err(error) => {
+            let _ = writeln!(out, "BBN uncertainties unavailable: {error}");
+        }
+    }
     let _ = write!(
         out,
         "SMBH Census (Ω_k={:+.3}): Pop-III {} | Light BH {} | Cluster {} | PBH {} | LRDs {} | Max BH {}",
@@ -257,13 +288,13 @@ fn spawn_param_row(
 }
 
 fn spawn_cosmology_controls_section(panel: &mut ChildSpawnerCommands) {
-    // 6 Live Cosmological Parameter Controls
+    // Cosmological parameters, neutrino mass, and the optical-depth reionization prescription.
     spawn_param_row(
         panel,
         0,
         CosmologyParamButton::OmegaM(-0.05),
         CosmologyParamButton::OmegaM(0.05),
-        "Matter Ω_m: 0.315",
+        "Matter Ω_cb: 0.314",
     );
     spawn_param_row(
         panel,
@@ -299,6 +330,27 @@ fn spawn_cosmology_controls_section(panel: &mut ChildSpawnerCommands) {
         CosmologyParamButton::LymanWerner(-0.25),
         CosmologyParamButton::LymanWerner(0.25),
         "Lyman-Werner DCBH: 1.00×",
+    );
+    spawn_param_row(
+        panel,
+        6,
+        CosmologyParamButton::NeutrinoMass(-0.03),
+        CosmologyParamButton::NeutrinoMass(0.03),
+        "Neutrino Mass Σmν: 0.06 eV",
+    );
+    spawn_param_row(
+        panel,
+        7,
+        CosmologyParamButton::ReionizationMidpoint(-0.5),
+        CosmologyParamButton::ReionizationMidpoint(0.5),
+        "H Reionization z_re: 7.7",
+    );
+    spawn_param_row(
+        panel,
+        8,
+        CosmologyParamButton::ReionizationWidth(-0.1),
+        CosmologyParamButton::ReionizationWidth(0.1),
+        "H Reionization Δz: 0.5",
     );
 
     // Bottom action strip: Reset Planck 2018 + Highlight Cosmic Web + Zoom Into Little Red Dot
@@ -470,6 +522,8 @@ pub fn spawn_cosmology_panel(parent: &mut ChildSpawnerCommands) {
                 TextColor(Color::srgb(0.86, 0.93, 1.0)),
             ));
 
+            super::cosmology_diagnostics::spawn_cosmology_ionization_plot(panel);
+
             // 7 One-Click Epoch Jump Pills
             panel
                 .spawn(Node {
@@ -550,6 +604,7 @@ pub fn handle_cosmology_panel_interactions_system(
     mut zoom_events: MessageWriter<ZoomIntoLittleRedDotEvent>,
     mut config: ResMut<CosmologyConfig>,
     mut state: ResMut<CosmologyState>,
+    mut recombination_history: ResMut<RecombinationHistory>,
     mut player_state: ResMut<PlayerInteractionState>,
     mut toast: Option<ResMut<NotificationToast>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -651,7 +706,13 @@ pub fn handle_cosmology_panel_interactions_system(
         rebuild_cosmology_field(&mut state, &config);
         state.log10_cosmic_seconds = prev_log;
         sync_friedmann_state_from_clock(&mut state, &config);
-        sync_thermal_history_state(&mut state, &config);
+        if let Err(error) =
+            sync_thermal_history_state(&mut state, &config, &mut recombination_history)
+        {
+            bevy::log::error!(
+                "Failed to update HYREC-2 cosmology history after parameter change: {error}"
+            );
+        }
     }
 }
 
@@ -686,6 +747,20 @@ fn apply_cosmology_param_action(
         }
         CosmologyParamButton::LymanWerner(d) => {
             config.lyman_werner_efficiency = (config.lyman_werner_efficiency + d).clamp(0.0, 3.0);
+            true
+        }
+        CosmologyParamButton::NeutrinoMass(d) => {
+            config.sum_neutrino_mass_ev = (config.sum_neutrino_mass_ev + d).clamp(0.0, 1.0);
+            true
+        }
+        CosmologyParamButton::ReionizationMidpoint(d) => {
+            config.reionization_midpoint_redshift =
+                (config.reionization_midpoint_redshift + d).clamp(4.0, 15.0);
+            true
+        }
+        CosmologyParamButton::ReionizationWidth(d) => {
+            config.reionization_width_redshift =
+                (config.reionization_width_redshift + d).clamp(0.1, 2.5);
             true
         }
         CosmologyParamButton::ResetPlanck => {
@@ -816,12 +891,21 @@ pub fn update_cosmology_panel_ui(
     }
 
     let labels = [
-        format!("Matter Ω_m: {:.3}", config.omega_m),
+        format!("Matter Ω_cb: {:.3}", config.omega_m),
         format!("Dark Energy Ω_Λ: {:.3}", config.omega_lambda),
         format!("Baryons Ω_b: {:.3}", config.omega_b),
         format!("Fluctuation Amp: {:.2}×", config.fluctuation_amp_mult),
         format!("Spectral Tilt n_s: {:.3}", config.spectral_index_ns),
         format!("Lyman-Werner DCBH: {:.2}×", config.lyman_werner_efficiency),
+        format!("Neutrino Mass Σmν: {:.2} eV", config.sum_neutrino_mass_ev),
+        format!(
+            "H Reionization z_re: {:.1}",
+            config.reionization_midpoint_redshift
+        ),
+        format!(
+            "H Reionization Δz: {:.1}",
+            config.reionization_width_redshift
+        ),
     ];
     for (readout, mut t) in &mut param_q {
         if let Some(expected) = labels.get(readout.0 as usize)

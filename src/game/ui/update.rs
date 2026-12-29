@@ -293,11 +293,7 @@ fn update_toast_text(
             } else {
                 0.0
             };
-            let dist_str = if dist_au > 0.0 && dist_au < 0.05 {
-                format!("{dist_au:.4} AU")
-            } else {
-                format!("{dist_au:.2} AU")
-            };
+            let dist_str = crate::rendering::capture::format_distance_au_auto(dist_au);
             let speed_km_s = if rel_vel.is_finite() {
                 rel_vel.length() * AU_PER_YR_TO_KM_PER_S
             } else {

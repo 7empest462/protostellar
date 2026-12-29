@@ -246,7 +246,9 @@ fn render_stellar_corona_and_diffraction(
 
     let corona_thickness = max(r_outer - r_star, 1e-10);
     let rho = clamp((b_dist - r_star * 0.96) / corona_thickness, 0.0, 1.0);
-    let edge_fade = 1.0 - smoothstep(0.68, 1.0, rho);
+    let r_norm = clamp(b_dist / max(r_outer, 1e-10), 0.0, 1.0);
+    let edge_lin = smoothstep(1.0, 0.64, max(rho, r_norm));
+    let edge_fade = edge_lin * edge_lin;
 
     var s_axis = atmo.spin_axis.xyz;
     if (length(s_axis) < 0.1) {
@@ -315,7 +317,7 @@ fn render_stellar_corona_and_diffraction(
         time,
     );
 
-    let total_rgb = (base_glow * 0.65 + vol_corona.rgb + spike_glow) * clamp(atmo.star_dir_and_intensity.w, 0.6, 3.5);
+    let total_rgb = (base_glow * 0.65 + vol_corona.rgb * edge_fade + spike_glow) * clamp(atmo.star_dir_and_intensity.w, 0.6, 3.5);
     let raw_alpha = clamp((k_corona * 0.62 + f_corona * 0.36 + vol_corona.a * 0.78 + total_spikes * 0.65) * edge_fade, 0.0, 0.94);
     let final_alpha = raw_alpha * disk_alpha_scale;
 

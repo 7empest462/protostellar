@@ -163,7 +163,7 @@ fn compute_cosmology_nebula_params(
     let cosmo_params = cosmology_state.map_or(Vec4::new(mode_flag, 1.0, 1.0e5, vis_t), |c| {
         Vec4::new(
             mode_flag,
-            c.ionization_xe as f32,
+            c.thomson_tau as f32,
             c.cmb_temp_k.min(1.0e8) as f32,
             (c.sound_horizon_cmpc as f32) * 0.08 + vis_t * 0.65,
         )

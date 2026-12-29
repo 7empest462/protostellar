@@ -28,6 +28,31 @@ pub const AU_PER_LIGHT_YEAR: f64 = 63_241.077_084_266_28;
 /// Light-years per Megaparsec (`3.261563777e6 ly / Mpc`).
 pub const LIGHT_YEARS_PER_MPC: f64 = 3_261_563.777;
 
+/// Formats a distance in AU cleanly across orbital and cosmological scales:
+/// `< 1.0e5 AU` stays in AU; `>= 1.0e5 AU` converts to `ly` / `kly` / `Mly` / `Gly`.
+#[must_use]
+pub fn format_distance_au_auto(dist_au: f64) -> String {
+    if !dist_au.is_finite() || dist_au <= 0.0 {
+        return "0.00 AU".to_string();
+    }
+    if dist_au >= 1.0e5 {
+        let ly = dist_au / AU_PER_LIGHT_YEAR;
+        if ly >= 1.0e9 {
+            format!("{:.2} Gly", ly / 1.0e9)
+        } else if ly >= 1.0e6 {
+            format!("{:.1} Mly", ly / 1.0e6)
+        } else if ly >= 1.0e3 {
+            format!("{:.1} kly", ly / 1.0e3)
+        } else {
+            format!("{ly:.2} ly")
+        }
+    } else if dist_au < 0.05 {
+        format!("{dist_au:.4} AU")
+    } else {
+        format!("{dist_au:.2} AU")
+    }
+}
+
 /// Physical unit displayed on the publication astronomical scale bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ScaleBarUnit {

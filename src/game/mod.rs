@@ -195,8 +195,12 @@ impl Plugin for GamePlugin {
             )
             .add_systems(
                 Update,
-                crate::game::ui::cosmology_panel::append_special_scenario_hud_telemetry
-                    .after(crate::game::ui::update::update_hud),
+                (
+                    crate::game::ui::cosmology_panel::append_special_scenario_hud_telemetry
+                        .after(crate::game::ui::update::update_hud),
+                    crate::game::ui::cosmology_diagnostics::update_cosmology_diagnostics_plot_system
+                        .after(crate::game::ui::cosmology_panel::handle_cosmology_panel_interactions_system),
+                ),
             );
     }
 }

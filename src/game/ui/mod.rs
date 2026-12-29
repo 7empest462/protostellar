@@ -11,6 +11,7 @@ pub mod buttons;
 pub mod campaign_panel;
 pub mod catalog_panel;
 pub mod command_palette;
+pub mod cosmology_diagnostics;
 pub mod cosmology_panel;
 pub mod crash_viewer;
 pub mod crisis_banner;

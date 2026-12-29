@@ -26,14 +26,24 @@ pub const CMB_T0_KELVIN: f64 = 2.7255;
 #[reflect(Resource)]
 #[serde(default)]
 pub struct CosmologyConfig {
-    /// Total matter density parameter $\Omega_{m,0}$ (CDM + baryons, Planck 2018: `0.315`).
+    /// Cold dark matter plus baryon density parameter (Planck 2018 with $\sum m_\nu=0.06$ eV: `0.31357`).
     pub omega_m: f64,
     /// Baryon density parameter $\Omega_{b,0}$ (Planck 2018: `0.0493`).
     pub omega_b: f64,
-    /// Dark energy density parameter $\Omega_{\Lambda,0}$ (Planck 2018: `0.685`).
+    /// Dark energy density parameter (Planck 2018 with thermal massive neutrinos: `0.684945`).
     pub omega_lambda: f64,
-    /// Relativistic radiation density parameter $\Omega_{r,0}$ (photons + 3 neutrinos: `9.24e-5`).
+    /// Photon plus massless-equivalent neutrino density $\Omega_{r,0}$ (`9.24e-5`).
     pub omega_r: f64,
+    /// Sum of neutrino masses in eV; the background treats three neutrinos as degenerate.
+    pub sum_neutrino_mass_ev: f64,
+    /// Midpoint of the prescribed hydrogen reionization history in redshift.
+    pub reionization_midpoint_redshift: f64,
+    /// Width of the prescribed hydrogen reionization tanh history in redshift.
+    pub reionization_width_redshift: f64,
+    /// Midpoint of the prescribed helium double-ionization history in redshift.
+    pub helium_double_ionization_midpoint_redshift: f64,
+    /// Width of the prescribed helium double-ionization tanh history in redshift.
+    pub helium_double_ionization_width_redshift: f64,
     /// Hubble constant $H_0$ in $\text{km s}^{-1}\text{ Mpc}^{-1}$ (Planck 2018: `67.4`).
     pub h0_km_s_mpc: f64,
     /// Primordial scalar spectral tilt $n_s$ (Planck 2018: `0.965`).
@@ -60,10 +70,15 @@ impl CosmologyConfig {
     #[must_use]
     pub const fn planck_2018() -> Self {
         Self {
-            omega_m: 0.315,
+            omega_m: 0.31357,
             omega_b: 0.0493,
-            omega_lambda: 0.685,
+            omega_lambda: 0.684_945,
             omega_r: 9.24e-5,
+            sum_neutrino_mass_ev: 0.06,
+            reionization_midpoint_redshift: 7.7,
+            reionization_width_redshift: 0.5,
+            helium_double_ionization_midpoint_redshift: 3.5,
+            helium_double_ionization_width_redshift: 0.5,
             h0_km_s_mpc: 67.4,
             spectral_index_ns: 0.965,
             fluctuation_amp_mult: 1.0,
@@ -73,10 +88,13 @@ impl CosmologyConfig {
         }
     }
 
-    /// Spatial curvature parameter $\Omega_{k,0} = 1 - \Omega_{m,0} - \Omega_{\Lambda,0} - \Omega_{r,0}$.
+    /// Spatial curvature parameter, closing against the present cold-matter, photon, and
+    /// thermal-neutrino densities.
     #[must_use]
     pub fn omega_k(&self) -> f64 {
-        1.0 - self.omega_m - self.omega_lambda - self.omega_r
+        let omega_gamma = super::friedmann::omega_gamma_today(self);
+        let omega_nu = super::friedmann::massive_neutrino_density(self, 1.0);
+        1.0 - self.omega_m - self.omega_lambda - omega_gamma - omega_nu
     }
 
     /// Reduced Hubble parameter $h = H_0 / 100$.
@@ -89,7 +107,7 @@ impl CosmologyConfig {
     #[must_use]
     pub fn omega_b_h2(&self) -> f64 {
         let h = self.little_h();
-        (self.omega_b.clamp(0.005, self.omega_m.max(0.01))) * h * h
+        self.omega_b * h * h
     }
 
     /// Matter–radiation equality redshift $z_{\text{eq}} = \Omega_m / \Omega_r - 1$.
@@ -109,7 +127,7 @@ pub enum CosmologyEpoch {
     QuarkGluonAndBbn,
     /// Photon–baryon plasma & Baryon Acoustic Oscillations ($20\text{ min} \to 380\text{ kyr}$, $z > 1300$).
     PhotonBaryonBao,
-    /// Saha recombination & Cosmic Microwave Background decoupling ($z \approx 1300 \to 850$).
+    /// Hydrogen recombination & Cosmic Microwave Background decoupling ($z \approx 1300 \to 850$).
     RecombinationCmb,
     /// Neutral Cosmic Dark Ages & dark-matter Zel'dovich pancake growth ($z \approx 850 \to 28$).
     DarkAges,
@@ -129,7 +147,7 @@ impl CosmologyEpoch {
             Self::Inflation => "SLOW-ROLL INFLATION & REHEATING",
             Self::QuarkGluonAndBbn => "QUARK-GLUON PLASMA & BBN",
             Self::PhotonBaryonBao => "PHOTON-BARYON PLASMA & BAO",
-            Self::RecombinationCmb => "SAHA RECOMBINATION & CMB FLASH",
+            Self::RecombinationCmb => "HYDROGEN RECOMBINATION & CMB FLASH",
             Self::DarkAges => "COSMIC DARK AGES (ZEL'DOVICH WEB)",
             Self::CosmicDawnPopIII => "COSMIC DAWN (POP-III & REIONIZATION)",
             Self::LittleRedDotEra => "EARLY SMBHs & JWST LITTLE RED DOTS",
@@ -254,7 +272,7 @@ pub struct CosmologyState {
     pub growth_factor_d: f64,
     /// CMB photon temperature $T_{\text{CMB}} = 2.7255 (1 + z)$ in Kelvin (clamped above reheating).
     pub cmb_temp_k: f64,
-    /// Saha/Peebles free-electron ionization fraction $x_e \in [10^{-4}, 1.0]$.
+    /// HYREC-2 free electrons per hydrogen nucleus, including primordial helium electrons.
     pub ionization_xe: f64,
     /// Integrated Thomson scattering optical depth $\tau_T(z)$.
     pub thomson_tau: f64,
@@ -266,7 +284,7 @@ pub struct CosmologyState {
     pub inflaton_efolds: f64,
     /// Slow-roll potential parameter $\epsilon_V$.
     pub inflaton_epsilon: f64,
-    /// Primordial tensor-to-scalar ratio $r = 16 \epsilon_V$.
+    /// Starobinsky tensor-to-scalar ratio at the CMB pivot, $N_* = 60$ e-folds before inflation ends.
     pub tensor_to_scalar_r: f64,
     /// BBN primordial hydrogen mass fraction $X_{\text{H}}$.
     pub bbn_h_mass_frac: f64,
@@ -330,7 +348,7 @@ impl Default for CosmologyState {
             reionized_fraction: 0.0,
             inflaton_efolds: 0.0,
             inflaton_epsilon: 0.0002,
-            tensor_to_scalar_r: 0.0032,
+            tensor_to_scalar_r: 12.0 / (60.0 * 60.0),
             bbn_h_mass_frac: 1.0,
             bbn_he4_mass_frac: 0.0,
             bbn_d_over_h: 0.0,
@@ -342,8 +360,8 @@ impl Default for CosmologyState {
             lrd_count: 0,
             max_smbh_mass_solar: 0.0,
             field_generation: 0,
-            universe_visual_radius: 15.0,
-            explosion_intensity: 1.0,
+            universe_visual_radius: 1.0e-6,
+            explosion_intensity: 0.0,
             pending_lrd_zoom: None,
             modes: Vec::new(),
             halos: Vec::new(),
@@ -352,7 +370,7 @@ impl Default for CosmologyState {
 }
 
 /// Attached to young protogalactic stars orbiting a cosmological SMBH / Little Red Dot host.
-#[derive(Component, Debug, Clone, Copy, Reflect, Serialize, Deserialize)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 pub struct ProtogalacticOrbitStar {
     pub host_node_id: u32,

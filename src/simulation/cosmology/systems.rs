@@ -10,7 +10,7 @@ use crate::simulation::relativity::kerr::KerrBlackHole;
 use crate::simulation::resources::*;
 use crate::simulation::scenarios::{ActiveScenarioState, LoadScenarioEvent, ScenarioPreset};
 
-use super::bbn_recombination::sync_thermal_history_state;
+use super::bbn_recombination::{RecombinationHistory, sync_thermal_history_state};
 use super::friedmann::{advance_hybrid_cosmic_clock, sync_friedmann_state_from_clock};
 use super::structure_seeds::{
     LYMAN_WERNER_J21_CRIT, evaluate_local_lyman_werner_j21, is_halo_virialized,
@@ -473,6 +473,7 @@ pub fn step_cosmology_evolution_system(
     mut sim_time: ResMut<SimTime>,
     scenario_state: Option<Res<ActiveScenarioState>>,
     config: Res<CosmologyConfig>,
+    mut recombination_history: ResMut<RecombinationHistory>,
     mut state: ResMut<CosmologyState>,
     mut seeds_q: CosmologySeedsQuery<'_, '_>,
     mut orbit_stars_q: Query<
@@ -517,7 +518,10 @@ pub fn step_cosmology_evolution_system(
         sync_friedmann_state_from_clock(&mut state, &config);
     }
 
-    sync_thermal_history_state(&mut state, &config);
+    if let Err(error) = sync_thermal_history_state(&mut state, &config, &mut recombination_history)
+    {
+        bevy::log::error!("Failed to update HYREC-2 cosmology history: {error}");
+    }
     sim_time.elapsed_years = state.cosmic_time_years;
 
     let dt_myr = ((state.cosmic_time_years - prev_years) / 1.0e6).max(0.0);
@@ -550,6 +554,7 @@ pub fn handle_cosmology_epoch_jump_system(
     mut commands: Commands,
     mut events: MessageReader<CosmologyJumpEpochEvent>,
     config: Res<CosmologyConfig>,
+    mut recombination_history: ResMut<RecombinationHistory>,
     mut state: ResMut<CosmologyState>,
     mut sim_time: ResMut<SimTime>,
     mut toast: Option<ResMut<NotificationToast>>,
@@ -580,7 +585,10 @@ pub fn handle_cosmology_epoch_jump_system(
 
     state.log10_cosmic_seconds = target_log_sec;
     sync_friedmann_state_from_clock(&mut state, &config);
-    sync_thermal_history_state(&mut state, &config);
+    if let Err(error) = sync_thermal_history_state(&mut state, &config, &mut recombination_history)
+    {
+        bevy::log::error!("Failed to update HYREC-2 cosmology history after epoch jump: {error}");
+    }
     sim_time.elapsed_years = state.cosmic_time_years;
 
     if let Some(ref mut t) = toast {

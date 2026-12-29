@@ -20,7 +20,7 @@ struct VolumetricNebulaUniforms {
     elapsed_years: f32,
     star_positions_and_cavities: array<vec4<f32>, 16>, // xyz: world_pos, w: cavity_radius_au
     star_colors_and_lum: array<vec4<f32>, 16>,        // rgb: emission color, w: luminosity_solar
-    cosmology_params: vec4<f32>,                      // x: is_cosmo, y: x_e, z: temp_k, w: bao_phase
+    cosmology_params: vec4<f32>,                      // x: is_cosmo, y: Thomson tau, z: temp_k, w: bao_phase
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0)
@@ -229,8 +229,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 
         let is_cosmo = neb.cosmology_params.x > 0.5;
         let highlight_web = neb.cosmology_params.x > 1.5;
-        let cosmo_xe = clamp(neb.cosmology_params.y, 0.0, 1.0);
+        let cosmo_tau = max(neb.cosmology_params.y, 0.0);
         let cosmo_temp = neb.cosmology_params.z;
+        // Integrated Thomson depth captures opacity; late reionization adds electrons but little tau.
+        let plasma_opacity = 1.0 - exp(-cosmo_tau);
         let bao_phase = neb.cosmology_params.w;
         let exp_flash = clamp(neb.elapsed_years, 0.0, 1.0);
         let box_half = max(0.5 * (neb.box_max.x - neb.box_min.x), 1.0);
@@ -266,13 +268,15 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
                 }
 
                 let bao_ring = 0.5 + 0.5 * sin(r_frac * 26.0 - bao_phase * 1.4);
-                let plasma_fog = cosmo_xe * (1.0 - exp_flash * 0.72) * (0.28 + 0.48 * fbm_turb + 0.30 * bao_ring);
+                let plasma_fog = plasma_opacity
+                    * pow(1.0 - exp_flash, 2.0)
+                    * (0.28 + 0.48 * fbm_turb + 0.30 * bao_ring);
                 // Delicate outer CMB last-scattering shell right after Recombination
-                let cmb_horizon_shell = (1.0 - cosmo_xe) * exp(-pow((r_frac - 0.90) / 0.04, 2.0)) * select(0.08, 0.16, highlight_web);
+                let cmb_horizon_shell = (1.0 - plasma_opacity) * exp(-pow((r_frac - 0.90) / 0.04, 2.0)) * select(0.08, 0.16, highlight_web);
 
-                // Fast 2x2x2 3D Voronoi Cosmic Web (emerges as x_e drops after Recombination)
+                // Fast 2x2x2 3D Voronoi Cosmic Web (emerges as Thomson opacity falls after Recombination)
                 var cosmic_web_density = 0.0;
-                let post_recomb = 1.0 - smoothstep(0.02, 0.38, cosmo_xe);
+                let post_recomb = 1.0 - plasma_opacity;
                 if (post_recomb > 0.01) {
                     let w_y = noise3(norm_p * 3.4 + vec3<f32>(4.2, -2.7, 1.9)) - 0.5;
                     let warp = vec3<f32>(fbm_turb - 0.5, w_y, (fbm_turb - w_y) * 0.5) * 0.52;
@@ -380,7 +384,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
                 c_knot,
                 clamp(web_vals.z * 1.35, 0.0, 1.0),
             ) * select(0.75, 1.65, highlight_web);
-            var cosmo_tint = mix(web_rgb, plasma_rgb, smoothstep(0.02, 0.45, cosmo_xe));
+            var cosmo_tint = mix(web_rgb, plasma_rgb, smoothstep(0.02, 0.45, plasma_opacity));
 
             // Multi-layered HDR Singularity Detonation palette:
             // Blinding Planck white-blue core -> molten gold shock -> electric violet-crimson tendrils
@@ -397,7 +401,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             }
 
             let web_emit = select(0.42, 1.05, highlight_web);
-            ambient_gas = cosmo_tint * density * mix(web_emit, 1.15, max(cosmo_xe * 0.65, exp_flash));
+            ambient_gas = cosmo_tint * density * mix(web_emit, 1.15, max(plasma_opacity * 0.65, exp_flash));
             ambient_scatter = cosmo_tint * density * 0.14;
         }
         // Live GPU fluid thermal shock glow (supernova blast heating & dense collapsing Jeans cores)

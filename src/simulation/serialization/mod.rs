@@ -79,6 +79,8 @@ pub(crate) type BodySerializeQuery<'w, 's> = Query<
             Has<CentralStar>,
         ),
         ExtraBodyComponents<'static>,
+        Option<&'static crate::simulation::cosmology::CosmologicalSeedTelemetry>,
+        Option<&'static crate::simulation::cosmology::ProtogalacticOrbitStar>,
     ),
     Without<crate::simulation::probes::SpaceProbe>,
 >;
@@ -354,6 +356,8 @@ pub(crate) fn collect_bodies_save(
             is_star,
         ),
         extra,
+        opt_cosmological_seed_telemetry,
+        opt_protogalactic_orbit_star,
     ) in bodies_query.iter()
     {
         let satellite = opt_sat.map(|sat| SatelliteSave {
@@ -406,6 +410,8 @@ pub(crate) fn collect_bodies_save(
             kozai_perturber_id: opt_kozai
                 .and_then(|k| k.perturber_entity)
                 .map(Entity::to_bits),
+            cosmological_seed_telemetry: opt_cosmological_seed_telemetry.cloned(),
+            protogalactic_orbit_star: opt_protogalactic_orbit_star.copied(),
             ..Default::default()
         };
         if let Some(state) = opt_bio_evolution {
@@ -526,6 +532,20 @@ pub fn build_system_save_data(
     }
 }
 
+fn attach_cosmology_snapshot(
+    save_data: &mut SystemSaveData,
+    scenario_state: Option<&crate::simulation::scenarios::ActiveScenarioState>,
+    cosmology_config: Option<&crate::simulation::cosmology::CosmologyConfig>,
+    cosmology_state: Option<&crate::simulation::cosmology::CosmologyState>,
+) {
+    if scenario_state.is_some_and(|state| {
+        state.current_preset == crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+    }) {
+        save_data.cosmology_config = cosmology_config.copied();
+        save_data.cosmology_state = cosmology_state.cloned();
+    }
+}
+
 pub(crate) fn build_campaign_save(queries: &Phase5SerializeQueries) -> Option<types::CampaignSave> {
     let camp = queries.progression.4.as_deref()?;
     if camp.active_mission.is_none() && camp.completed_missions.is_empty() {
@@ -585,6 +605,8 @@ pub fn handle_save_system_events(
     theia_state: Option<Res<crate::simulation::accretion::TheiaImpactState>>,
     lhb_state: Option<Res<crate::game::phases::LateHeavyBombardmentState>>,
     scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
+    cosmology_config: Option<Res<crate::simulation::cosmology::CosmologyConfig>>,
+    cosmology_state: Option<Res<crate::simulation::cosmology::CosmologyState>>,
     mut toast: Option<ResMut<crate::game::ui::NotificationToast>>,
     bodies_query: BodySerializeQuery,
     phase5_queries: Phase5SerializeQueries,
@@ -608,6 +630,12 @@ pub fn handle_save_system_events(
             bodies,
             probes,
             alfven_waves,
+        );
+        attach_cosmology_snapshot(
+            &mut save_data,
+            scenario_state.as_deref(),
+            cosmology_config.as_deref(),
+            cosmology_state.as_deref(),
         );
         save_data.biosphere_evolution = biosphere_evolution;
         save_data.progression = build_progression_save(&phase5_queries);
@@ -651,6 +679,8 @@ pub fn handle_load_system_events(
     mut time_warp: ResMut<TimeWarp>,
     mut player_state: ResMut<PlayerInteractionState>,
     mut config: ResMut<SimulationConfig>,
+    mut cosmology_config: Option<ResMut<crate::simulation::cosmology::CosmologyConfig>>,
+    mut cosmology_state: Option<ResMut<crate::simulation::cosmology::CosmologyState>>,
     mut lhb_state: Option<ResMut<crate::game::phases::LateHeavyBombardmentState>>,
     bodies_query: Query<Entity, With<CelestialBody>>,
     mut camera_query: Query<&mut crate::rendering::camera::PanOrbitCamera>,
@@ -703,6 +733,12 @@ pub fn handle_load_system_events(
 
     // 3. Spawn bodies, resolve entity links, and restore probes/waves
     let links = spawn_and_link_saved_bodies(&mut commands, &save_data);
+    restore_cosmology_snapshot(
+        &save_data,
+        &links,
+        &mut cosmology_config,
+        &mut cosmology_state,
+    );
     restore_campaign_state(&save_data, &links, &mut reset_res);
     spawn_saved_probes_and_waves(
         &mut commands,
@@ -779,6 +815,8 @@ pub fn handle_clipboard_seed_export_events(
     theia_state: Option<Res<crate::simulation::accretion::TheiaImpactState>>,
     lhb_state: Option<Res<crate::game::phases::LateHeavyBombardmentState>>,
     scenario_state: Option<Res<crate::simulation::scenarios::ActiveScenarioState>>,
+    cosmology_config: Option<Res<crate::simulation::cosmology::CosmologyConfig>>,
+    cosmology_state: Option<Res<crate::simulation::cosmology::CosmologyState>>,
     mut clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
     mut toast: Option<ResMut<crate::game::ui::NotificationToast>>,
     bodies_query: BodySerializeQuery,
@@ -802,6 +840,12 @@ pub fn handle_clipboard_seed_export_events(
             bodies,
             probes,
             alfven_waves,
+        );
+        attach_cosmology_snapshot(
+            &mut save_data,
+            scenario_state.as_deref(),
+            cosmology_config.as_deref(),
+            cosmology_state.as_deref(),
         );
         save_data.biosphere_evolution = biosphere_evolution;
         save_data.progression = build_progression_save(&phase5_queries);
@@ -849,7 +893,11 @@ pub fn handle_clipboard_seed_import_events(
     mut energy_monitor: ResMut<EnergyMonitor>,
     mut time_warp: ResMut<TimeWarp>,
     mut player_state: ResMut<PlayerInteractionState>,
-    mut config: ResMut<SimulationConfig>,
+    (mut cosmology_config, mut cosmology_state, mut config): (
+        Option<ResMut<crate::simulation::cosmology::CosmologyConfig>>,
+        Option<ResMut<crate::simulation::cosmology::CosmologyState>>,
+        ResMut<SimulationConfig>,
+    ),
     mut lhb_state: Option<ResMut<crate::game::phases::LateHeavyBombardmentState>>,
     bodies_query: Query<Entity, With<CelestialBody>>,
     mut camera_query: Query<&mut crate::rendering::camera::PanOrbitCamera>,
@@ -912,6 +960,12 @@ pub fn handle_clipboard_seed_import_events(
     );
     restore_progression_and_events(&save_data, &mut reset_res);
     let links = spawn_and_link_saved_bodies(&mut commands, &save_data);
+    restore_cosmology_snapshot(
+        &save_data,
+        &links,
+        &mut cosmology_config,
+        &mut cosmology_state,
+    );
     restore_campaign_state(&save_data, &links, &mut reset_res);
     spawn_saved_probes_and_waves(
         &mut commands,

@@ -29,6 +29,7 @@ pub struct CosmologyGpuUniforms {
     pub cosmo_params: [f32; 4],
     pub time_params: [f32; 4],
     pub expansion_params: [f32; 4],
+    pub origin_unit: [f32; 4],
     pub mode_k_amp: [[f32; 4]; COSMOLOGY_MODE_COUNT],
     pub mode_phase: [[f32; 4]; COSMOLOGY_MODE_COUNT],
     pub nodes_pos_kind: [[f32; 4]; 32],
@@ -96,6 +97,7 @@ pub fn extract_cosmology_sim_data(
     reload_gen: Extract<Option<Res<ScenarioReloadGeneration>>>,
     cosmo_config: Extract<Option<Res<CosmologyConfig>>>,
     cosmo_state: Extract<Option<Res<CosmologyState>>>,
+    opt_origin: Extract<Option<Res<crate::rendering::origin::RenderOrigin>>>,
     swarm_vis_query: Extract<
         Query<&Visibility, With<crate::rendering::particle_swarm::ParticleSwarmMesh>>,
     >,
@@ -137,6 +139,10 @@ pub fn extract_cosmology_sim_data(
         }
     }
 
+    let origin_au = opt_origin.as_deref().copied().unwrap_or_default().0;
+    let univ_r_f64 = cosmo.universe_visual_radius.max(0.5);
+    let origin_unit_d = origin_au / univ_r_f64;
+
     let mut nodes_pos_kind = [[0.0_f32; 4]; 32];
     let mut nodes_mass_rad = [[0.0_f32; 4]; 32];
     let mut num_nodes = 0u32;
@@ -145,10 +151,12 @@ pub fn extract_cosmology_sim_data(
             nodes_pos_kind.get_mut(num_nodes as usize),
             nodes_mass_rad.get_mut(num_nodes as usize),
         ) {
+            // Shift halo positions in f64 before casting to f32 so close-ups at 3e14 AU have zero jitter
+            let rel = pos.0 - origin_au;
             *pk_slot = [
-                pos.0.x as f32,
-                pos.0.y as f32,
-                pos.0.z as f32,
+                rel.x as f32,
+                rel.y as f32,
+                rel.z as f32,
                 channel_to_kind(tele.seed_channel),
             ];
             *mr_slot = [
@@ -182,9 +190,15 @@ pub fn extract_cosmology_sim_data(
             sim_time.visual_time_secs,
         ],
         expansion_params: [
-            cosmo.universe_visual_radius as f32,
+            univ_r_f64 as f32,
             cosmo.explosion_intensity as f32,
             if highlight_web { 1.0 } else { 0.0 },
+            0.0,
+        ],
+        origin_unit: [
+            origin_unit_d.x as f32,
+            origin_unit_d.y as f32,
+            origin_unit_d.z as f32,
             0.0,
         ],
         mode_k_amp,
