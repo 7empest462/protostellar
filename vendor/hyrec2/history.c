@@ -35,8 +35,10 @@
 #include <math.h>
 #include <stdbool.h>
 #include <string.h>
+#ifndef _WIN32
 #include <unistd.h>
 #include <libgen.h>
+#endif
 
 #include "history.h"
 #include "helium.h"

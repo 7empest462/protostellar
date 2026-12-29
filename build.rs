@@ -12,6 +12,7 @@ fn main() {
     build
         .include("vendor/hyrec2")
         .files(sources)
+        .define("_DEFAULT_SOURCE", None)
         .define("_USE_MATH_DEFINES", None)
         .define("_CRT_SECURE_NO_WARNINGS", None)
         .flag_if_supported("-std=c99")
