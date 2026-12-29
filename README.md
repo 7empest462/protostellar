@@ -1,12 +1,23 @@
-# PROTOSTELLAR 🪐✨ `v1.0.1`
+# PROTOSTELLAR 🪐✨ `v1.1.0`
 
-**Protostellar** is a high-performance, scientifically grounded Solar System & Exoplanet Formation Simulator built in Rust with [Bevy 0.20.1](https://bevyengine.org/) and `wgpu 30`. It combines rigorous astrophysical equations of motion with real-time procedural GPU shaders (18 WESL material pipelines + 7 raw `wgpu` compute/instanced WGSL pipelines) and a double-precision (`f64`) floating render origin for **True 1:1 physical proportions** across all zoom levels — from sub-kilometer surface rovers to 100,000+ particle protostellar disks and colliding spiral galaxies.
+**Protostellar** is a high-performance, scientifically grounded Solar System, Exoplanet & Early-Universe Cosmology Simulator built in Rust with [Bevy 0.20.1](https://bevyengine.org/) and `wgpu 30`. It combines rigorous astrophysical equations of motion with real-time procedural GPU shaders (19 WESL material pipelines + 8 raw `wgpu` compute/instanced WGSL pipelines) and a double-precision (`f64`) floating render origin for **True 1:1 physical proportions** across all zoom levels — from sub-kilometer surface rovers to 100,000+ particle protostellar disks, colliding spiral galaxies, and the 93 Gly Observable Universe.
 
-### ✨ Highlights in `v1.0.0`
+### ✨ Highlights in `v1.1.0`
+- **Big Bang & Early-Universe Cosmology Lab (HYREC-2 + AlterBBN 2.2)**: Real-time ΛCDM expansion in true 1:1 AU space from cosmic Inflation (`15 km`) through Big Bang Nucleosynthesis, BAO acoustic plasma, CMB Recombination ($z \approx 1089$), Dark Ages, Pop-III Cosmic Dawn, and JWST Little Red Dots ($z \approx 5.6$). Powered by an embedded **HYREC-2** C recombination solver, **AlterBBN 2.2** primordial nucleosynthesis, massive neutrino $\Sigma m_\nu$, tanh H/He III reionization, a **live 36-bin $\log_{10} x_e(z)$ ionization history chart** with active redshift cursor, interactive cosmological parameter controls, cosmic web highlight (`cosmology_web.wgsl`), and 3D Point-of-Interest fly-to beacons.
+- **4-Stage Photorealistic Graphics & Impact VFX Upgrade**:
+  - *Stage 1*: Full-scene General Relativistic gravitational lensing & physical telescope diffraction PSF.
+  - *Stage 2*: GGX ocean sunglint, Chappuis ozone limb bands, volumetric cloud under-lighting, and crater horizon self-shadowing.
+  - *Stage 3*: 3D volumetric stellar coronae with Maclaurin oblateness & tidal-stretch conformity, prominence arches, limb/gravity darkening, flare pulses, and feathered diffraction spikes.
+  - *Stage 4*: Cassini-style backlit planetary rings with live moon propeller wakes, pause-synced 3D Voronoi magma collision shards, and raymarched volumetric **Synestia** impact veils (`synestia_veil.wesl`).
+- **Asymmetric Volumetric Supernova Explosions**: 3D raymarched asymmetric filamentary supernova explosions replacing spherical shells.
+- **Universe Sandbox-Style Drag-to-Launch Builder**: Click and drag directly in 3D to aim and fire custom bodies with exact physical contact-radius collision handling and local-depth focus-plane placement.
+- **5 New Extreme Astrophysics Scenarios (24 Total)**: **Big Bang & Early Universe**, **Globular Cluster Core Collapse**, **Degenerate & Black Hole Era**, **Binary White Dwarf (Type Ia)**, and **Neutron Star–Black Hole Merger**.
+- **Cosmological Scale & HUD Polish**: Light-year (`ly`/`kly`/`Mly`/`Gly`) distance units in Settings and auto-scaling Selection HUD, scientific-notation Hubble telemetry, expanded Events history, and automated cross-platform CI + release packages (macOS `.dmg`, Windows `.zip`, Linux `.tar.gz`).
+
+### ✨ Foundations from `v1.0.0`
 - **Live-Backdrop Title Screen & Tabbed Controls**: Launches into an orbiting 3D Solar Nebula menu (`Continue`, `New Sandbox`, `Campaign`, `Scenarios`, `Settings`, `Quit`, or `--skip-menu`), with a compact 5-tab `CONTROLS & VIEWS` drawer and **`Cmd/Ctrl+K` Quick Command Palette**.
 - **Desktop App Foundations**: Native OS app-data paths (`~/Library/Application Support/Protostellar`, `%APPDATA%\Protostellar`, `$XDG_DATA_HOME/protostellar`), bundle-safe asset resolution, persistent `settings.json`, **4-channel Audio Mixer** (Master/Ambient/SFX/Sonification), Borderless Fullscreen, UI Scale (`85%–130%`), and Colorblind Palette toggle.
 - **Sandbox Polish**: 25-step **Undo / Redo (`Cmd/Ctrl+Z` / `Cmd/Ctrl+Shift+Z`)** across Surface Painter strokes, Live Sliders, Orbit Shaper, Laser, Detonate & Catalog Spawns; collapsible **Cinema / Photo Mode Bar** (`FOV 25°–85°`, HDR Bloom presets, HUD-free PNG capture); and a 5-step reactive **First-Launch Quick Start** checklist.
-- **Cross-Platform Packaging & CI**: Automated GitHub Actions CI + release builds for macOS (`.app` & `.dmg`), Windows (`.zip`), and Linux (`.tar.gz`).
 
 ---
 
@@ -147,6 +158,16 @@ Protostellar has evolved far beyond an N-body gravity toy into a comprehensive a
 - **Autonomous Interplanetary Colony Arks**: Kardashev Type I+ civilizations autonomously design and launch rotating-habitat `ColonyArk` vessels to colonize neighboring worlds and thawing icy moons.
 - **Interactive Shkadov Stellar Engine**: Steer entire star systems through space with radiation-pressure thrust ($F = \eta L_\star / c$) on Dyson-equipped stars while bound planets and moons co-accelerate gravitationally.
 - **Canonical Solar System Moons, Captured Moonlets & Disk Overhaul**: All 8 canonical moons (**Phobos, Deimos, Io, Europa, Ganymede, Callisto, Enceladus, Titan**) spawn on both startup and `SolarNebulaMmsn` load with authentic Cassini/Galileo shaders, lumpy physically-rotating meshes for Phobos & Deimos, post-ignition asteroid belt & captured moonlet coalescence, and a vivid spiral protoplanetary disk visible from above, edge-on, and **Surface Horizon Mode (`[Shift + V]`)**.
+
+### 15. Big Bang & Early-Universe Cosmology Lab (`v1.1.0`)
+- **Embedded HYREC-2 & AlterBBN 2.2 Physics**: Solves hydrogen/helium recombination history $x_e(z)$ via vendored **HYREC-2** C FFI (`vendor/hyrec2/`, `build.rs`), computes primordial $Y_p$, $\text{D/H}$, and ${}^7\text{Li/H}$ abundances via **AlterBBN 2.2** SBBN, and couples massive neutrinos ($\Sigma m_\nu$) and tanh H / He III reionization directly to the Friedmann expansion solver.
+- **Interactive Cosmology Lab HUD & Live $x_e(z)$ Chart**: Features a live 36-bin $\log_{10} x_e(z)$ recombination & reionization bar chart with a live redshift cursor, interactive controls for $\Omega_{cb}$, $\Omega_\Lambda$, $\Omega_b$, $\sigma_8$, $n_s$, Lyman-Werner DCBH boost, $\Sigma m_\nu$, $z_{\text{re}}$, and $\Delta z$, plus instant epoch jump buttons (`Inflation` → `BBN` → `BAO Plasma` → `CMB Flash` → `Dark Ages` → `Pop-III` → `Little Red Dots`) and `Web: ON/OFF` cosmic filament highlighting.
+- **True 1:1 Cosmological Expansion & Floating-Origin Web Shader**: `cosmology_web.wgsl` shifts particles in double-precision floating-origin coordinates (`origin_unit`) for jitter-free expansion from `15 km` to `93 Gly`, with primordial BAO/CMB gating (`primordial_xe`), smooth epoch crossfades, electric blue-white Pop-III starburst nodes vs. crimson-amber JWST Little Red Dots, and constant-screen-size 3D beacon markers.
+
+### 16. 4-Stage Photorealistic Rendering, Volumetric Coronae & Synestia Impact VFX (`v1.1.0`)
+- **Planetary & Ring Optics**: GGX ocean sunglint, Chappuis ozone atmospheric limb bands, volumetric cloud under-lighting, crater horizon self-shadowing, and Cassini-style backlit planetary rings with live moon propeller wakes.
+- **Deforming Volumetric Stellar Coronae**: 3D volumetric stellar coronae (`atmosphere.wesl`) with prominence arches, limb/gravity darkening, flare pulses, feathered outer diffraction spikes, and real-time conformity to Maclaurin rotational oblateness and black-hole tidal stretching (while keeping Quasi-Star / LRD envelopes unflattened).
+- **Catastrophic Impact VFX**: High-energy planetary collisions spawn pause-synced 3D Voronoi magma shards and raymarched volumetric **Synestia** rock-vapor veils (`synestia_veil.wesl`), alongside 3D raymarched asymmetric filamentary supernova explosions.
 
 ## 🎮 Flight Manual & How to Access Everything In-Game
 
@@ -483,7 +504,8 @@ Press **`[P]`** or click **`[🪐 Builder [P]]`** to open the full visual world 
 - **Composition Mix**: Cycle through Rock, Ice, Metal, and Gas fractions.
 - **Insertion Modes**:
   - **`[🚀 Insert into Orbit]`**: Automatically solves Keplerian circular velocity $v = \sqrt{GM_*/a}$ for immediate orbit injection.
-  - **`[🎯 Click-in-3D Mode]`**: Click anywhere on the 3D plane to place your custom world.
+  - **`[🎯 Click-to-Place]`**: Click anywhere on the camera's local focus plane in 3D to place your custom world.
+  - **`[☄️ Drag-to-Launch (Slingshot)]`**: Universe Sandbox-style click-and-drag directly in 3D to aim and launch your custom body with live trajectory preview and exact physical contact-radius collision handling.
 
 ---
 
@@ -589,6 +611,11 @@ Switch scenarios instantly via the top Scenarios Bar or hotkeys (`F1`–`F11`):
 | **PDS 70 Moon Factory** | `[HUD]` | ALMA-imaged K7 T-Tauri star with an $18\text{–}42\text{ AU}$ resonant cavity carved by PDS 70b & 70c, hosting active circumplanetary moon-forming sub-disks. |
 | **Alpha Centauri AB + Proxima Triple** | `[HUD]` | Eccentric G2V/K1V binary Alpha Centauri AB ($23.4\text{ AU}$, $e=0.518$, $79.9\text{ yr}$) with S-type habitable worlds and distant M5.5V flare star Proxima Centauri hosting Proxima b & d. |
 | **Dying Sun: Billion-Year Exodus** | `[HUD]` | Mature $10.5\text{ Gyr}$ Solar System orbiting an aging $1.0\ M_\odot$ subgiant ascending the Red Giant Branch ($2.2 \to 180\ L_\odot$), boiling Earth while thawing Europa and Titan into temperate ocean worlds. |
+| **Big Bang & Early Universe** | `[HUD]` | Full ΛCDM cosmology from Inflation (`15 km`) through BBN, BAO plasma, HYREC-2 CMB recombination, Dark Ages, Pop-III Cosmic Dawn, and JWST Little Red Dots (`z ~ 5.6`) with live $x_e(z)$ diagnostic chart and 3D cosmic web. |
+| **Globular Cluster Core Collapse** | `[HUD]` | Dense stellar cluster orbiting a central intermediate-mass black hole demonstrating dynamical friction, core collapse, and high-warp orbital stability. |
+| **Degenerate & Black Hole Era** | `[HUD]` | Far-future cosmological epoch ($10^{14+}\text{ yr}$) populated by cooling white dwarfs, neutron stars, and evaporating black holes. |
+| **Binary White Dwarf (Type Ia)** | `[HUD]` | Tight double-degenerate carbon-oxygen white dwarf binary inspiraling via gravitational waves toward Chandrasekhar-limit Type Ia thermonuclear detonation. |
+| **Neutron Star–Black Hole Merger** | `[HUD]` | Asymmetric compact-object binary undergoing relativistic inspiral, tidal disruption, kilonova fireball emission, and gravitational-wave ringdown. |
 
 ### 🎯 Campaign Missions (`[Shift + M]`)
 1. **The Stellar Forge** — Accrete mass into a brown dwarf until core hydrogen fusion ignites ($M \ge 0.080\ M_\odot$) while protecting inner rocky embryos.
@@ -693,19 +720,26 @@ protostellar/
 │       ├── post_processing.wesl  # ACES/AgX tonemapping, relativistic lensing & hazard flash pass
 │       ├── sci_fi_panel.wesl     # Chamfered SDF glassmorphic HUD UI material shader
 │       ├── soft_particle.wesl    # Soft billboarded particle falloff material shader
+│       ├── synestia_veil.wesl    # Ray-marched volumetric Synestia giant-impact rock-vapor veil shader
+│       ├── cosmology_web.wgsl    # Raw wgpu 30 Big Bang inflation, BAO, CMB & cosmic web compute shader
 │       ├── nbody_galaxy.wgsl     # Raw wgpu 30 N-body spiral galaxy & NFW dark matter halo compute shader
 │       ├── gmc_fluid.wgsl        # Raw wgpu 30 Eulerian 3D GMC hydrodynamics compute shader
 │       ├── gmc_far_field.wgsl    # Raw wgpu 30 tile-shared far-field gravity compute shader
+│       ├── gmc_volume_pack.wgsl  # Raw wgpu 30 GMC 3D density volume packing compute shader
 │       ├── particle_orbit.wgsl   # Raw wgpu 30 compute shader for 100k protoplanetary particles
 │       ├── particle_nucleate.wgsl# Raw wgpu 30 protoplanetary disk nucleation compute shader
 │       └── particle_render.wgsl  # Raw wgpu 30 instanced particle swarm render shader
+├── build.rs                      # Cross-platform C99 build script for embedded HYREC-2 recombination solver
+├── vendor/
+│   └── hyrec2/                   # Embedded HYREC-2 hydrogen & helium recombination physics C library
 ├── src/
-│   ├── gpu/                      # WebGPU compute nodes (SPH gas, disk nucleation, N-body galaxy, GMC far-field)
+│   ├── gpu/                      # WebGPU compute nodes (SPH gas, disk nucleation, cosmology web, N-body galaxy, GMC)
 │   ├── simulation/
 │   │   ├── accretion/            # Collision regimes, Theia giant impact, impact melt basins
 │   │   ├── atmosphere_escape/    # Hydrodynamic EUV escape & cometary ion tails
 │   │   ├── biology/              # Habitability, spectral flora, living civilizations & domed colonies
 │   │   ├── components/           # ECS definitions (Mass, Position, Climate, BiosphereState, SpinState, etc.)
+│   │   ├── cosmology/            # Friedmann ΛCDM solver, HYREC-2 C FFI, AlterBBN 2.2 SBBN, reionization & BAO
 │   │   ├── disk/                 # Protoplanetary disk structure, gas drag, pebble drift
 │   │   ├── economy/              # 12-node Tech Tree, Science Data harvesting, Progression Mode & Ranks
 │   │   ├── events/               # Interactive Great Filter crises, impactor swarms & defense countermeasures
@@ -715,7 +749,7 @@ protostellar/
 │   │   ├── predictor.rs          # Real-time Keplerian trajectory predictor & encounter forecaster
 │   │   ├── probes/               # Autonomous Orbiters, geodesic surface Rovers, 3D meshes & Raman assays
 │   │   ├── relativity/           # 1PN precession, GW Peters orbital decay, relativistic jets & TDEs
-│   │   ├── scenarios/            # 19 scenario presets (Solar, Genesis, TRAPPIST, Alpha Cen, Dying Sun, etc.)
+│   │   ├── scenarios/            # 24 scenario presets (Solar, Genesis, Big Bang, Globular Cluster, Dying Sun, etc.)
 │   │   ├── serialization/        # System JSON save/load serializer & round-trip state restoration
 │   │   ├── space_weather/        # CMEs, stellar flares, magnetospheric stand-off & auroral ovals
 │   │   ├── telemetry.rs          # Symplectic energy auditing, metrics history & CSV export
@@ -737,20 +771,22 @@ protostellar/
 │   │   └── time_control.rs       # Time warp, pause, speed stepping
 │   └── utils/                    # Astronomical constants, Kepler solvers, DVec3 conic evaluators
 └── tests/
-    ├── simulation_tests.rs       # Master integration test harness (771 tests)
+    ├── simulation_tests.rs       # Master integration test harness (932 tests)
     ├── e2e_audit_suite.rs        # Cross-subsystem E2E audit & regression suite (52 tests)
     ├── e2e_gmc_tests.rs          # End-to-end GMC fluid & promotion tests (50 tests)
     ├── challenge_m1_tests.rs     # M1 challenge physics & orbital verification (9 tests)
     ├── pop3_retention_tests.rs   # Pop-III hypergiant & remnant retention tests (7 tests)
     ├── subsystem_audit_fixes_tests.rs # UI, predictor, probe & serialization audit tests (7 tests)
-    └── simulation_tests/         # Specialized test suites totaling 896 automated tests
+    └── simulation_tests/         # Specialized test suites totaling 1,061 automated tests
 ```
 
 ---
 
 ## 🧪 Automated Test Suite
 
-Protostellar enforces rigorous physical, UI, and shader validity through **1,027 comprehensive automated tests** (`899` in `simulation_tests`, `52` in `e2e_audit_suite`, `50` in `e2e_gmc_tests`, `9` in `challenge_m1_tests`, `7` in `pop3_retention_tests`, `7` in `subsystem_audit_fixes_tests`, and `3` unit tests in `lib`):
+Protostellar enforces rigorous physical, UI, and shader validity through **1,061 comprehensive automated tests** (`932` in `simulation_tests`, `52` in `e2e_audit_suite`, `50` in `e2e_gmc_tests`, `9` in `challenge_m1_tests`, `7` in `pop3_retention_tests`, `7` in `subsystem_audit_fixes_tests`, and `4` unit tests in `lib`):
+
+- **Big Bang Cosmology, HYREC-2 & AlterBBN 2.2 Verification**: Validates embedded HYREC-2 recombination history $x_e(z)$, AlterBBN 2.2 primordial abundances, Friedmann expansion with $\Sigma m_\nu$, tanh H/He III reionization, `cosmology_web.wgsl` floating-origin & primordial BAO/CMB shader guardrails, live 36-bin $x_e(z)$ diagnostic chart binning, and Stage 1–4 rendering & Drag-to-Launch builder mechanics.
 
 - **Milestones 5–11 & Planetary Physics Hardening**: Verifies 12-species `ElementalComposition` mass conservation and preferential photoevaporation, Alpha Centauri AB + Proxima multi-star habitability, tidal subsurface ocean biospheres, ballistic Hohmann/gravity-assist probes, autonomous `ColonyArk` expansion, interactive Shkadov Thruster acceleration, `DyingSunExodus` Red Giant ascent + `SolarTwilight` campaign victory/serialization, post-ignition asteroid belt & captured moonlet nucleation, and 150-year `100x`-warp survival of all 8 canonical Solar System moons.
 
@@ -840,7 +876,7 @@ Pass `--skip-menu` to jump straight into the live sandbox without the title scre
 ```
 This builds `dist/Protostellar.app` (with bundled `assets/` and `Info.plist`) and a
 DMG named for the build machine's architecture. Pushing a version tag (for example,
-`git tag v1.0.0 && git push origin v1.0.0`) starts the macOS, Windows, and Linux
+`git tag v1.1.0 && git push origin v1.1.0`) starts the macOS, Windows, and Linux
 release builds in `.github/workflows/release.yml`.
 
 > **Note:** Always compile with `--release`! Protostellar's numerical integrators, GPU compute pipeline, and 100,000-particle swarms are heavily optimized for release builds, running locked at 120+ FPS on Apple Silicon M-series chips and modern dedicated GPUs.
