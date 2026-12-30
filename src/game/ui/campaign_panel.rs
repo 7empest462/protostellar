@@ -443,11 +443,13 @@ fn spawn_objective_row(col: &mut ChildSpawnerCommands, obj: &MissionObjective) {
                 TextColor(icon_color),
             ));
 
+            let progress_label = if obj.unit.is_empty() && obj.target_value <= 1.0 {
+                obj.format_progress()
+            } else {
+                format!("{} ({frac:.0}%)", obj.format_progress())
+            };
             txt_row.spawn((
-                Text::new(format!(
-                    "{:.2}/{:.2} {} ({:.0}%)",
-                    obj.current_value, obj.target_value, obj.unit, frac
-                )),
+                Text::new(progress_label),
                 TextFont {
                     font_size: FontSize::Px(9.5),
                     ..default()

@@ -19,6 +19,12 @@ pub enum CampaignMissionId {
     Exodus,
     /// Relocate humanity outward as an aging 1.0 M☉ Sun swells into a Red Giant and thaws Europa & Titan.
     SolarTwilight,
+    /// Tune ΛCDM cosmological parameters in the Big Bang Lab to grow a flat universe rich in early Little Red Dots.
+    HabitableCosmos,
+    /// Orchestrate a Moon-forming giant impact & synestia to leave a stable terrestrial satellite.
+    SynestiaForge,
+    /// Sustain Roche-lobe mass transfer onto a White Dwarf until a Classical Nova or Type Ia Supernova ignites.
+    BinaryNovaArchitect,
 }
 
 impl CampaignMissionId {
@@ -29,6 +35,9 @@ impl CampaignMissionId {
             Self::TheGrandTour => "The Grand Tour",
             Self::Exodus => "Exodus: Supernova",
             Self::SolarTwilight => "Solar Twilight: Red Giant Exodus",
+            Self::HabitableCosmos => "Habitable Cosmos: Fine-Tuning ΛCDM",
+            Self::SynestiaForge => "Synestia Forge: Moon-Forming Impact",
+            Self::BinaryNovaArchitect => "Binary Nova Architect: Roche Overflow",
         }
     }
 
@@ -39,6 +48,9 @@ impl CampaignMissionId {
             Self::TheGrandTour => "Voyager-Class Multi-Flyby Slingshot Trajectory",
             Self::Exodus => "Core-Collapse Cataclysm & Deep-Space Evacuation",
             Self::SolarTwilight => "Habitable Zone Migration & Outer-System Relocation",
+            Self::HabitableCosmos => "Cosmological Parameter Tuning & Early SMBH Seeding",
+            Self::SynestiaForge => "Oblique Giant Impact, Synestia Torus & Lunar Accretion",
+            Self::BinaryNovaArchitect => "Roche-Lobe Accretion, Classical Nova & Type Ia Ignition",
         }
     }
 
@@ -59,6 +71,15 @@ impl CampaignMissionId {
             Self::SolarTwilight => {
                 "Our aging 1.0 M☉ Sun is ascending the Red Giant Branch (2.2 → 180 L☉). As Earth's oceans boil and the Habitable Zone sweeps outward past Jupiter and Saturn, relocate humanity via Colony Arks to an outer world or thawing icy moon (Europa, Titan, Ganymede, Callisto) beyond 4.5 AU and preserve civilization through the solar expansion!"
             }
+            Self::HabitableCosmos => {
+                "Command the Big Bang Cosmology Lab! Keep spatial curvature nearly flat (|Ω_k| ≤ 0.05) with fertile baryon density (0.03 ≤ Ω_b ≤ 0.08) and advance cosmic time through Recombination and Cosmic Dawn until at least 4 JWST Little Red Dots (early SMBH quasi-stars) nucleate along the cosmic web."
+            }
+            Self::SynestiaForge => {
+                "Guide Proto-Earth and the Mars-sized impactor Theia into an oblique giant impact! Trigger a vaporized rock synestia / debris disk and coalesce a gravitationally bound lunar satellite orbiting Proto-Earth."
+            }
+            Self::BinaryNovaArchitect => {
+                "Manage a tight Carbon-Oxygen White Dwarf (1.15 M☉) and swollen Red Giant donor binary. Sustain active Roche-lobe mass transfer through the L1 Lagrange point until accumulated hydrogen flashes into a Classical Nova or the White Dwarf crosses 1.44 M☉ in a Type Ia Supernova!"
+            }
         }
     }
 
@@ -69,8 +90,8 @@ impl CampaignMissionId {
     pub fn difficulty(&self) -> &'static str {
         match self {
             Self::TheStellarForge => "★☆☆☆ MODERATE",
-            Self::GenesisWorld => "★★☆☆ ADVANCED",
-            Self::TheGrandTour => "★★★☆ EXPERT",
+            Self::GenesisWorld | Self::SynestiaForge => "★★☆☆ ADVANCED",
+            Self::TheGrandTour | Self::HabitableCosmos | Self::BinaryNovaArchitect => "★★★☆ EXPERT",
             Self::Exodus | Self::SolarTwilight => "★★★★ NIGHTMARE",
         }
     }
@@ -82,6 +103,9 @@ impl CampaignMissionId {
             Self::TheGrandTour => 1250.0,
             Self::Exodus => 2000.0,
             Self::SolarTwilight => 2500.0,
+            Self::HabitableCosmos => 2200.0,
+            Self::SynestiaForge => 1600.0,
+            Self::BinaryNovaArchitect => 1800.0,
         }
     }
 

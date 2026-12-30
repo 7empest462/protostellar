@@ -57,6 +57,8 @@ pub struct CosmologyConfig {
     pub seed: u64,
     /// Highlights the 3D Cosmic Web filamentary skeleton & boosts dark-matter web contrast.
     pub highlight_cosmic_web: bool,
+    /// Locks a false-color Planck $\Delta T / T$ CMB surface-of-last-scattering anisotropy map onto the horizon.
+    pub show_cmb_anisotropy_map: bool,
 }
 
 impl Default for CosmologyConfig {
@@ -85,6 +87,7 @@ impl CosmologyConfig {
             lyman_werner_efficiency: 1.0,
             seed: 2026_0001,
             highlight_cosmic_web: false,
+            show_cmb_anisotropy_map: false,
         }
     }
 

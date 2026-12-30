@@ -12,13 +12,16 @@ use serde::{Deserialize, Serialize};
 use super::types::CampaignMissionId;
 use crate::simulation::economy::{TechnologyId, UnlockedTechs};
 
-/// Ordered 5-chapter storyline sequence.
-pub const CAMPAIGN_CHAPTER_ORDER: [CampaignMissionId; 5] = [
+/// Ordered 8-chapter storyline sequence.
+pub const CAMPAIGN_CHAPTER_ORDER: [CampaignMissionId; 8] = [
     CampaignMissionId::TheStellarForge,
     CampaignMissionId::GenesisWorld,
     CampaignMissionId::TheGrandTour,
     CampaignMissionId::Exodus,
     CampaignMissionId::SolarTwilight,
+    CampaignMissionId::HabitableCosmos,
+    CampaignMissionId::SynestiaForge,
+    CampaignMissionId::BinaryNovaArchitect,
 ];
 
 /// Branching outcome recorded when a campaign chapter is completed.
@@ -42,6 +45,12 @@ pub enum ChapterBranchOutcome {
     RemnantSurvivors,
     /// Ch. 5: Completed outer-system relocation through Red Giant ascent.
     OuterSystemAscendancy,
+    /// Ch. 6: Tuned flat ΛCDM universe and nucleated early Little Red Dot SMBHs.
+    PrecisionCosmology,
+    /// Ch. 7: Triggered Moon-forming giant impact & stabilized a lunar satellite.
+    LunarStabilization,
+    /// Ch. 8: Sustained Roche-lobe overflow and ignited a Classical Nova or Type Ia detonation.
+    StandardCandleMastery,
 }
 
 impl ChapterBranchOutcome {
@@ -57,6 +66,9 @@ impl ChapterBranchOutcome {
             Self::PreservedLineage => "Preserved Lineage",
             Self::RemnantSurvivors => "Remnant Survivors",
             Self::OuterSystemAscendancy => "Outer-System Ascendancy",
+            Self::PrecisionCosmology => "Precision Cosmology",
+            Self::LunarStabilization => "Lunar Stabilization",
+            Self::StandardCandleMastery => "Standard Candle Mastery",
         }
     }
 
@@ -65,13 +77,17 @@ impl ChapterBranchOutcome {
         match self {
             Self::HighMassIgnition => "+12% Star Luminosity | Unlocks Orbital Mirrors",
             Self::ConservativeIgnition => "+20% Starting Volatiles | Unlocks Atmo Injection",
-            Self::OceanicSanctuary => "+15% Biosphere Resilience | Unlocks Mag Shielding",
+            Self::OceanicSanctuary | Self::LunarStabilization => {
+                "+15% Biosphere Resilience | Unlocks Mag Shielding"
+            }
             Self::IndustrialCradle => "+35% Starting Minerals | Unlocks Comet Redirection",
             Self::DeepSpaceNavigation => "+25% Probe/Ark Δv | Unlocks Ion Drive",
             Self::PlanetarySurveyArchive => "+350 Bonus Science | Unlocks Grav Lens Array",
             Self::PreservedLineage => "+12% Civ Stability & +0.15 K | Unlocks Antimatter Drive",
             Self::RemnantSurvivors => "+15% Defense Readiness | Unlocks Planetary Defense Grid",
-            Self::OuterSystemAscendancy => "Chronicle Complete | Unlocks Kardashev Ascension",
+            Self::OuterSystemAscendancy => "Outer System Secured | Unlocks Kardashev Ascension",
+            Self::PrecisionCosmology => "+400 Bonus Science | Unlocks Grav Lens Array",
+            Self::StandardCandleMastery => "+500 Bonus Science | Unlocks Antimatter Drive",
         }
     }
 
@@ -80,11 +96,15 @@ impl ChapterBranchOutcome {
         match self {
             Self::HighMassIgnition => TechnologyId::OrbitalMirrorArray,
             Self::ConservativeIgnition => TechnologyId::AtmosphericInjection,
-            Self::OceanicSanctuary => TechnologyId::MagnetosphericShielding,
+            Self::OceanicSanctuary | Self::LunarStabilization => {
+                TechnologyId::MagnetosphericShielding
+            }
             Self::IndustrialCradle => TechnologyId::CometRedirection,
             Self::DeepSpaceNavigation => TechnologyId::IonDrive,
-            Self::PlanetarySurveyArchive => TechnologyId::GravitationalLensArray,
-            Self::PreservedLineage => TechnologyId::AntimatterDrive,
+            Self::PlanetarySurveyArchive | Self::PrecisionCosmology => {
+                TechnologyId::GravitationalLensArray
+            }
+            Self::PreservedLineage | Self::StandardCandleMastery => TechnologyId::AntimatterDrive,
             Self::RemnantSurvivors => TechnologyId::PlanetaryDefenseGrid,
             Self::OuterSystemAscendancy => TechnologyId::KardashevAscension,
         }
@@ -147,7 +167,7 @@ impl Default for CampaignChronicle {
 }
 
 impl CampaignChronicle {
-    /// Returns the 1-based chapter index (`1..=5`) for a mission.
+    /// Returns the 1-based chapter index (`1..=8`) for a mission.
     #[must_use]
     pub const fn chapter_number(mission: CampaignMissionId) -> u8 {
         match mission {
@@ -156,6 +176,9 @@ impl CampaignChronicle {
             CampaignMissionId::TheGrandTour => 3,
             CampaignMissionId::Exodus => 4,
             CampaignMissionId::SolarTwilight => 5,
+            CampaignMissionId::HabitableCosmos => 6,
+            CampaignMissionId::SynestiaForge => 7,
+            CampaignMissionId::BinaryNovaArchitect => 8,
         }
     }
 
@@ -167,7 +190,10 @@ impl CampaignChronicle {
             CampaignMissionId::GenesisWorld => Some(CampaignMissionId::TheGrandTour),
             CampaignMissionId::TheGrandTour => Some(CampaignMissionId::Exodus),
             CampaignMissionId::Exodus => Some(CampaignMissionId::SolarTwilight),
-            CampaignMissionId::SolarTwilight => None,
+            CampaignMissionId::SolarTwilight => Some(CampaignMissionId::HabitableCosmos),
+            CampaignMissionId::HabitableCosmos => Some(CampaignMissionId::SynestiaForge),
+            CampaignMissionId::SynestiaForge => Some(CampaignMissionId::BinaryNovaArchitect),
+            CampaignMissionId::BinaryNovaArchitect => None,
         }
     }
 
@@ -222,6 +248,15 @@ impl CampaignChronicle {
                     mods.mineral_stockpile_mult *= 0.85;
                 }
                 ChapterBranchOutcome::OuterSystemAscendancy => {}
+                ChapterBranchOutcome::PrecisionCosmology => {
+                    mods.starting_science_bonus += 400.0;
+                }
+                ChapterBranchOutcome::LunarStabilization => {
+                    mods.biosphere_resilience_bonus += 0.15;
+                }
+                ChapterBranchOutcome::StandardCandleMastery => {
+                    mods.starting_science_bonus += 500.0;
+                }
             }
         }
         mods
@@ -255,8 +290,9 @@ impl CampaignChronicle {
             })
             .collect();
         format!(
-            "Connected Chronicle ({}/5): {}",
+            "Connected Chronicle ({}/{}): {}",
             parts.len(),
+            CAMPAIGN_CHAPTER_ORDER.len(),
             parts.join(" → ")
         )
     }
@@ -300,5 +336,8 @@ pub fn classify_chapter_outcome(
             }
         }
         CampaignMissionId::SolarTwilight => ChapterBranchOutcome::OuterSystemAscendancy,
+        CampaignMissionId::HabitableCosmos => ChapterBranchOutcome::PrecisionCosmology,
+        CampaignMissionId::SynestiaForge => ChapterBranchOutcome::LunarStabilization,
+        CampaignMissionId::BinaryNovaArchitect => ChapterBranchOutcome::StandardCandleMastery,
     }
 }

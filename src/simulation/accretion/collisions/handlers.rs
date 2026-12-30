@@ -1,6 +1,4 @@
-//! Handlers for collision and accretion regimes:
-//! Roche tidal disruption, giant impact moon formation, grazing bounces,
-//! inelastic mergers, and aerocapture.
+//! Collision and accretion regime handlers (Roche, giant impact, bounce, merger, aerocapture).
 
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -372,6 +370,9 @@ fn classify_merged_body_type(
 }
 
 fn collapse_remnant_if_over_limit(remnant: BodyType, total_mass: f64) -> BodyType {
+    if remnant == BodyType::QuasiStar {
+        return BodyType::QuasiStar;
+    }
     if total_mass >= 25.0 {
         return BodyType::BlackHole;
     }

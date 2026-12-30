@@ -321,9 +321,13 @@ impl Plugin for SimulationPlugin {
                         .after(update_thermodynamics)
                         .after(update_terraforming_atmospheres),
                     sync_progression_and_trophies_system.after(evolve_civilizations_system),
-                    process_roche_lobe_overflow.after(process_accretion_and_collisions),
+                    process_roche_lobe_overflow
+                        .after(process_accretion_and_collisions)
+                        .before(update_thermodynamics),
                     cleanup_roche_lobe_overflow.after(process_roche_lobe_overflow),
-                    process_classical_novae.after(process_roche_lobe_overflow),
+                    process_classical_novae
+                        .after(process_roche_lobe_overflow)
+                        .before(update_thermodynamics),
                 ),
             )
             .add_systems(

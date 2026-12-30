@@ -524,3 +524,173 @@ fn cosmology_ionization_plot_bins_capture_recombination_and_reionization() {
     assert!(redshift_to_curve_bin(1090.0) < redshift_to_curve_bin(100.0));
     assert!(redshift_to_curve_bin(100.0) < redshift_to_curve_bin(7.7));
 }
+
+#[test]
+fn test_cmb_cl_acoustic_peaks_respond_to_baryons_curvature_and_reionization() {
+    use protostellar::simulation::cosmology::{
+        cmb_multipole_to_bin, compute_cmb_acoustic_summary, compute_cmb_tt_dl_uk2,
+        sample_cmb_cl_bins,
+    };
+
+    let planck = CosmologyConfig::planck_2018();
+    let (heights, ells, summary) = sample_cmb_cl_bins(&planck);
+
+    assert!(
+        (1080.0..=1100.0).contains(&summary.z_star),
+        "Planck z_* should be ~1090, got {:.2}",
+        summary.z_star
+    );
+    assert!(
+        (285.0..=320.0).contains(&summary.ell_acoustic),
+        "Planck acoustic scale l_A should be ~301.5, got {:.1}",
+        summary.ell_acoustic
+    );
+    assert!(
+        (205.0..=238.0).contains(&summary.ell_first_peak),
+        "Planck first acoustic peak l_1 should be ~220, got {:.1}",
+        summary.ell_first_peak
+    );
+
+    let peak1_bin = cmb_multipole_to_bin(summary.ell_first_peak);
+    let trough1_bin = cmb_multipole_to_bin(summary.ell_first_peak + 0.5 * summary.ell_acoustic);
+    let silk_tail_bin = heights.len() - 1;
+    assert!(
+        heights[peak1_bin] > heights[0] * 2.2 && heights[peak1_bin] > heights[trough1_bin] * 1.8,
+        "First acoustic peak (bin {peak1_bin}, l={:.0}) must tower over Sachs-Wolfe plateau and 1st trough",
+        ells[peak1_bin]
+    );
+    assert!(
+        heights[silk_tail_bin] < heights[peak1_bin] * 0.25,
+        "Silk damping must strongly suppress the high-l tail (l=2200)"
+    );
+
+    // 1. Increasing baryon density Omega_b must boost odd-to-even peak ratio (D_l1 / D_l2)
+    let low_baryon = CosmologyConfig {
+        omega_b: 0.025,
+        ..planck
+    };
+    let high_baryon = CosmologyConfig {
+        omega_b: 0.085,
+        ..planck
+    };
+    let sum_lo = compute_cmb_acoustic_summary(&low_baryon);
+    let sum_hi = compute_cmb_acoustic_summary(&high_baryon);
+    let ratio_lo = compute_cmb_tt_dl_uk2(sum_lo.ell_first_peak, &low_baryon, &sum_lo)
+        / compute_cmb_tt_dl_uk2(
+            sum_lo.ell_first_peak + sum_lo.ell_acoustic,
+            &low_baryon,
+            &sum_lo,
+        );
+    let ratio_hi = compute_cmb_tt_dl_uk2(sum_hi.ell_first_peak, &high_baryon, &sum_hi)
+        / compute_cmb_tt_dl_uk2(
+            sum_hi.ell_first_peak + sum_hi.ell_acoustic,
+            &high_baryon,
+            &sum_hi,
+        );
+    assert!(
+        ratio_hi > ratio_lo * 1.25,
+        "Higher Omega_b must raise the 1st-to-2nd acoustic peak ratio: low={ratio_lo:.2}, high={ratio_hi:.2}"
+    );
+
+    // 2. Spatial curvature shifts acoustic peak multipoles (open -> higher l_1; closed -> lower l_1)
+    let open_universe = CosmologyConfig {
+        omega_m: 0.20,
+        omega_lambda: 0.30,
+        ..planck
+    };
+    let closed_universe = CosmologyConfig {
+        omega_m: 0.55,
+        omega_lambda: 0.75,
+        ..planck
+    };
+    let sum_open = compute_cmb_acoustic_summary(&open_universe);
+    let sum_closed = compute_cmb_acoustic_summary(&closed_universe);
+    assert!(
+        sum_open.ell_first_peak > summary.ell_first_peak
+            && sum_closed.ell_first_peak < summary.ell_first_peak,
+        "Open curvature must shift l_1 to higher multipole ({:.1}) and closed to lower ({:.1}) vs flat ({:.1})",
+        sum_open.ell_first_peak,
+        sum_closed.ell_first_peak,
+        summary.ell_first_peak
+    );
+
+    // 3. Earlier reionization increases optical depth tau and damps sub-horizon acoustic peak D_l1
+    let early_reion = CosmologyConfig {
+        reionization_midpoint_redshift: 14.0,
+        ..planck
+    };
+    let sum_early = compute_cmb_acoustic_summary(&early_reion);
+    assert!(sum_early.tau_reion > summary.tau_reion);
+    let dl1_planck = compute_cmb_tt_dl_uk2(summary.ell_first_peak, &planck, &summary);
+    let dl1_early = compute_cmb_tt_dl_uk2(sum_early.ell_first_peak, &early_reion, &sum_early);
+    assert!(
+        dl1_early < dl1_planck,
+        "Higher reionization optical depth must damp sub-horizon CMB peak power ({dl1_early:.1} < {dl1_planck:.1})"
+    );
+}
+
+#[test]
+fn test_matter_power_spectrum_pk_turnover_tilt_and_neutrino_suppression() {
+    use protostellar::simulation::cosmology::{
+        comoving_horizon_wavenumber_k_h_mpc, compute_matter_power_pk, matter_wavenumber_k_to_bin,
+        sample_matter_pk_bins,
+    };
+
+    let planck = CosmologyConfig::planck_2018();
+    let (heights, _ks, k_peak) = sample_matter_pk_bins(&planck);
+    assert!(
+        (0.010..=0.030).contains(&k_peak),
+        "Planck matter-radiation equality turnover peak k_eq should be ~0.016 h/Mpc, got {k_peak:.4}"
+    );
+    let peak_bin = matter_wavenumber_k_to_bin(k_peak);
+    assert!(
+        heights[peak_bin] > heights[0] && heights[peak_bin] > heights[heights.len() - 1],
+        "Matter P(k) must rise to k_eq and fall off on small scales"
+    );
+
+    // Massive neutrino free-streaming suppresses small-scale P(k=2 h/Mpc) while sparing k=1e-3 h/Mpc
+    let massless_nu = CosmologyConfig {
+        sum_neutrino_mass_ev: 0.0,
+        ..planck
+    };
+    let heavy_nu = CosmologyConfig {
+        sum_neutrino_mass_ev: 0.60,
+        ..planck
+    };
+    let large_scale_ratio =
+        compute_matter_power_pk(1.0e-3, &heavy_nu) / compute_matter_power_pk(1.0e-3, &massless_nu);
+    let small_scale_ratio =
+        compute_matter_power_pk(2.0, &heavy_nu) / compute_matter_power_pk(2.0, &massless_nu);
+    assert!(
+        (large_scale_ratio - 1.0).abs() < 0.03,
+        "Super-free-streaming scale P(1e-3) should be nearly unaffected by neutrino mass, ratio={large_scale_ratio:.4}"
+    );
+    assert!(
+        small_scale_ratio < 0.72,
+        "0.60 eV neutrinos must strongly suppress small-scale P(2.0), got ratio={small_scale_ratio:.4}"
+    );
+
+    // Blue primordial spectral tilt n_s increases small-to-large scale power ratio
+    let red_tilt = CosmologyConfig {
+        spectral_index_ns: 0.90,
+        ..planck
+    };
+    let blue_tilt = CosmologyConfig {
+        spectral_index_ns: 1.10,
+        ..planck
+    };
+    let ratio_red =
+        compute_matter_power_pk(1.0, &red_tilt) / compute_matter_power_pk(0.002, &red_tilt);
+    let ratio_blue =
+        compute_matter_power_pk(1.0, &blue_tilt) / compute_matter_power_pk(0.002, &blue_tilt);
+    assert!(
+        ratio_blue > ratio_red * 2.5,
+        "Blue spectral tilt must boost high-k to low-k P(k) ratio"
+    );
+
+    // Horizon wavenumber shrinks monotonically as the universe expands from recombination to z=0
+    let k_h_recomb = comoving_horizon_wavenumber_k_h_mpc(1090.0, &planck);
+    let k_h_dawn = comoving_horizon_wavenumber_k_h_mpc(15.0, &planck);
+    let k_h_today = comoving_horizon_wavenumber_k_h_mpc(0.0, &planck);
+    assert!(k_h_recomb > k_h_dawn && k_h_dawn > k_h_today);
+}

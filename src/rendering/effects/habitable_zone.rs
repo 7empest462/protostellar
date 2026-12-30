@@ -223,6 +223,7 @@ pub fn draw_habitable_zone_gizmos(
             matches!(
                 s.current_preset,
                 crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+                    | crate::simulation::scenarios::ScenarioPreset::FirstGalaxies
                     | crate::simulation::scenarios::ScenarioPreset::GlobularClusterCoreCollapse
                     | crate::simulation::scenarios::ScenarioPreset::DegenerateBlackHoleEra
             )

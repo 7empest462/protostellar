@@ -488,10 +488,11 @@ fn test_classical_nova_ignition_threshold() {
     assert_eq!(cv.nova_count, 1);
     assert_eq!(cv.accreted_hydrogen_mass, 0.0);
 
+    let expected_ejected = 1.5e-4 * 0.75;
     let mass = app.world().get::<Mass>(wd).unwrap().0;
     assert!(
-        (mass - (1.0 - 1.5e-4)).abs() < 1e-9,
-        "WD should lose the full accreted hydrogen shell mass"
+        (mass - (1.0 - expected_ejected)).abs() < 1e-9,
+        "WD should blow off 75% of the accreted shell while retaining 25% helium ash"
     );
 
     // Check events
@@ -500,7 +501,7 @@ fn test_classical_nova_ignition_threshold() {
         .resource::<bevy::prelude::Messages<SupernovaEvent>>();
     let nova_events: Vec<_> = messages.iter_current_update_messages().collect();
     assert_eq!(nova_events.len(), 1);
-    assert_eq!(nova_events[0].initial_mass_solar, 1.5e-4);
+    assert!((nova_events[0].initial_mass_solar - expected_ejected).abs() < 1e-12);
 }
 
 #[test]

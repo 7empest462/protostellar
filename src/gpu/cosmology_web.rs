@@ -9,8 +9,9 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-use crate::gpu::buffers::GpuParticle;
-use crate::gpu::compute_node::MAX_GPU_PARTICLES;
+use crate::gpu::GpuReadbackSender;
+use crate::gpu::buffers::{GPU_COMPACT_READBACK_MAGIC, GpuCompactReadback, GpuParticle};
+use crate::gpu::compute_node::{MAX_GPU_PARTICLES, send_compact_readback};
 use crate::simulation::components::*;
 use crate::simulation::cosmology::{
     COSMOLOGY_MODE_COUNT, CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch,
@@ -84,46 +85,81 @@ fn channel_to_kind(channel: SmhbSeedChannel) -> f32 {
     }
 }
 
-/// Extracts active `CosmologyState` modes and collapsed halo/LRD nodes into the Render World.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Extracts cosmology state, mode table, and active collapsed halo/LRD nodes for GPU compute"
-)]
-pub fn extract_cosmology_sim_data(
-    mut commands: Commands,
-    config: Extract<Res<SimulationConfig>>,
-    sim_time: Extract<Res<SimTime>>,
-    scenario_state: Extract<Option<Res<ActiveScenarioState>>>,
-    reload_gen: Extract<Option<Res<ScenarioReloadGeneration>>>,
-    cosmo_config: Extract<Option<Res<CosmologyConfig>>>,
-    cosmo_state: Extract<Option<Res<CosmologyState>>>,
-    opt_origin: Extract<Option<Res<crate::rendering::origin::RenderOrigin>>>,
-    swarm_vis_query: Extract<
-        Query<&Visibility, With<crate::rendering::particle_swarm::ParticleSwarmMesh>>,
-    >,
-    seed_nodes_query: Extract<Query<(&SimPosition, &Mass, &Radius, &CosmologicalSeedTelemetry)>>,
-) {
-    let is_cosmology = scenario_state
-        .as_deref()
-        .is_some_and(|s| s.current_preset == ScenarioPreset::BigBangCosmology);
-    if !is_cosmology {
-        commands.remove_resource::<GpuCosmologyExtractedParams>();
-        commands.remove_resource::<GpuCosmologyEngine>();
-        return;
+fn build_first_galaxies_uniforms(
+    count: u32,
+    origin_au: bevy::math::DVec3,
+    sim_time: &SimTime,
+    galaxy_nuclei_query: &Query<(&SimPosition, &Mass, &Radius, &CelestialBody)>,
+) -> (CosmologyGpuUniforms, f32) {
+    let mut nuclei: Vec<(f64, bevy::math::DVec3, f64, BodyType)> = galaxy_nuclei_query
+        .iter()
+        .filter(|(_, m, _, b)| {
+            m.0 >= 1.0e5 && matches!(b.body_type, BodyType::QuasiStar | BodyType::BlackHole)
+        })
+        .map(|(p, m, r, b)| (m.0, p.0, r.0, b.body_type))
+        .collect();
+    nuclei.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    let mut nodes_pos_kind = [[0.0_f32; 4]; 32];
+    let mut nodes_mass_rad = [[0.0_f32; 4]; 32];
+    let mut num_nodes = 0u32;
+    for (mass_s, pos, rad, btype) in nuclei.into_iter().take(8) {
+        if let (Some(pk_slot), Some(mr_slot)) = (
+            nodes_pos_kind.get_mut(num_nodes as usize),
+            nodes_mass_rad.get_mut(num_nodes as usize),
+        ) {
+            let rel = pos - origin_au;
+            *pk_slot = [
+                rel.x as f32,
+                rel.y as f32,
+                rel.z as f32,
+                if btype == BodyType::QuasiStar {
+                    3.0
+                } else {
+                    2.0
+                },
+            ];
+            *mr_slot = [mass_s as f32, rad as f32, 0.0, 0.0];
+            num_nodes += 1;
+        }
     }
 
-    let Some(cosmo) = cosmo_state.as_deref() else {
-        return;
+    let univ_r_f64 = 6_500.0_f64;
+    let origin_unit_d = origin_au / univ_r_f64;
+    let uniforms = CosmologyGpuUniforms {
+        num_particles: count,
+        num_modes: 0,
+        num_nodes,
+        epoch_index: 8, // Dedicated First Galaxies (z = 6 -> 1) GPU merger mode
+        cosmo_params: [1.6, 0.0, 15.0, 1.0],
+        time_params: [
+            16.5,
+            144.4,
+            (6.0 - (sim_time.elapsed_years * 0.02)).clamp(1.0, 6.0) as f32,
+            sim_time.visual_time_secs,
+        ],
+        expansion_params: [univ_r_f64 as f32, 0.0, 1.0, 0.0],
+        origin_unit: [
+            origin_unit_d.x as f32,
+            origin_unit_d.y as f32,
+            origin_unit_d.z as f32,
+            1.0,
+        ],
+        mode_k_amp: [[0.0; 4]; COSMOLOGY_MODE_COUNT],
+        mode_phase: [[0.0; 4]; COSMOLOGY_MODE_COUNT],
+        nodes_pos_kind,
+        nodes_mass_rad,
     };
+    (uniforms, univ_r_f64 as f32)
+}
 
-    // Cap cosmology GPU particle budget at 120k to keep 3D cosmic-web billboard overdraw
-    // and 24-mode Fourier compute silky smooth at 60+ FPS on Retina displays.
-    let count = (config.target_particle_count as u32).clamp(16_384, MAX_GPU_PARTICLES.min(120_000));
-    let is_swarm_visible = swarm_vis_query
-        .iter()
-        .next()
-        .is_none_or(|v| *v != Visibility::Hidden);
-
+fn pack_cosmology_modes(
+    cosmo: &CosmologyState,
+) -> (
+    [[f32; 4]; COSMOLOGY_MODE_COUNT],
+    [[f32; 4]; COSMOLOGY_MODE_COUNT],
+    usize,
+) {
     let mut mode_k_amp = [[0.0_f32; 4]; COSMOLOGY_MODE_COUNT];
     let mut mode_phase = [[0.0_f32; 4]; COSMOLOGY_MODE_COUNT];
     let num_modes = cosmo.modes.len().min(COSMOLOGY_MODE_COUNT);
@@ -138,11 +174,13 @@ pub fn extract_cosmology_sim_data(
             *ph_slot = [m.phase, 0.0, 0.0, 0.0];
         }
     }
+    (mode_k_amp, mode_phase, num_modes)
+}
 
-    let origin_au = opt_origin.as_deref().copied().unwrap_or_default().0;
-    let univ_r_f64 = cosmo.universe_visual_radius.max(0.5);
-    let origin_unit_d = origin_au / univ_r_f64;
-
+fn pack_cosmology_seed_nodes(
+    origin_au: bevy::math::DVec3,
+    seed_nodes_query: &Extract<Query<(&SimPosition, &Mass, &Radius, &CosmologicalSeedTelemetry)>>,
+) -> ([[f32; 4]; 32], [[f32; 4]; 32], u32) {
     let mut nodes_pos_kind = [[0.0_f32; 4]; 32];
     let mut nodes_mass_rad = [[0.0_f32; 4]; 32];
     let mut num_nodes = 0u32;
@@ -151,7 +189,6 @@ pub fn extract_cosmology_sim_data(
             nodes_pos_kind.get_mut(num_nodes as usize),
             nodes_mass_rad.get_mut(num_nodes as usize),
         ) {
-            // Shift halo positions in f64 before casting to f32 so close-ups at 3e14 AU have zero jitter
             let rel = pos.0 - origin_au;
             *pk_slot = [
                 rel.x as f32,
@@ -168,10 +205,81 @@ pub fn extract_cosmology_sim_data(
             num_nodes += 1;
         }
     }
+    (nodes_pos_kind, nodes_mass_rad, num_nodes)
+}
+
+/// Extracts active `CosmologyState` modes and collapsed halo/LRD nodes (or live `FirstGalaxies`
+/// merging protogalactic nuclei) into the Render World for `cosmology_web.wgsl`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Extracts cosmology state, mode table, and active collapsed halo/LRD or FirstGalaxies nuclei for GPU compute"
+)]
+pub fn extract_cosmology_sim_data(
+    mut commands: Commands,
+    config: Extract<Res<SimulationConfig>>,
+    sim_time: Extract<Res<SimTime>>,
+    scenario_state: Extract<Option<Res<ActiveScenarioState>>>,
+    reload_gen: Extract<Option<Res<ScenarioReloadGeneration>>>,
+    cosmo_config: Extract<Option<Res<CosmologyConfig>>>,
+    cosmo_state: Extract<Option<Res<CosmologyState>>>,
+    opt_origin: Extract<Option<Res<crate::rendering::origin::RenderOrigin>>>,
+    swarm_vis_query: Extract<
+        Query<&Visibility, With<crate::rendering::particle_swarm::ParticleSwarmMesh>>,
+    >,
+    seed_nodes_query: Extract<Query<(&SimPosition, &Mass, &Radius, &CosmologicalSeedTelemetry)>>,
+    galaxy_nuclei_query: Extract<Query<(&SimPosition, &Mass, &Radius, &CelestialBody)>>,
+) {
+    let preset = scenario_state.as_deref().map(|s| s.current_preset);
+    let is_cosmology = preset == Some(ScenarioPreset::BigBangCosmology);
+    let is_first_galaxies = preset == Some(ScenarioPreset::FirstGalaxies);
+    if !is_cosmology && !is_first_galaxies {
+        commands.remove_resource::<GpuCosmologyExtractedParams>();
+        commands.remove_resource::<GpuCosmologyEngine>();
+        return;
+    }
+
+    let count = (config.target_particle_count as u32).clamp(16_384, MAX_GPU_PARTICLES.min(120_000));
+    let is_swarm_visible = swarm_vis_query
+        .iter()
+        .next()
+        .is_none_or(|v| *v != Visibility::Hidden);
+    let origin_au = opt_origin.as_deref().copied().unwrap_or_default().0;
+
+    if is_first_galaxies {
+        let (uniforms, universe_visual_radius) =
+            build_first_galaxies_uniforms(count, origin_au, &sim_time, &galaxy_nuclei_query);
+        commands.insert_resource(GpuCosmologyExtractedParams {
+            count,
+            enable_gpu_compute: config.enable_gpu_compute,
+            is_swarm_visible,
+            particle_render_scale: config.particle_render_scale,
+            universe_visual_radius,
+            reload_generation: reload_gen.as_deref().map_or(0, |g| g.0),
+            uniforms: Some(uniforms),
+        });
+        return;
+    }
+
+    let Some(cosmo) = cosmo_state.as_deref() else {
+        return;
+    };
+
+    let (mode_k_amp, mode_phase, num_modes) = pack_cosmology_modes(cosmo);
+    let univ_r_f64 = cosmo.universe_visual_radius.max(0.5);
+    let origin_unit_d = origin_au / univ_r_f64;
+    let (nodes_pos_kind, nodes_mass_rad, num_nodes) =
+        pack_cosmology_seed_nodes(origin_au, &seed_nodes_query);
 
     let highlight_web = cosmo_config
         .as_deref()
         .is_some_and(|c| c.highlight_cosmic_web);
+    let show_cmb_map = cosmo_config
+        .as_deref()
+        .is_some_and(|c| c.show_cmb_anisotropy_map);
+    let ell_scale = cosmo_config.as_deref().map_or(1.0_f32, |cfg| {
+        (crate::simulation::cosmology::compute_cmb_acoustic_summary(cfg).ell_acoustic / 301.5)
+            .clamp(0.45, 2.40) as f32
+    });
     let uniforms = CosmologyGpuUniforms {
         num_particles: count,
         num_modes: num_modes as u32,
@@ -193,13 +301,13 @@ pub fn extract_cosmology_sim_data(
             univ_r_f64 as f32,
             cosmo.explosion_intensity as f32,
             if highlight_web { 1.0 } else { 0.0 },
-            0.0,
+            if show_cmb_map { 1.0 } else { 0.0 },
         ],
         origin_unit: [
             origin_unit_d.x as f32,
             origin_unit_d.y as f32,
             origin_unit_d.z as f32,
-            0.0,
+            ell_scale,
         ],
         mode_k_amp,
         mode_phase,
@@ -282,6 +390,7 @@ pub fn step_cosmology_simulation_render_world(
     engine_opt: Option<ResMut<GpuCosmologyEngine>>,
     render_dev: Res<RenderDevice>,
     render_queue: Res<RenderQueue>,
+    sender: Option<Res<GpuReadbackSender>>,
 ) {
     let Some(params) = params_opt else {
         return;
@@ -314,6 +423,18 @@ pub fn step_cosmology_simulation_render_world(
             pass.dispatch_workgroups(engine.num_particles.div_ceil(64), 1, 1);
         }
         render_queue.submit(Some(encoder.finish()));
+        if let Some(ref s) = sender {
+            send_compact_readback(
+                s,
+                &GpuCompactReadback {
+                    magic: GPU_COMPACT_READBACK_MAGIC,
+                    active_particles: engine.num_particles,
+                    is_galaxy: 1,
+                    generation_lo: engine.last_reload_generation as u32,
+                    accreted_per_body: [0; 32],
+                },
+            );
+        }
         commands.insert_resource(engine);
         return;
     }
@@ -321,6 +442,18 @@ pub fn step_cosmology_simulation_render_world(
     let Some(mut engine) = engine_opt else {
         return;
     };
+    if let Some(ref s) = sender {
+        send_compact_readback(
+            s,
+            &GpuCompactReadback {
+                magic: GPU_COMPACT_READBACK_MAGIC,
+                active_particles: engine.num_particles,
+                is_galaxy: 1,
+                generation_lo: engine.last_reload_generation as u32,
+                accreted_per_body: [0; 32],
+            },
+        );
+    }
     // Skip redundant 500k-particle GPU compute dispatch while paused / state unchanged
     if bytemuck::bytes_of(&engine.last_uniforms) == bytemuck::bytes_of(&uniforms) {
         return;

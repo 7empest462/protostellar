@@ -34,6 +34,19 @@ pub struct ObservatorySpectrumText;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct ObservatoryBadgesText;
 
+pub use super::observatory_charts::{
+    OBSERVATORY_CHART_BINS, sample_observatory_primary_bars, sample_observatory_spectrum_bars,
+};
+const OBS_PLOT_HEIGHT_PX: f32 = 40.0;
+
+/// Marker for an individual bar in the primary Observatory chart (Light Curve / RV / Astrometry / SNR).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct ObservatoryPrimaryBar(pub u8);
+
+/// Marker for an individual bar in the secondary Observatory chart (0.6–14 µm Spectrum / RV series).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct ObservatorySpectrumBar(pub u8);
+
 const SPARK_GLYPHS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
 /// Formats the rolling stellar flux light curve into a compact multi-line sparkline readout.
@@ -242,6 +255,65 @@ pub fn format_discovered_candidates_readout(obs: &ObservatoryState) -> String {
     out.trim_end().to_string()
 }
 
+fn spawn_observatory_chart_box<T: Component, B: Component>(
+    panel: &mut ChildSpawnerCommands,
+    border_color: Color,
+    initial_text: &str,
+    text_color: Color,
+    text_marker: T,
+    bar_color: Color,
+    make_bar_marker: impl Fn(u8) -> B,
+) {
+    panel
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
+                padding: UiRect::all(Val::Px(7.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.02, 0.04, 0.08, 0.88)),
+            BorderColor::all(border_color),
+        ))
+        .with_children(|box_node| {
+            box_node.spawn((
+                Text::new(initial_text),
+                TextFont {
+                    font_size: FontSize::Px(10.0),
+                    ..default()
+                },
+                TextColor(text_color),
+                text_marker,
+                Pickable::IGNORE,
+            ));
+            box_node
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::FlexEnd,
+                    column_gap: Val::Px(1.5),
+                    width: Val::Percent(100.0),
+                    height: Val::Px(OBS_PLOT_HEIGHT_PX),
+                    ..default()
+                })
+                .with_children(|plot| {
+                    for idx in 0..OBSERVATORY_CHART_BINS {
+                        plot.spawn((
+                            make_bar_marker(idx as u8),
+                            Node {
+                                flex_grow: 1.0,
+                                height: Val::Px(4.0),
+                                border_radius: BorderRadius::top(Val::Px(1.5)),
+                                ..default()
+                            },
+                            BackgroundColor(bar_color),
+                            Pickable::IGNORE,
+                        ));
+                    }
+                });
+        });
+}
+
 /// Spawns the floating Exoplanet Transit & Spectroscopy Observatory drawer (`[Shift-B]`).
 pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
     let root_node = Node {
@@ -314,53 +386,27 @@ pub fn spawn_observatory_panel(root: &mut ChildSpawnerCommands) {
         // Instrument mode, platform, noise, blind discovery & publication export toolbar
         spawn_observatory_toolbar(panel);
 
-        // 1. Live Transit Light Curve Box
-        panel
-            .spawn((
-                Node {
-                    padding: UiRect::all(Val::Px(7.0)),
-                    border: UiRect::all(Val::Px(1.0)),
-                    ..default()
-                },
-                BackgroundColor(Color::srgba(0.02, 0.04, 0.08, 0.88)),
-                BorderColor::all(Color::srgba(0.25, 0.60, 0.85, 0.55)),
-            ))
-            .with_children(|box_node| {
-                box_node.spawn((
-                    Text::new("Awaiting stellar photometry..."),
-                    TextFont {
-                        font_size: FontSize::Px(10.5),
-                        ..default()
-                    },
-                    TextColor(Color::srgb(0.85, 0.95, 1.0)),
-                    ObservatoryLightCurveText,
-                    Pickable::IGNORE,
-                ));
-            });
+        // 1. Live Transit Light Curve / RV / Astrometry Box + 36-bin native bar chart
+        spawn_observatory_chart_box(
+            panel,
+            Color::srgba(0.25, 0.60, 0.85, 0.55),
+            "Awaiting stellar photometry...",
+            Color::srgb(0.85, 0.95, 1.0),
+            ObservatoryLightCurveText,
+            Color::srgba(0.28, 0.84, 1.0, 0.84),
+            ObservatoryPrimaryBar,
+        );
 
-        // 2. JWST-Style Transmission Spectrum Box
-        panel
-            .spawn((
-                Node {
-                    padding: UiRect::all(Val::Px(7.0)),
-                    border: UiRect::all(Val::Px(1.0)),
-                    ..default()
-                },
-                BackgroundColor(Color::srgba(0.02, 0.04, 0.08, 0.88)),
-                BorderColor::all(Color::srgba(0.35, 0.85, 0.65, 0.55)),
-            ))
-            .with_children(|box_node| {
-                box_node.spawn((
-                    Text::new("Select a planet or await transit to inspect 0.6–14 µm spectrum."),
-                    TextFont {
-                        font_size: FontSize::Px(10.5),
-                        ..default()
-                    },
-                    TextColor(Color::srgb(0.60, 1.0, 0.82)),
-                    ObservatorySpectrumText,
-                    Pickable::IGNORE,
-                ));
-            });
+        // 2. JWST-Style Transmission Spectrum Box + 36-bin native bar chart
+        spawn_observatory_chart_box(
+            panel,
+            Color::srgba(0.35, 0.85, 0.65, 0.55),
+            "Select a planet or await transit to inspect 0.6–14 µm spectrum.",
+            Color::srgb(0.60, 1.0, 0.82),
+            ObservatorySpectrumText,
+            Color::srgba(0.35, 0.85, 0.65, 0.85),
+            ObservatorySpectrumBar,
+        );
 
         // 3. Molecular Species & Biosignature Badges Box
         panel
@@ -498,17 +544,93 @@ pub fn handle_observatory_hotkey(
     }
 }
 
-/// Synchronizes the Observatory drawer visibility and live light-curve/spectrum text readouts.
+fn format_observatory_panel_sections(
+    obs: &ObservatoryState,
+    seti: Option<&crate::simulation::seti::SetiScanState>,
+    moons: Option<&crate::simulation::tides::MoonSystemDynamicsState>,
+) -> (String, String, String) {
+    let (primary_str, spec_str, mut badge_str) = match obs.view_mode {
+        ObservatoryViewMode::TransitAndSpectrum => {
+            let (sp, bd) = match &obs.inspected_spectrum {
+                Some(spec) => (
+                    format_transmission_spectrum_chart(spec),
+                    format_detected_species_badges(spec),
+                ),
+                None => (
+                    String::from(
+                        "Select any planet/moon or await transit to inspect 0.6–14 µm spectrum.",
+                    ),
+                    String::from("Detected Bands: —"),
+                ),
+            };
+            (format_light_curve_chart(obs), sp, bd)
+        }
+        ObservatoryViewMode::RadialVelocity => (
+            format_rv_chart(obs),
+            format_astrometry_readout(obs),
+            format_discovered_candidates_readout(obs),
+        ),
+        ObservatoryViewMode::Astrometry => (
+            format_astrometry_readout(obs),
+            format_rv_chart(obs),
+            format_discovered_candidates_readout(obs),
+        ),
+        ObservatoryViewMode::Discoveries => (
+            format_discovered_candidates_readout(obs),
+            obs.agenda.format_readout(),
+            format_rv_chart(obs),
+        ),
+    };
+    if let Some(seti_state) = seti
+        && !seti_state.active_signals.is_empty()
+    {
+        badge_str.push('\n');
+        badge_str.push_str(&seti_state.format_seti_summary());
+    }
+    if let Some(moon_state) = moons
+        && let Some(ecl) = moon_state.recent_eclipses.last()
+    {
+        use std::fmt::Write as _;
+        let _ = write!(
+            badge_str,
+            "\n🌑 Mutual Eclipse: {} → {} ({:.1}% dip @ {:.2} yr | Locks: {})",
+            ecl.occulter_name,
+            ecl.target_name,
+            ecl.eclipse_depth_frac * 100.0,
+            ecl.epoch_yr,
+            moon_state.resonance_locks.len()
+        );
+    }
+    (primary_str, spec_str, badge_str)
+}
+
+/// Synchronizes the Observatory drawer visibility, live readouts, and native 36-bin graphical charts.
 #[allow(
+    clippy::too_many_arguments,
     clippy::type_complexity,
-    reason = "Disjoint UI text queries for observatory panel light curve, spectrum, and badges"
+    reason = "Disjoint UI text and bar queries for observatory panel light curve, spectrum, and badges"
 )]
 pub fn update_observatory_panel_ui(
     observatory: Option<Res<ObservatoryState>>,
     seti: Option<Res<crate::simulation::seti::SetiScanState>>,
     moons: Option<Res<crate::simulation::tides::MoonSystemDynamicsState>>,
     hud_visibility: Res<HudVisibilityState>,
-    mut panel_query: Query<&mut Node, With<ObservatoryPanel>>,
+    mut panel_query: Query<
+        &mut Node,
+        (
+            With<ObservatoryPanel>,
+            Without<ObservatoryPrimaryBar>,
+            Without<ObservatorySpectrumBar>,
+        ),
+    >,
+    mut primary_bars: Query<
+        (&ObservatoryPrimaryBar, &mut Node, &mut BackgroundColor),
+        (Without<ObservatoryPanel>, Without<ObservatorySpectrumBar>),
+    >,
+    mut spectrum_bars: Query<
+        (&ObservatorySpectrumBar, &mut Node, &mut BackgroundColor),
+        (Without<ObservatoryPanel>, Without<ObservatoryPrimaryBar>),
+    >,
     mut lc_text: Query<
         &mut Text,
         (
@@ -556,58 +678,8 @@ pub fn update_observatory_panel_ui(
         return;
     };
 
-    let (primary_str, spec_str, mut badge_str) = match obs.view_mode {
-        ObservatoryViewMode::TransitAndSpectrum => {
-            let (sp, bd) = match &obs.inspected_spectrum {
-                Some(spec) => (
-                    format_transmission_spectrum_chart(spec),
-                    format_detected_species_badges(spec),
-                ),
-                None => (
-                    String::from(
-                        "Select any planet/moon or await transit to inspect 0.6–14 µm spectrum.",
-                    ),
-                    String::from("Detected Bands: —"),
-                ),
-            };
-            (format_light_curve_chart(obs), sp, bd)
-        }
-        ObservatoryViewMode::RadialVelocity => (
-            format_rv_chart(obs),
-            format_astrometry_readout(obs),
-            format_discovered_candidates_readout(obs),
-        ),
-        ObservatoryViewMode::Astrometry => (
-            format_astrometry_readout(obs),
-            format_rv_chart(obs),
-            format_discovered_candidates_readout(obs),
-        ),
-        ObservatoryViewMode::Discoveries => (
-            format_discovered_candidates_readout(obs),
-            obs.agenda.format_readout(),
-            format_rv_chart(obs),
-        ),
-    };
-    if let Some(seti_state) = seti.as_deref()
-        && !seti_state.active_signals.is_empty()
-    {
-        badge_str.push('\n');
-        badge_str.push_str(&seti_state.format_seti_summary());
-    }
-    if let Some(moon_state) = moons.as_deref()
-        && let Some(ecl) = moon_state.recent_eclipses.last()
-    {
-        use std::fmt::Write as _;
-        let _ = write!(
-            badge_str,
-            "\n🌑 Mutual Eclipse: {} → {} ({:.1}% dip @ {:.2} yr | Locks: {})",
-            ecl.occulter_name,
-            ecl.target_name,
-            ecl.eclipse_depth_frac * 100.0,
-            ecl.epoch_yr,
-            moon_state.resonance_locks.len()
-        );
-    }
+    let (primary_str, spec_str, badge_str) =
+        format_observatory_panel_sections(obs, seti.as_deref(), moons.as_deref());
     for mut t in lc_text.iter_mut() {
         if t.0 != primary_str {
             t.0.clone_from(&primary_str);
@@ -621,6 +693,38 @@ pub fn update_observatory_panel_ui(
     for mut t in badges_text.iter_mut() {
         if t.0 != badge_str {
             t.0.clone_from(&badge_str);
+        }
+    }
+
+    let (prim_h, prim_c) = sample_observatory_primary_bars(obs);
+    for (bar, mut node, mut bg) in &mut primary_bars {
+        let idx = bar.0 as usize;
+        let raw_h = prim_h.get(idx).copied().unwrap_or(0.06);
+        let safe_h = if raw_h.is_finite() { raw_h } else { 0.06 };
+        let target_h = Val::Px((safe_h * OBS_PLOT_HEIGHT_PX).clamp(2.5, OBS_PLOT_HEIGHT_PX));
+        if node.height != target_h {
+            node.height = target_h;
+        }
+        if let Some(&col) = prim_c.get(idx)
+            && bg.0 != col
+        {
+            bg.0 = col;
+        }
+    }
+
+    let (spec_h, spec_c) = sample_observatory_spectrum_bars(obs);
+    for (bar, mut node, mut bg) in &mut spectrum_bars {
+        let idx = bar.0 as usize;
+        let raw_h = spec_h.get(idx).copied().unwrap_or(0.06);
+        let safe_h = if raw_h.is_finite() { raw_h } else { 0.06 };
+        let target_h = Val::Px((safe_h * OBS_PLOT_HEIGHT_PX).clamp(2.5, OBS_PLOT_HEIGHT_PX));
+        if node.height != target_h {
+            node.height = target_h;
+        }
+        if let Some(&col) = spec_c.get(idx)
+            && bg.0 != col
+        {
+            bg.0 = col;
         }
     }
 }

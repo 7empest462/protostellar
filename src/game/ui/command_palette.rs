@@ -210,6 +210,11 @@ pub const COMMAND_PALETTE_ENTRIES: &[CommandPaletteEntry] = &[
         action: UiButtonAction::LoadScenarioBigBangCosmology,
     },
     CommandPaletteEntry {
+        label: "Scenario: First Galaxies (z = 6 -> 1 Protogalaxy Mergers)",
+        category: "Scenarios",
+        action: UiButtonAction::LoadScenarioFirstGalaxies,
+    },
+    CommandPaletteEntry {
         label: "Scenario: Globular Cluster Core Collapse",
         category: "Scenarios",
         action: UiButtonAction::LoadScenarioGlobularClusterCoreCollapse,

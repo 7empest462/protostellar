@@ -188,10 +188,10 @@ pub fn extract_gpu_sim_data(
         .next()
         .is_none_or(|v| *v != Visibility::Hidden);
     if scenario_state.as_ref().is_some_and(|s| {
+        use crate::simulation::scenarios::ScenarioPreset as P;
         matches!(
             s.current_preset,
-            crate::simulation::scenarios::ScenarioPreset::GalacticCollision
-                | crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+            P::GalacticCollision | P::BigBangCosmology | P::FirstGalaxies
         )
     }) {
         prev_state.prev_positions.clear();

@@ -213,20 +213,6 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             eff_profile = mix(core_profile, spiral_composite, t_spiral) * boundary_fade;
         }
 
-        // Live 96^3 GPU Eulerian fluid density & shock-heat sampling (zero CPU readback).
-        // `vol_sample.a` is 1.0 once the live GPU compute pack pass populates the 3D volume,
-        // and 0.0 before initialization so fallback stays seamless.
-        let uvw = clamp(
-            (sample_pos - neb.box_min) / max(neb.box_max - neb.box_min, vec3<f32>(1.0)),
-            vec3<f32>(0.0),
-            vec3<f32>(1.0),
-        );
-        let vol_sample = textureSampleLevel(density_volume, density_sampler, uvw, 0.0);
-        let live_active = clamp(vol_sample.a, 0.0, 1.0);
-        let live_rho = vol_sample.r * boundary_fade;
-        let live_shock_heat = vol_sample.g * boundary_fade;
-        let live_speed = vol_sample.b * boundary_fade;
-
         let is_cosmo = neb.cosmology_params.x > 0.5;
         let highlight_web = neb.cosmology_params.x > 1.5;
         let cosmo_tau = max(neb.cosmology_params.y, 0.0);
@@ -237,6 +223,25 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let exp_flash = clamp(neb.elapsed_years, 0.0, 1.0);
         let box_half = max(0.5 * (neb.box_max.x - neb.box_min.x), 1.0);
         let r_frac = r_core / box_half;
+
+        // Live 96^3 GPU Eulerian fluid density & shock-heat sampling (zero CPU readback).
+        // Skip in cosmology mode to save 24 3D texture fetches/px and prevent stale GMC leakage.
+        var live_active = 0.0;
+        var live_rho = 0.0;
+        var live_shock_heat = 0.0;
+        var live_speed = 0.0;
+        if (!is_cosmo) {
+            let uvw = clamp(
+                (sample_pos - neb.box_min) / max(neb.box_max - neb.box_min, vec3<f32>(1.0)),
+                vec3<f32>(0.0),
+                vec3<f32>(1.0),
+            );
+            let vol_sample = textureSampleLevel(density_volume, density_sampler, uvw, 0.0);
+            live_active = clamp(vol_sample.a, 0.0, 1.0);
+            live_rho = vol_sample.r * boundary_fade;
+            live_shock_heat = vol_sample.g * boundary_fade;
+            live_speed = vol_sample.b * boundary_fade;
+        }
 
         var density = 0.0;
         var fbm_turb = 0.5;
@@ -406,7 +411,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         }
         // Live GPU fluid thermal shock glow (supernova blast heating & dense collapsing Jeans cores)
         let shock_tint = mix(vec3<f32>(1.40, 0.55, 0.22), vec3<f32>(0.45, 0.95, 1.65), clamp(live_speed * 0.4, 0.0, 1.0));
-        let live_thermal_glow = shock_tint * live_shock_heat * live_active * 0.32;
+        let live_thermal_glow = select(shock_tint * live_shock_heat * live_active * 0.32, vec3<f32>(0.0), is_cosmo);
 
         let total_emission = ambient_gas + ambient_scatter + in_scatter * neb.scattering_albedo + cavity_glow + live_thermal_glow;
         accumulated_color = accumulated_color + transmittance * total_emission * (1.0 - step_transmittance);

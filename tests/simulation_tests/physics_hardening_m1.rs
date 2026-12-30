@@ -3,6 +3,7 @@
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use protostellar::rendering::effects::lagrange::compute_cr3bp_lagrange_points;
+use protostellar::simulation::accretion::events::MoonFormationEvent;
 use protostellar::simulation::accretion::gas::calculate_gas_capacity_limits;
 use protostellar::simulation::accretion::theia::{TheiaImpactState, update_theia_rendezvous};
 use protostellar::simulation::components::*;
@@ -312,6 +313,7 @@ fn test_m1_cr3bp_l3_position_and_theia_conservation() {
         manual_trigger_requested: true,
         ..default()
     });
+    app.add_message::<MoonFormationEvent>();
     app.insert_resource(SimTime {
         elapsed_years: 80.0,
         current_dt_yr: 0.01,

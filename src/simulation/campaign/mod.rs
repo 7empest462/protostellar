@@ -43,7 +43,9 @@ impl Plugin for CampaignPlugin {
                         ),
                     evaluate_campaign_objectives
                         .after(crate::simulation::physics::step_physics_simulation)
-                        .after(crate::simulation::thermodynamics::update_thermodynamics),
+                        .after(crate::simulation::thermodynamics::update_thermodynamics)
+                        .after(crate::simulation::accretion::process_roche_lobe_overflow)
+                        .after(crate::simulation::accretion::process_classical_novae),
                 ),
             );
     }

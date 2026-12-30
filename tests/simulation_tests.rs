@@ -136,6 +136,10 @@ mod orbits_and_effects;
 mod pds70_moon_factory;
 #[path = "simulation_tests/pebble_accretion.rs"]
 mod pebble_accretion;
+#[path = "simulation_tests/phase2_astrophysics.rs"]
+mod phase2_astrophysics;
+#[path = "simulation_tests/phase3_cinema_and_campaign.rs"]
+mod phase3_cinema_and_campaign;
 #[path = "simulation_tests/physics.rs"]
 mod physics;
 #[path = "simulation_tests/physics_dynamics.rs"]

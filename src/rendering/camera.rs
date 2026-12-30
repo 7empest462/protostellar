@@ -704,10 +704,17 @@ fn handle_surface_horizon_mode_camera_pause(
     }
 }
 
-fn update_adaptive_clip_planes(projection: &mut Projection, camera_radius: f32) {
+fn update_adaptive_clip_planes(
+    projection: &mut Projection,
+    camera_radius: f32,
+    opt_cosmo_state: Option<&crate::simulation::cosmology::CosmologyState>,
+) {
     if let Projection::Perspective(p) = projection {
+        let min_far = opt_cosmo_state
+            .filter(|c| c.active)
+            .map_or(2_000_000.0, |c| (c.universe_visual_radius * 4.0) as f32);
         let target_near = (camera_radius * 1e-4).clamp(1e-5, 1e13);
-        let target_far = (camera_radius * 50.0).max(2_000_000.0);
+        let target_far = (camera_radius * 50.0).max(min_far.max(2_000_000.0));
         if (p.near - target_near).abs() > p.near * 0.05 {
             p.near = target_near;
         }
@@ -752,9 +759,10 @@ pub fn update_pan_orbit_camera(
         Option<Res<bevy::input_focus::InputFocus>>,
         Query<(), With<bevy::text::EditableText>>,
     ),
-    (pinch_events, mut pinch_cursor): (
+    (pinch_events, mut pinch_cursor, opt_cosmo_state): (
         Option<Res<Messages<PinchGesture>>>,
         Local<bevy::ecs::message::MessageCursor<PinchGesture>>,
+        Option<Res<crate::simulation::cosmology::CosmologyState>>,
     ),
 ) {
     let Ok((camera_comp, mut camera, mut transform, global_transform, projection)) =
@@ -860,9 +868,8 @@ pub fn update_pan_orbit_camera(
     );
 
     let (eye_au, rot) = integrate_orbital_camera_pose(&mut camera, dt);
-    transform.translation = origin.to_render(eye_au);
-    transform.rotation = rot;
-    if let Some(mut projection) = projection {
-        update_adaptive_clip_planes(&mut projection, camera.radius);
+    (transform.translation, transform.rotation) = (origin.to_render(eye_au), rot);
+    if let Some(mut p) = projection {
+        update_adaptive_clip_planes(&mut p, camera.radius, opt_cosmo_state.as_deref());
     }
 }

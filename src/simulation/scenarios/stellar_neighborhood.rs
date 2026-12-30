@@ -204,7 +204,11 @@ pub fn update_stellar_neighborhood_system(
     if scenario_state.as_deref().is_some_and(|s| {
         matches!(
             s.current_preset,
-            super::ScenarioPreset::BigBangCosmology | super::ScenarioPreset::DegenerateBlackHoleEra
+            super::ScenarioPreset::BigBangCosmology
+                | super::ScenarioPreset::FirstGalaxies
+                | super::ScenarioPreset::GalacticCollision
+                | super::ScenarioPreset::GlobularClusterCoreCollapse
+                | super::ScenarioPreset::DegenerateBlackHoleEra
         )
     }) {
         return;

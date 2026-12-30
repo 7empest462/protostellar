@@ -343,7 +343,11 @@ fn should_skip_orbital_gizmos(
 ) -> bool {
     (player_state.overlay_mode == DiagnosticOverlayMode::Hidden && !has_supernova)
         || scenario_state.is_some_and(|s| {
-            s.current_preset == crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+            matches!(
+                s.current_preset,
+                crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+                    | crate::simulation::scenarios::ScenarioPreset::FirstGalaxies
+            )
         })
 }
 

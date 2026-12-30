@@ -418,9 +418,14 @@ pub fn dissipate_gas_disk(
         .as_ref()
         .is_some_and(|s| s.current_preset == ScenarioPreset::MolecularCloudCluster);
     let is_galaxy = disk_params.outer_radius_au >= 10_000.0
-        || scenario_state
-            .as_ref()
-            .is_some_and(|s| s.current_preset == ScenarioPreset::GalacticCollision);
+        || scenario_state.as_ref().is_some_and(|s| {
+            matches!(
+                s.current_preset,
+                ScenarioPreset::GalacticCollision
+                    | ScenarioPreset::BigBangCosmology
+                    | ScenarioPreset::FirstGalaxies
+            )
+        });
 
     if is_gmc {
         // Hide the 2D Keplerian particle swarm disk in the 3D Molecular Cloud scenario

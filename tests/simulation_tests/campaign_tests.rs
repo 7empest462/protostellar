@@ -714,7 +714,9 @@ fn test_hold_orbit_after_escape_burn_keeps_deep_space_position_without_snapping_
     use bevy::ecs::system::RunSystemOnce;
     use protostellar::game::ui::interactions::probe_controls::handle_probe_flight_action;
     use protostellar::game::ui::types::{SelectedWorldQuery, UiButtonAction};
-    use protostellar::simulation::accretion::{TheiaImpactState, update_theia_rendezvous};
+    use protostellar::simulation::accretion::{
+        MoonFormationEvent, TheiaImpactState, update_theia_rendezvous,
+    };
     use protostellar::simulation::probes::{FlightComputer, ProbeStatus, ProbesPlugin};
     use protostellar::simulation::scenarios::{ActiveScenarioState, ScenarioPreset};
 
@@ -727,6 +729,7 @@ fn test_hold_orbit_after_escape_burn_keeps_deep_space_position_without_snapping_
         .init_resource::<PlayerInteractionState>()
         .init_resource::<ScienceData>()
         .init_resource::<TheiaImpactState>()
+        .add_message::<MoonFormationEvent>()
         .insert_resource(ActiveScenarioState {
             current_preset: ScenarioPreset::SolarNebulaMmsn,
             ..Default::default()

@@ -315,7 +315,34 @@ fn spawn_virialized_halos_and_update_census(
     let z = state.redshift;
     let a = state.scale_factor;
 
-    // Evaluate local Lyman-Werner J_21 before spawning newly virialized DCBH candidates
+    for node in &mut state.halos {
+        if node.has_spawned
+            || node.seed_channel == SmhbSeedChannel::LymanWernerDirectCollapse
+            || !is_halo_virialized(node, a, z, config)
+        {
+            continue;
+        }
+
+        let ent = spawn_cosmology_node_entity(
+            commands,
+            node,
+            node.seed_channel,
+            z,
+            state.universe_visual_radius,
+        );
+        let host_pos = halo_render_position(node, state.universe_visual_radius);
+        spawn_protogalactic_orbit_stars(commands, node.node_id, host_pos, node.seed_channel);
+        node.entity = Some(ent);
+        node.has_spawned = true;
+
+        match node.seed_channel {
+            SmhbSeedChannel::PrimordialBlackHole => state.pbh_count += 1,
+            SmhbSeedChannel::PopIIILightSeed => state.pop3_count += 1,
+            SmhbSeedChannel::ClusterRunawayMedium => state.medium_seed_bh_count += 1,
+            SmhbSeedChannel::LymanWernerDirectCollapse => {}
+        }
+    }
+
     let j21_values: Vec<f64> = state
         .halos
         .iter()
@@ -324,15 +351,10 @@ fn spawn_virialized_halos_and_update_census(
 
     for (i, node) in state.halos.iter_mut().enumerate() {
         node.lyman_werner_j21 = j21_values.get(i).copied().unwrap_or(0.0);
-        if node.has_spawned {
-            continue;
-        }
-        if !is_halo_virialized(node, a, z, config) {
+        if node.has_spawned || !is_halo_virialized(node, a, z, config) {
             continue;
         }
 
-        // A Heavy DCBH candidate requires J_21 >= J_crit (Lyman-Werner H2 suppression);
-        // if Lyman-Werner efficiency is turned down/off, the halo fragments into a Cluster Medium seed instead.
         let effective_channel = if node.seed_channel == SmhbSeedChannel::LymanWernerDirectCollapse
             && node.lyman_werner_j21 < LYMAN_WERNER_J21_CRIT
         {
@@ -625,5 +647,70 @@ pub fn handle_zoom_into_lrd_system(
             ev.birth_redshift, ev.bh_mass_solar
         );
         t.timer = 4.5;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spawn_test_halos(
+        mut commands: Commands,
+        mut state: ResMut<CosmologyState>,
+        config: Res<CosmologyConfig>,
+    ) {
+        spawn_virialized_halos_and_update_census(&mut commands, &mut state, &config);
+    }
+
+    #[test]
+    fn virialized_pop_iii_source_illuminates_same_epoch_direct_collapse_halo() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<CosmologyState>()
+            .init_resource::<CosmologyConfig>()
+            .add_systems(Update, spawn_test_halos);
+
+        let mut config = app.world_mut().resource_mut::<CosmologyConfig>();
+        config.lyman_werner_efficiency = 5.0;
+
+        let mut state = app.world_mut().resource_mut::<CosmologyState>();
+        state.scale_factor = 1.0;
+        state.redshift = 0.0;
+        state.halos = vec![
+            CosmologyHaloNode {
+                node_id: 0,
+                comoving_pos: DVec3::ZERO,
+                sigma_peak: 5.0,
+                collapse_redshift: 0.0,
+                host_halo_mass_solar: 1.0e8,
+                seed_channel: SmhbSeedChannel::PopIIILightSeed,
+                lyman_werner_j21: 0.0,
+                has_spawned: false,
+                has_collapsed_to_bh: false,
+                entity: None,
+            },
+            CosmologyHaloNode {
+                node_id: 1,
+                comoving_pos: DVec3::ZERO,
+                sigma_peak: 5.0,
+                collapse_redshift: 0.0,
+                host_halo_mass_solar: 1.0e8,
+                seed_channel: SmhbSeedChannel::LymanWernerDirectCollapse,
+                lyman_werner_j21: 0.0,
+                has_spawned: false,
+                has_collapsed_to_bh: false,
+                entity: None,
+            },
+        ];
+
+        app.update();
+
+        let state = app.world().resource::<CosmologyState>();
+        assert_eq!(state.lrd_count, 1);
+        assert!(state.halos[1].lyman_werner_j21 >= LYMAN_WERNER_J21_CRIT);
+        assert_eq!(
+            state.halos[1].seed_channel,
+            SmhbSeedChannel::LymanWernerDirectCollapse
+        );
     }
 }

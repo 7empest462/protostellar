@@ -223,10 +223,11 @@ fn apply_gas_accretion_to_body(
         );
     }
 
-    let updated_type = if body.body_type == BodyType::BlackHole {
-        BodyType::BlackHole
-    } else if body.body_type == BodyType::Moon {
-        BodyType::Moon
+    let updated_type = if matches!(
+        body.body_type,
+        BodyType::BlackHole | BodyType::Moon | BodyType::QuasiStar
+    ) {
+        body.body_type
     } else {
         classify_body_by_mass_and_comp(new_mass, comp, false)
     };
@@ -234,6 +235,8 @@ fn apply_gas_accretion_to_body(
 
     let new_radius = if updated_type == BodyType::BlackHole {
         (1.97e-8 * new_mass).max(1e-6)
+    } else if updated_type == BodyType::QuasiStar {
+        old_radius
     } else if new_mass >= 0.08 {
         (0.00465 * (new_mass / 1.0).powf(0.8)).clamp(0.003, 10.0)
     } else {
@@ -246,7 +249,7 @@ fn apply_gas_accretion_to_body(
 
     update_gas_accretion_body_name(body, prev_type, updated_type, new_mass, r_au);
 
-    if updated_type != BodyType::BlackHole
+    if !matches!(updated_type, BodyType::BlackHole | BodyType::QuasiStar)
         && let Some(temp) = opt_temp
     {
         update_stellar_surface_temp(&mut temp.0, new_mass);
@@ -836,8 +839,9 @@ pub fn update_black_hole_star_dynamics(
         {
             let rel_pos = sat_pos.0 - qs_pos.0;
             let dist = rel_pos.length();
+            let is_black_hole = sat_body.body_type == BodyType::BlackHole;
 
-            if dist < cocoon_r && !state.is_blown_out {
+            if !is_black_hole && dist < cocoon_r && !state.is_blown_out {
                 // Exponential aerodynamic drag strictly damps speed without reversing velocity at large dt
                 let drag_rate = 0.08 * (1.0 - dist / cocoon_r).powf(1.5);
                 sat_vel.0 *= (-drag_rate * dt).exp();
@@ -846,7 +850,7 @@ pub fn update_black_hole_star_dynamics(
             let m_ratio = (bh_m / sat_m.0.max(0.01)).cbrt();
             let r_tidal = (sat_rad.0.max(0.0) * m_ratio).min(5.0);
 
-            if dist < r_tidal {
+            if !is_black_hole && dist < r_tidal {
                 if let Some(events) = tde_events.as_mut() {
                     events.write(super::events::TidalDisruptionEvent {
                         bh_entity: qs_ent,
@@ -887,3 +891,95 @@ pub fn update_black_hole_star_dynamics(
 }
 
 pub use super::gmc::gmc_cluster_gas_accretion;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::simulation::accretion::events::TidalDisruptionEvent;
+
+    #[test]
+    fn gas_accretion_does_not_classify_quasi_star_as_black_hole() {
+        let mut mass = Mass(100_000.0);
+        let mut radius = Radius(60.0);
+        let mut composition = Composition::pure_hydrogen();
+        let mut body = CelestialBody {
+            name: "JWST Little Red Dot".to_string(),
+            body_type: BodyType::QuasiStar,
+        };
+
+        apply_gas_accretion_to_body(
+            1.0,
+            1_000.0,
+            false,
+            0.0,
+            &mut mass,
+            &mut radius,
+            &mut composition,
+            &mut body,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+
+        assert_eq!(body.body_type, BodyType::QuasiStar);
+        assert_eq!(radius.0, 60.0);
+    }
+
+    #[test]
+    fn black_hole_satellite_is_not_dragged_or_disrupted_by_quasi_star_cocoon() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<TimeWarp>()
+            .init_resource::<SimTime>()
+            .add_message::<TidalDisruptionEvent>()
+            .add_systems(Update, update_black_hole_star_dynamics);
+        app.world_mut().resource_mut::<TimeWarp>().is_paused = false;
+        app.world_mut().resource_mut::<SimTime>().current_dt_yr = 1.0;
+
+        app.world_mut().spawn((
+            CelestialBody {
+                name: "Quasi-star cocoon".to_string(),
+                body_type: BodyType::QuasiStar,
+            },
+            BlackHoleStarState {
+                black_hole_mass_solar: 100_000.0,
+                cocoon_mass_solar: 100.0,
+                cocoon_radius_au: 60.0,
+                ..default()
+            },
+            Mass(100_100.0),
+            Radius(60.0),
+            SimPosition(DVec3::ZERO),
+            SimVelocity(DVec3::ZERO),
+        ));
+        let black_hole = app
+            .world_mut()
+            .spawn((
+                CelestialBody {
+                    name: "Orbiting black hole".to_string(),
+                    body_type: BodyType::BlackHole,
+                },
+                Mass(10.0),
+                Radius(1.974e-7),
+                SimPosition(DVec3::new(0.001, 0.0, 0.0)),
+                SimVelocity(DVec3::Z),
+            ))
+            .id();
+
+        app.update();
+
+        assert!(app.world().get_entity(black_hole).is_ok());
+        assert_eq!(
+            app.world().get::<SimVelocity>(black_hole).unwrap().0,
+            DVec3::Z
+        );
+        assert!(
+            app.world()
+                .resource::<Messages<TidalDisruptionEvent>>()
+                .is_empty()
+        );
+    }
+}

@@ -190,6 +190,7 @@ fn setup_planet_nine_test_world() -> (App, Entity, Entity, Entity) {
         .init_resource::<SimTime>()
         .init_resource::<DiskParameters>()
         .init_resource::<TheiaImpactState>()
+        .add_message::<MoonFormationEvent>()
         .add_systems(Update, update_theia_rendezvous);
 
     // 1. Central Star
@@ -582,6 +583,7 @@ fn test_theia_intercept_with_full_solar_system_selects_earth_not_venus_or_embryo
         .init_resource::<SimTime>()
         .init_resource::<DiskParameters>()
         .init_resource::<TheiaImpactState>()
+        .add_message::<MoonFormationEvent>()
         .add_systems(Update, update_theia_rendezvous);
 
     let FullSolarSystemEntities {

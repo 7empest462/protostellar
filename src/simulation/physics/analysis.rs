@@ -38,6 +38,7 @@ struct PhysicsSystemRegime {
     star_pos: DVec3,
     is_little_red_dot: bool,
     is_compact_system: bool,
+    is_first_galaxies: bool,
     is_gmc_cluster: bool,
     gmc_central_index: Option<usize>,
     is_galaxy_collision: bool,
@@ -68,23 +69,26 @@ fn classify_physics_system(
     });
     let is_globular = scenario_state
         .is_some_and(|s| s.current_preset == ScenarioPreset::GlobularClusterCoreCollapse);
+    let is_first_galaxies =
+        scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::FirstGalaxies);
     let is_unpinned_inertial =
-        is_galaxy_collision || is_cosmology || is_globular || has_shkadov_star;
+        is_galaxy_collision || is_cosmology || is_globular || is_first_galaxies || has_shkadov_star;
     let central_idx = body_data.iter().position(|b| b.is_central_star);
     let star_index = if is_unpinned_inertial || is_gmc_cluster {
         None
     } else {
         central_idx
     };
-    let star_prop_idx = if is_galaxy_collision || is_gmc_cluster || is_cosmology {
-        None
-    } else {
-        central_idx
-    };
+    let star_prop_idx =
+        if is_galaxy_collision || is_gmc_cluster || is_cosmology || is_first_galaxies {
+            None
+        } else {
+            central_idx
+        };
     let (star_mass, star_pos, is_central_quasi) = central_star_properties(
         body_data,
         star_prop_idx,
-        is_gmc_cluster || is_galaxy_collision || is_cosmology,
+        is_gmc_cluster || is_galaxy_collision || is_cosmology || is_first_galaxies,
     );
     let has_black_hole = body_data.iter().any(|b| b.body_type == BodyType::BlackHole);
     let is_little_red_dot = !is_gmc_cluster
@@ -94,13 +98,15 @@ fn classify_physics_system(
             || is_central_quasi);
     let is_compact_system = (star_mass < 0.25 && disk_params.outer_radius_au < 1.0)
         || scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::Trappist1System);
-    let is_smbh = !is_gmc_cluster && !is_galaxy_collision && star_mass > 100_000.0;
+    let is_smbh =
+        !is_gmc_cluster && !is_galaxy_collision && !is_first_galaxies && star_mass > 100_000.0;
     PhysicsSystemRegime {
         star_index,
         star_mass,
         star_pos,
         is_little_red_dot,
         is_compact_system,
+        is_first_galaxies,
         is_gmc_cluster,
         gmc_central_index,
         is_galaxy_collision,
@@ -135,7 +141,7 @@ fn physics_step_budget(
     config: &SimulationConfig,
     dt: f64,
 ) -> PhysicsStepBudget {
-    let max_substeps = if regime.is_galaxy_collision {
+    let max_substeps = if regime.is_galaxy_collision || regime.is_first_galaxies {
         64
     } else if regime.is_gmc_cluster {
         config.max_substeps_per_frame.clamp(1, 64)
@@ -150,7 +156,7 @@ fn physics_step_budget(
     } else {
         config.max_substeps_per_frame
     };
-    let effective_dt = if regime.is_galaxy_collision {
+    let effective_dt = if regime.is_galaxy_collision || regime.is_first_galaxies {
         0.25
     } else if regime.is_gmc_cluster {
         0.08
@@ -177,7 +183,7 @@ fn safe_physics_target_dt(
     time_warp_multiplier: f64,
     dyn_limit: Option<f64>,
 ) -> f64 {
-    if regime.is_galaxy_collision {
+    if regime.is_galaxy_collision || regime.is_first_galaxies {
         target_dt.min(10.0)
     } else if regime.is_gmc_cluster {
         target_dt.min(budget.max_substeps as f64 * budget.effective_dt)
@@ -198,12 +204,13 @@ fn physics_substep_parameters(
     regime: &PhysicsSystemRegime,
     budget: &PhysicsStepBudget,
 ) -> (usize, f64) {
-    let step_dt = if regime.is_galaxy_collision || regime.is_gmc_cluster {
-        budget.effective_dt
-    } else {
-        dyn_limit.map_or(budget.effective_dt, |cap| budget.effective_dt.min(cap))
-    }
-    .max(1e-12);
+    let step_dt =
+        if regime.is_galaxy_collision || regime.is_first_galaxies || regime.is_gmc_cluster {
+            budget.effective_dt
+        } else {
+            dyn_limit.map_or(budget.effective_dt, |cap| budget.effective_dt.min(cap))
+        }
+        .max(1e-12);
     let n_substeps = ((target_dt / step_dt).ceil() as usize).clamp(1, budget.max_substeps);
     (n_substeps, target_dt / n_substeps as f64)
 }
@@ -274,5 +281,69 @@ pub(super) fn analyze_physics_system(
         is_unpinned_inertial: regime.is_unpinned_inertial,
         n_substeps,
         sub_dt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_galaxies_uses_an_unpinned_protogalactic_physics_regime() {
+        let body = PhysicsBodyEntry {
+            entity: Entity::PLACEHOLDER,
+            mass: 6.5e6,
+            pos: DVec3::ZERO,
+            vel: DVec3::ZERO,
+            acc: DVec3::ZERO,
+            radius: 36.0,
+            body_type: BodyType::QuasiStar,
+            satellite: None,
+            is_central_star: true,
+            role_flags: 0,
+        };
+        let scenario = ActiveScenarioState {
+            current_preset: ScenarioPreset::FirstGalaxies,
+            ..default()
+        };
+        let regime = classify_physics_system(
+            std::slice::from_ref(&body),
+            Some(&scenario),
+            &DiskParameters {
+                outer_radius_au: 6_000.0,
+                ..default()
+            },
+            false,
+        );
+
+        assert!(regime.is_unpinned_inertial);
+        assert!(!regime.is_smbh);
+        assert!(regime.is_first_galaxies);
+        let budget = physics_step_budget(
+            std::slice::from_ref(&body),
+            &regime,
+            &SimulationConfig::default(),
+            1.0,
+        );
+        assert_eq!(budget.max_substeps, 64);
+        assert_eq!(budget.effective_dt, 0.25);
+    }
+
+    #[test]
+    fn first_galaxies_uses_protogalactic_softening() {
+        let scenario = ActiveScenarioState {
+            current_preset: ScenarioPreset::FirstGalaxies,
+            ..default()
+        };
+        let softening = super::super::compute_effective_softening_au(
+            Some(&scenario),
+            &DiskParameters {
+                outer_radius_au: 6_000.0,
+                ..default()
+            },
+            &SimulationConfig::default(),
+        );
+
+        assert!(softening >= 20.0);
     }
 }

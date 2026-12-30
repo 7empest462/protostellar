@@ -146,6 +146,11 @@ fn scenario_preset_from_action(
             "💥 Loaded Scenario: Big Bang, Inflation & Early SMBH / JWST Little Red Dot Genesis (93 Gly Observable Universe)",
             6.0,
         ),
+        UiButtonAction::LoadScenarioFirstGalaxies => (
+            ScenarioPreset::FirstGalaxies,
+            "🌌 Loaded Scenario: First Galaxies (z = 6 → 1) — Merging Quasar/LRD Nuclei & Starburst Disks",
+            6.0,
+        ),
         UiButtonAction::LoadScenarioGlobularClusterCoreCollapse => (
             ScenarioPreset::GlobularClusterCoreCollapse,
             "🌟 Loaded Scenario: Globular Cluster Core Collapse (64-Body 3D Gravothermal Catastrophe & IMBH Growth)",

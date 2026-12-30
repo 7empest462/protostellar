@@ -114,6 +114,7 @@ impl UiButtonAction {
                 "Load Neutron Star–Black Hole Merger: Relativistic inspiral with gravitational-wave chirp and kilonova ejecta."
             }
             UiButtonAction::LoadScenarioBigBangCosmology
+            | UiButtonAction::LoadScenarioFirstGalaxies
             | UiButtonAction::LoadScenarioGlobularClusterCoreCollapse
             | UiButtonAction::LoadScenarioDegenerateBlackHoleEra => {
                 return extra_cosmic_scenario_tooltip(self);
@@ -839,6 +840,9 @@ fn extra_cosmic_scenario_tooltip(action: &UiButtonAction) -> Option<&'static str
         UiButtonAction::LoadScenarioBigBangCosmology => {
             "Load Big Bang & Inflation: 93 Gly ΛCDM Observable Universe from 10⁻³⁶ s through BBN, CMB Recombination, 3D Cosmic Web, and JWST Little Red Dots."
         }
+        UiButtonAction::LoadScenarioFirstGalaxies => {
+            "Load First Galaxies (z = 6 → 1): Three merging protogalactic SMBH & Little Red Dot quasar nuclei with rotating starburst disks and relativistic jets."
+        }
         UiButtonAction::LoadScenarioGlobularClusterCoreCollapse => {
             "Load Globular Cluster Core Collapse: 64-body 3D Plummer cluster with mass segregation, blue straggler mergers, runaway ejections, and central IMBH growth."
         }
@@ -923,6 +927,21 @@ fn sandbox_and_catalog_tooltip(action: &UiButtonAction) -> Option<&'static str> 
         }
         UiButtonAction::PhotoModeCaptureCleanPng => {
             "Hide the Photo Bar and save a clean, HUD-free PNG screenshot to your exports/captures folder."
+        }
+        UiButtonAction::CinemaSplineAddKeyframe => {
+            "Capture the current camera angle, zoom, and FOV as a Catmull-Rom Cinema Spline keyframe."
+        }
+        UiButtonAction::CinemaSplineTogglePlay => {
+            "Play or stop smooth Catmull-Rom fly-through playback across your recorded Cinema Spline keyframes."
+        }
+        UiButtonAction::CinemaSplineToggleLoop => {
+            "Toggle continuous looping for Cinema Mode camera spline playback."
+        }
+        UiButtonAction::CinemaSplineShowcasePreset => {
+            "Auto-generate and play a dramatic 4-keyframe orbital zoom showcase reveal around the current target."
+        }
+        UiButtonAction::CinemaSplineClear => {
+            "Clear all recorded Cinema Mode camera spline keyframes."
         }
         UiButtonAction::DismissOnboarding => {
             "Dismiss the First-Launch Onboarding checklist (you can replay it anytime from Settings)."

@@ -731,6 +731,7 @@ pub enum UiButtonAction {
     LoadScenarioBinaryWhiteDwarfTypeIa,
     LoadScenarioNeutronStarBlackHoleMerger,
     LoadScenarioBigBangCosmology,
+    LoadScenarioFirstGalaxies,
     LoadScenarioGlobularClusterCoreCollapse,
     LoadScenarioDegenerateBlackHoleEra,
     // JWST Little Red Dot / Quasi-Star Experiments
@@ -846,6 +847,16 @@ pub enum UiButtonAction {
     PhotoModeToggleCollapse,
     /// Stage 3: Capture a clean HUD-free PNG screenshot to the OS exports folder.
     PhotoModeCaptureCleanPng,
+    /// v1.2.0: Add current camera pose as a Cinema Mode spline keyframe.
+    CinemaSplineAddKeyframe,
+    /// v1.2.0: Start or stop smooth Catmull-Rom Cinema Mode spline playback.
+    CinemaSplineTogglePlay,
+    /// v1.2.0: Toggle Cinema Mode spline looping.
+    CinemaSplineToggleLoop,
+    /// v1.2.0: Generate & play a 4-keyframe cinematic showcase orbit around the active target.
+    CinemaSplineShowcasePreset,
+    /// v1.2.0: Clear all recorded Cinema Mode spline keyframes.
+    CinemaSplineClear,
     /// Stage 3: Dismiss the First-Launch Onboarding checklist card.
     DismissOnboarding,
     /// Stage 3: Replay the 5-step First-Launch Onboarding checklist from Settings.

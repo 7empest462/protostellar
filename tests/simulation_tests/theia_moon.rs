@@ -19,6 +19,7 @@ fn setup_theia_precision_test_app() -> (App, Entity, Entity) {
         .init_resource::<SimTime>()
         .init_resource::<DiskParameters>()
         .init_resource::<TheiaImpactState>()
+        .add_message::<MoonFormationEvent>()
         .add_systems(Update, update_theia_rendezvous);
 
     // Spawn central star
@@ -202,6 +203,7 @@ fn test_theia_on_demand_trigger_and_auto_spawn() {
         .init_resource::<SimTime>()
         .init_resource::<DiskParameters>()
         .init_resource::<TheiaImpactState>()
+        .add_message::<MoonFormationEvent>()
         .add_systems(Update, update_theia_rendezvous);
 
     // Spawn central star
@@ -255,6 +257,7 @@ fn test_distant_theia_at_156_au_recovers_and_forms_moon() {
         .init_resource::<SimTime>()
         .init_resource::<DiskParameters>()
         .init_resource::<TheiaImpactState>()
+        .add_message::<MoonFormationEvent>()
         .add_systems(Update, update_theia_rendezvous);
 
     // Spawn central star
@@ -638,6 +641,7 @@ fn test_trappist_scenario_does_not_auto_spawn_proto_earth_or_theia() {
             ..default()
         })
         .init_resource::<TheiaImpactState>()
+        .add_message::<MoonFormationEvent>()
         .add_systems(
             Update,
             (auto_spawn_delayed_proto_earth, update_theia_rendezvous),

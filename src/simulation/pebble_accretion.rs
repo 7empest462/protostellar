@@ -269,6 +269,7 @@ pub fn apply_pebble_accretion(
                     | ScenarioPreset::GalacticCollision
                     | ScenarioPreset::TidalDisruptionEvent
                     | ScenarioPreset::BigBangCosmology
+                    | ScenarioPreset::FirstGalaxies
                     | ScenarioPreset::GlobularClusterCoreCollapse
                     | ScenarioPreset::DegenerateBlackHoleEra
             )
@@ -671,6 +672,7 @@ pub fn spawn_streaming_instability_minor_bodies(
                     | ScenarioPreset::TidalDisruptionEvent
                     | ScenarioPreset::Pds70MoonFactory
                     | ScenarioPreset::BigBangCosmology
+                    | ScenarioPreset::FirstGalaxies
                     | ScenarioPreset::GlobularClusterCoreCollapse
                     | ScenarioPreset::DegenerateBlackHoleEra
             )

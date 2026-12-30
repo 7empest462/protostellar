@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::types::*;
 
-pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 24] = [
+pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 25] = [
     (
         UiButtonAction::LoadScenarioSolar,
         "Solar System [F1]",
@@ -158,6 +158,13 @@ pub const SCENARIOS: [(UiButtonAction, &str, &str, Color, Color); 24] = [
         "93 Gly ΛCDM Observable Universe from Inflation (10⁻³⁶ s), BBN & Recombination (CMB) to 3D Cosmic Web, early SMBHs & JWST Little Red Dots.",
         Color::srgba(0.24, 0.08, 0.14, 0.92),
         Color::srgb(1.00, 0.52, 0.36),
+    ),
+    (
+        UiButtonAction::LoadScenarioFirstGalaxies,
+        "First Galaxies (z = 6 → 1)",
+        "Three merging protogalactic SMBH & Little Red Dot quasar nuclei with rotating starburst disks, tidal bridges & active relativistic jets.",
+        Color::srgba(0.18, 0.08, 0.28, 0.92),
+        Color::srgb(0.92, 0.54, 1.00),
     ),
     (
         UiButtonAction::LoadScenarioGlobularClusterCoreCollapse,

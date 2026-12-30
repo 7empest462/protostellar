@@ -619,6 +619,9 @@ fn compute_effective_softening_au(
     {
         return 12.0;
     }
+    if scenario_state.is_some_and(|s| s.current_preset == ScenarioPreset::FirstGalaxies) {
+        return 50.0;
+    }
     let is_compact_system = scenario_state
         .is_some_and(|s| s.current_preset == ScenarioPreset::Trappist1System)
         || (disk_params.central_star_mass < 0.25 && disk_params.outer_radius_au < 1.0);

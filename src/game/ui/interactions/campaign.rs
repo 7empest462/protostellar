@@ -79,7 +79,7 @@ pub fn handle_campaign_action(
         UiButtonAction::AbandonCampaignMission => {
             if let Some(camp_state) = opt_campaign_state {
                 camp_state.active_mission = None;
-                camp_state.status = crate::simulation::campaign::MissionStatus::InProgress;
+                camp_state.status = crate::simulation::campaign::MissionStatus::NotStarted;
                 camp_state.objectives.clear();
                 toast.message = "🛑 Campaign mission aborted. Returned to sandbox.".to_string();
                 toast.timer = 3.0;

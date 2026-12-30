@@ -258,6 +258,7 @@ fn locate_or_spawn_theia(
 fn resolve_giant_impact_moon(
     commands: &mut Commands,
     theia_state: &mut TheiaImpactState,
+    moon_events: &mut MessageWriter<crate::simulation::accretion::MoonFormationEvent>,
     toast: &mut Option<ResMut<NotificationToast>>,
     earth_ent: Entity,
     theia_ent: Entity,
@@ -341,6 +342,14 @@ fn resolve_giant_impact_moon(
             theia.4.0,
         );
     }
+
+    moon_events.write(crate::simulation::accretion::MoonFormationEvent {
+        parent_entity: earth_ent,
+        moon_entity: theia_ent,
+        moon_mass,
+        orbital_radius_au: orbit_dist_au,
+        orbital_period_years: p_moon_yr,
+    });
 
     let initial_true_anomaly = rel_dir.z.atan2(rel_dir.x).rem_euclid(2.0 * PI);
     if let Ok(mut cmd) = commands.get_entity(theia_ent) {
@@ -465,6 +474,7 @@ pub fn update_theia_rendezvous(
     mut theia_state: ResMut<TheiaImpactState>,
     scenario_state: Option<Res<ActiveScenarioState>>,
     campaign_state: Option<Res<crate::simulation::campaign::CampaignState>>,
+    mut moon_events: MessageWriter<crate::simulation::accretion::MoonFormationEvent>,
     star_query: Query<(&SimPosition, &Mass), With<CentralStar>>,
     mut bodies_query: TheiaBodiesQuery,
     mut toast: Option<ResMut<NotificationToast>>,
@@ -477,7 +487,14 @@ pub fn update_theia_rendezvous(
         return;
     }
 
-    if !theia_state.manual_trigger_requested {
+    let is_synestia_mission = campaign_state.as_ref().is_some_and(|campaign| {
+        campaign.active_mission
+            == Some(crate::simulation::campaign::CampaignMissionId::SynestiaForge)
+    });
+    if !theia_state.manual_trigger_requested
+        && !theia_state.intercept_active
+        && !is_synestia_mission
+    {
         if campaign_state
             .as_ref()
             .is_some_and(|c| c.active_mission.is_some())
@@ -571,6 +588,7 @@ pub fn update_theia_rendezvous(
         resolve_giant_impact_moon(
             &mut commands,
             &mut theia_state,
+            &mut moon_events,
             &mut toast,
             earth_ent,
             theia_ent,

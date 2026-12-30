@@ -57,7 +57,9 @@ fn init_game_resources(app: &mut App) {
         .init_resource::<crate::game::ui::command_palette::CommandPaletteState>()
         .init_resource::<crate::game::ui::command_palette::ScenarioTransitionFade>()
         .init_resource::<crate::game::ui::photo_mode::PhotoModeState>()
+        .init_resource::<crate::rendering::camera_spline::CameraSplineState>()
         .init_resource::<crate::game::ui::onboarding::FirstLaunchOnboardingState>()
+        .init_resource::<crate::game::ui::cosmology_diagnostics::CosmologyDiagnosticMode>()
         .add_message::<crate::rendering::capture::TriggerPublicationCaptureEvent>()
         .add_message::<crate::rendering::capture::ToggleSequenceRecordingEvent>();
 }
@@ -184,7 +186,11 @@ impl Plugin for GamePlugin {
                     crate::game::ui::almanac_panel::update_almanac_panel_ui
                         .after(crate::game::ui::almanac_panel::handle_almanac_panel_interactions_system),
                     crate::game::ui::photo_mode::sync_photo_mode_camera_and_bar_system
-                        .after(crate::rendering::post_processing::update_adaptive_exposure_and_bloom),
+                        .after(crate::rendering::camera_spline::update_camera_spline_playback_system)
+                        .before(crate::rendering::camera::update_pan_orbit_camera),
+                    crate::rendering::camera_spline::update_camera_spline_playback_system
+                        .after(handle_ui_button_interactions)
+                        .before(crate::rendering::camera::update_pan_orbit_camera),
                     crate::game::ui::onboarding::update_first_launch_onboarding_system,
                     crate::game::ui::active_tool_banner::update_active_tool_banner_system,
                     crate::game::ui::offscreen_target_indicator::update_offscreen_target_indicator_system,
@@ -198,8 +204,11 @@ impl Plugin for GamePlugin {
                 (
                     crate::game::ui::cosmology_panel::append_special_scenario_hud_telemetry
                         .after(crate::game::ui::update::update_hud),
+                    crate::game::ui::cosmology_diagnostics::handle_cosmology_diagnostics_interactions_system
+                        .after(handle_ui_button_interactions),
                     crate::game::ui::cosmology_diagnostics::update_cosmology_diagnostics_plot_system
-                        .after(crate::game::ui::cosmology_panel::handle_cosmology_panel_interactions_system),
+                        .after(crate::game::ui::cosmology_panel::handle_cosmology_panel_interactions_system)
+                        .after(crate::game::ui::cosmology_diagnostics::handle_cosmology_diagnostics_interactions_system),
                 ),
             );
     }

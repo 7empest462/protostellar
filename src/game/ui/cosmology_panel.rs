@@ -5,8 +5,7 @@
 //! and 3-pathway SMBH seed census), provides 7 one-click epoch jump pills, live cosmological
 //! parameter controls, and a one-click **"🔭 Zoom Into Little Red Dot"** system handoff.
 
-use std::fmt::Write;
-
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -22,8 +21,8 @@ use crate::simulation::components::{
 };
 use crate::simulation::cosmology::{
     CosmologicalSeedTelemetry, CosmologyConfig, CosmologyEpoch, CosmologyJumpEpochEvent,
-    CosmologyState, RecombinationHistory, SmhbSeedChannel, ZoomIntoLittleRedDotEvent,
-    compute_bbn_abundances, rebuild_cosmology_field, sync_friedmann_state_from_clock,
+    CosmologyState, ProtogalacticOrbitStar, RecombinationHistory, SmhbSeedChannel,
+    ZoomIntoLittleRedDotEvent, rebuild_cosmology_field, sync_friedmann_state_from_clock,
     sync_thermal_history_state,
 };
 use crate::simulation::resources::PlayerInteractionState;
@@ -51,6 +50,7 @@ pub enum CosmologyParamButton {
     ReionizationWidth(f64),
     ResetPlanck,
     ToggleCosmicWeb,
+    ToggleCmbMap,
     ZoomLittleRedDot,
 }
 
@@ -61,158 +61,51 @@ pub struct CosmologyParamReadout(pub u8);
 pub struct CosmologyWebToggleText;
 
 #[derive(Component, Clone, Copy)]
+pub struct CosmologyCmbToggleText;
+
+#[derive(Component, Clone, Copy)]
 pub struct CosmologyPoiButton(pub u8);
 
 #[derive(Component, Clone, Copy)]
 pub struct CosmologyPoiText(pub u8);
 
-/// Formats cosmic proper time cleanly across all 53 orders of magnitude ($10^{-36}\text{ s} \to \text{Gyr}$).
-#[must_use]
-pub fn format_cosmic_time(log10_sec: f64, years: f64) -> String {
-    if log10_sec < -2.0 {
-        format!("10^{log10_sec:.1} s")
-    } else if log10_sec < 2.0 {
-        format!("{:.2} s", 10.0_f64.powf(log10_sec))
-    } else if log10_sec < 3.8 {
-        format!("{:.1} min", 10.0_f64.powf(log10_sec) / 60.0)
-    } else if years < 1_000.0 {
-        format!("{years:.1} yr")
-    } else if years < 1.0e6 {
-        format!("{:.1} kyr", years / 1_000.0)
-    } else if years < 1.0e9 {
-        format!("{:.1} Myr", years / 1.0e6)
-    } else {
-        format!("{:.2} Gyr", years / 1.0e9)
-    }
-}
+pub use super::cosmology_diagnostics::{append_cosmological_seed_telemetry, format_cosmic_time};
 
-/// Formats the live `COSMOLOGY LAB` telemetry block.
-#[must_use]
-pub fn format_cosmology_telemetry(state: &CosmologyState, config: &CosmologyConfig) -> String {
-    let t_str = format_cosmic_time(state.log10_cosmic_seconds, state.cosmic_time_years);
-    let z_str = if state.redshift > 1.0e5 {
-        format!("{:.1e}", state.redshift)
-    } else {
-        format!("{:.1}", state.redshift)
-    };
-    let temp_str = if state.cmb_temp_k > 1.0e6 {
-        format!("{:.2e} K", state.cmb_temp_k)
-    } else {
-        format!("{:.1} K", state.cmb_temp_k)
-    };
-    let max_bh_str = if state.max_smbh_mass_solar >= 1.0e5 {
-        format!("{:.2e} M☉", state.max_smbh_mass_solar)
-    } else if state.max_smbh_mass_solar > 0.0 {
-        format!("{:.0} M☉", state.max_smbh_mass_solar)
-    } else {
-        "—".to_string()
-    };
-
-    let proper_mpc =
-        crate::simulation::cosmology::COSMOLOGY_BOX_SIZE_CMPC * state.scale_factor.max(1e-30);
-    let proper_ly = proper_mpc * crate::rendering::capture::LIGHT_YEARS_PER_MPC;
-    let proper_size_str = if proper_ly >= 1.0e9 {
-        format!("{:.2} Gly ({proper_mpc:.0} Mpc)", proper_ly / 1.0e9)
-    } else if proper_ly >= 1.0e6 {
-        format!("{:.1} Mly ({proper_mpc:.1} Mpc)", proper_ly / 1.0e6)
-    } else if proper_ly >= 1.0e3 {
-        format!("{:.1} kly", proper_ly / 1.0e3)
-    } else if proper_ly >= 0.01 {
-        format!("{proper_ly:.2} ly")
-    } else {
-        format!("{proper_ly:.2e} ly")
-    };
-
-    let h_str = if state.hubble_km_s_mpc.abs() >= 1.0e5 {
-        format!("{:.2e}", state.hubble_km_s_mpc)
-    } else {
-        format!("{:.1}", state.hubble_km_s_mpc)
-    };
-
-    let mut out = String::with_capacity(680);
-    let _ = writeln!(out, "EPOCH: {}", state.epoch.label());
-    let _ = writeln!(
-        out,
-        "t = {t_str} | z = {z_str} | a = {:.3e} | H = {h_str} km/s/Mpc",
-        state.scale_factor
-    );
-    let _ = writeln!(
-        out,
-        "Proper Diameter: {proper_size_str} | Comoving: 93.0 Gly (Observable Universe)"
-    );
-    let _ = writeln!(
-        out,
-        "T_CMB = {temp_str} | x_e = {:.4} | τ_T = {:.2} | r_s = {:.1} cMpc",
-        state.ionization_xe, state.thomson_tau, state.sound_horizon_cmpc
-    );
-    let _ = writeln!(
-        out,
-        "Inflation: N_e = {:.1}/60 | r = {:.4} | Source-driven Q_HII = {:.0}%",
-        state.inflaton_efolds,
-        state.tensor_to_scalar_r,
-        state.reionized_fraction * 100.0
-    );
-    let _ = writeln!(
-        out,
-        "Optical-depth x_e model (separate tanh history): H z_re = {:.1}, Δz = {:.1}; He III z_re = {:.1}, Δz = {:.1} | Σm_ν = {:.2} eV",
-        config.reionization_midpoint_redshift,
-        config.reionization_width_redshift,
-        config.helium_double_ionization_midpoint_redshift,
-        config.helium_double_ionization_width_redshift,
-        config.sum_neutrino_mass_ev
-    );
-    let _ = writeln!(
-        out,
-        "BBN: H {:.1}% | ⁴He {:.2}% | D/H {:.2e} | ⁷Li/H {:.2e}",
-        state.bbn_h_mass_frac * 100.0,
-        state.bbn_he4_mass_frac * 100.0,
-        state.bbn_d_over_h,
-        state.bbn_li7_over_h
-    );
-    match compute_bbn_abundances(config.omega_b_h2()) {
-        Ok(abundances) => {
-            let _ = writeln!(
-                out,
-                "BBN nuclear-rate 1σ: Yp {:.2e} | D/H {:.2e} | ⁷Li/H {:.2e}",
-                abundances.sigma_y_p, abundances.sigma_d_over_h, abundances.sigma_li7_over_h
-            );
-        }
-        Err(error) => {
-            let _ = writeln!(out, "BBN uncertainties unavailable: {error}");
+fn despawn_cosmology_field_entities(
+    commands: &mut Commands,
+    entities: impl IntoIterator<Item = Entity>,
+) {
+    for entity in entities {
+        if let Ok(mut entity_commands) = commands.get_entity(entity) {
+            entity_commands.try_despawn();
         }
     }
-    let _ = write!(
-        out,
-        "SMBH Census (Ω_k={:+.3}): Pop-III {} | Light BH {} | Cluster {} | PBH {} | LRDs {} | Max BH {}",
-        config.omega_k(),
-        state.pop3_count,
-        state.light_seed_bh_count,
-        state.medium_seed_bh_count,
-        state.pbh_count,
-        state.lrd_count,
-        max_bh_str
-    );
-    out
 }
 
-/// Appends cosmological seed pedigree telemetry to the Target Inspector.
-pub fn append_cosmological_seed_telemetry(out: &mut String, tele: &CosmologicalSeedTelemetry) {
-    out.push_str("\n─── 《 COSMOLOGICAL SEED TELEMETRY 》 ───\n");
-    let _ = writeln!(out, "• Pathway: {}", tele.seed_channel.label());
-    let _ = writeln!(
-        out,
-        "• Birth Redshift: z = {:.2} | Host Halo: {:.2e} M☉",
-        tele.birth_redshift, tele.host_halo_mass_solar
-    );
-    let _ = writeln!(
-        out,
-        "• Lyman-Werner Flux: J_21 = {:.1} | N_H = {:.2e} cm⁻²",
-        tele.lyman_werner_j21, tele.hydrogen_column_density_cm2
-    );
-    if tele.is_little_red_dot {
-        out.push_str("• JWST Little Red Dot: Compact crimson Balmer-break cocoon (use Cosmology Lab to zoom into 60 AU system scale)\n");
-    }
+#[derive(SystemParam)]
+pub struct CosmologyPanelEntityAccess<'w, 's> {
+    commands: Commands<'w, 's>,
+    existing_cosmology_entities: Query<
+        'w,
+        's,
+        Entity,
+        Or<(
+            With<CosmologicalSeedTelemetry>,
+            With<ProtogalacticOrbitStar>,
+        )>,
+    >,
+    poi_bodies: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static CelestialBody,
+            &'static CosmologicalSeedTelemetry,
+        ),
+    >,
 }
+
+pub use super::cosmology_diagnostics::format_cosmology_telemetry;
 
 fn spawn_tiny_action_btn<C: Component>(
     parent: &mut ChildSpawnerCommands,
@@ -393,6 +286,30 @@ fn spawn_cosmology_controls_section(panel: &mut ChildSpawnerCommands) {
                         ..default()
                     },
                     TextColor(Color::srgb(0.92, 0.88, 1.0)),
+                    Pickable::IGNORE,
+                ));
+            });
+            row.spawn((
+                HudButton,
+                CosmologyParamButton::ToggleCmbMap,
+                Node {
+                    padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(3.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.24, 0.14, 0.05, 0.95)),
+                BorderColor::all(Color::srgba(1.0, 0.68, 0.28, 0.80)),
+            ))
+            .with_children(|b| {
+                b.spawn((
+                    CosmologyCmbToggleText,
+                    Text::new("🌡️ CMB: OFF"),
+                    TextFont {
+                        font_size: FontSize::Px(9.5),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(1.0, 0.92, 0.78)),
                     Pickable::IGNORE,
                 ));
             });
@@ -630,8 +547,8 @@ pub fn handle_cosmology_panel_interactions_system(
     )>,
     mut camera_q: Query<&mut PanOrbitCamera>,
     lrd_q: Query<(Entity, &CosmologicalSeedTelemetry, &BlackHoleStarState)>,
-    poi_bodies_q: Query<(Entity, &CelestialBody, &CosmologicalSeedTelemetry)>,
     poi_spatial_q: Query<(&SimPosition, &Radius, &CelestialBody)>,
+    mut entity_access: CosmologyPanelEntityAccess<'_, '_>,
 ) {
     if !state.active || !mouse.just_pressed(MouseButton::Left) {
         return;
@@ -651,7 +568,7 @@ pub fn handle_cosmology_panel_interactions_system(
         }
     }
 
-    let pois = collect_top_cosmology_pois(&poi_bodies_q);
+    let pois = collect_top_cosmology_pois(&entity_access.poi_bodies);
     for (btn, node, comp, gtf, hovered) in &poi_btns {
         if node.display == Display::None || !is_hit(comp, gtf, hovered) {
             continue;
@@ -702,6 +619,10 @@ pub fn handle_cosmology_panel_interactions_system(
     }
 
     if config_changed && state.active {
+        despawn_cosmology_field_entities(
+            &mut entity_access.commands,
+            entity_access.existing_cosmology_entities.iter(),
+        );
         let prev_log = state.log10_cosmic_seconds;
         rebuild_cosmology_field(&mut state, &config);
         state.log10_cosmic_seconds = prev_log;
@@ -765,8 +686,10 @@ fn apply_cosmology_param_action(
         }
         CosmologyParamButton::ResetPlanck => {
             let keep_web = config.highlight_cosmic_web;
+            let keep_cmb = config.show_cmb_anisotropy_map;
             *config = CosmologyConfig::planck_2018();
             config.highlight_cosmic_web = keep_web;
+            config.show_cmb_anisotropy_map = keep_cmb;
             true
         }
         CosmologyParamButton::ToggleCosmicWeb => {
@@ -776,6 +699,18 @@ fn apply_cosmology_param_action(
                     "🕸️ Cosmic Web Filament Highlight: ON".to_string()
                 } else {
                     "🕸️ Cosmic Web Filament Highlight: OFF".to_string()
+                };
+                t.timer = 2.5;
+            }
+            false
+        }
+        CosmologyParamButton::ToggleCmbMap => {
+            config.show_cmb_anisotropy_map = !config.show_cmb_anisotropy_map;
+            if let Some(t) = toast.as_deref_mut() {
+                t.message = if config.show_cmb_anisotropy_map {
+                    "🌡️ Full-Sky Planck CMB ΔT/T Horizon Map: ON".to_string()
+                } else {
+                    "🌡️ Full-Sky Planck CMB ΔT/T Horizon Map: OFF".to_string()
                 };
                 t.timer = 2.5;
             }
@@ -811,6 +746,26 @@ fn apply_cosmology_param_action(
     }
 }
 
+fn format_cosmology_param_labels(config: &CosmologyConfig) -> [String; 9] {
+    [
+        format!("Matter Ω_cb: {:.3}", config.omega_m),
+        format!("Dark Energy Ω_Λ: {:.3}", config.omega_lambda),
+        format!("Baryons Ω_b: {:.3}", config.omega_b),
+        format!("Fluctuation Amp: {:.2}×", config.fluctuation_amp_mult),
+        format!("Spectral Tilt n_s: {:.3}", config.spectral_index_ns),
+        format!("Lyman-Werner DCBH: {:.2}×", config.lyman_werner_efficiency),
+        format!("Neutrino Mass Σmν: {:.2} eV", config.sum_neutrino_mass_ev),
+        format!(
+            "H Reionization z_re: {:.1}",
+            config.reionization_midpoint_redshift
+        ),
+        format!(
+            "H Reionization Δz: {:.1}",
+            config.reionization_width_redshift
+        ),
+    ]
+}
+
 /// Syncs `COSMOLOGY LAB` visibility, live telemetry text, Cosmic Web toggle, POIs, and readouts.
 #[allow(
     clippy::too_many_arguments,
@@ -829,6 +784,7 @@ pub fn update_cosmology_panel_ui(
             With<CosmologyTelemetryText>,
             Without<CosmologyParamReadout>,
             Without<CosmologyWebToggleText>,
+            Without<CosmologyCmbToggleText>,
             Without<CosmologyPoiText>,
         ),
     >,
@@ -837,6 +793,7 @@ pub fn update_cosmology_panel_ui(
         (
             Without<CosmologyTelemetryText>,
             Without<CosmologyWebToggleText>,
+            Without<CosmologyCmbToggleText>,
             Without<CosmologyPoiText>,
         ),
     >,
@@ -844,6 +801,17 @@ pub fn update_cosmology_panel_ui(
         &mut Text,
         (
             With<CosmologyWebToggleText>,
+            Without<CosmologyCmbToggleText>,
+            Without<CosmologyTelemetryText>,
+            Without<CosmologyParamReadout>,
+            Without<CosmologyPoiText>,
+        ),
+    >,
+    mut cmb_txt_q: Query<
+        &mut Text,
+        (
+            With<CosmologyCmbToggleText>,
+            Without<CosmologyWebToggleText>,
             Without<CosmologyTelemetryText>,
             Without<CosmologyParamReadout>,
             Without<CosmologyPoiText>,
@@ -855,6 +823,7 @@ pub fn update_cosmology_panel_ui(
             Without<CosmologyTelemetryText>,
             Without<CosmologyParamReadout>,
             Without<CosmologyWebToggleText>,
+            Without<CosmologyCmbToggleText>,
         ),
     >,
     poi_bodies_q: Query<(Entity, &CelestialBody, &CosmologicalSeedTelemetry)>,
@@ -889,24 +858,18 @@ pub fn update_cosmology_panel_ui(
             t.0 = web_lbl.to_string();
         }
     }
+    let cmb_lbl = if config.show_cmb_anisotropy_map {
+        "🌡️ CMB: ON"
+    } else {
+        "🌡️ CMB: OFF"
+    };
+    for mut t in &mut cmb_txt_q {
+        if t.0 != cmb_lbl {
+            t.0 = cmb_lbl.to_string();
+        }
+    }
 
-    let labels = [
-        format!("Matter Ω_cb: {:.3}", config.omega_m),
-        format!("Dark Energy Ω_Λ: {:.3}", config.omega_lambda),
-        format!("Baryons Ω_b: {:.3}", config.omega_b),
-        format!("Fluctuation Amp: {:.2}×", config.fluctuation_amp_mult),
-        format!("Spectral Tilt n_s: {:.3}", config.spectral_index_ns),
-        format!("Lyman-Werner DCBH: {:.2}×", config.lyman_werner_efficiency),
-        format!("Neutrino Mass Σmν: {:.2} eV", config.sum_neutrino_mass_ev),
-        format!(
-            "H Reionization z_re: {:.1}",
-            config.reionization_midpoint_redshift
-        ),
-        format!(
-            "H Reionization Δz: {:.1}",
-            config.reionization_width_redshift
-        ),
-    ];
+    let labels = format_cosmology_param_labels(&config);
     for (readout, mut t) in &mut param_q {
         if let Some(expected) = labels.get(readout.0 as usize)
             && t.0 != *expected
@@ -940,57 +903,66 @@ pub fn update_cosmology_panel_ui(
     }
 }
 
-/// Appends live Globular Cluster Core Collapse or Degenerate & Black Hole Era telemetry
-/// to the top-left `HudHeaderStatsText` card whenever either scenario is active.
-pub fn append_special_scenario_hud_telemetry(
-    scenario_state: Option<Res<ActiveScenarioState>>,
-    globular: Option<Res<crate::simulation::scenarios::GlobularClusterState>>,
-    degenerate: Option<Res<crate::simulation::scenarios::DegenerateEraState>>,
-    mut header_q: Query<&mut Text, With<crate::game::ui::types::HudHeaderStatsText>>,
-) {
-    let Some(preset) = scenario_state.as_deref().map(|s| s.current_preset) else {
-        return;
-    };
-    let line = match preset {
-        ScenarioPreset::GlobularClusterCoreCollapse => {
-            let Some(g) = globular.as_deref() else {
-                return;
-            };
-            format!(
-                "\n🌟 GLOBULAR CORE: r_c={:.0} AU ({:.0}% collapse) | σ={:.1} km/s | Seg={:.2}\n🕳️ IMBH: {:.1} M☉ | 💙 Stragglers: {} | 💨 Runaways: {} | Mergers: {}",
-                g.current_core_radius_au,
-                g.core_collapse_progress * 100.0,
-                g.velocity_dispersion_km_s,
-                g.mass_segregation_ratio,
-                g.central_imbh_mass_solar,
-                g.blue_straggler_count,
-                g.runaway_ejection_count,
-                g.merger_count,
-            )
-        }
-        ScenarioPreset::DegenerateBlackHoleEra => {
-            let Some(d) = degenerate.as_deref() else {
-                return;
-            };
-            format!(
-                "\n⚫ {} (t = 10^{:.1} yr)\nWD: {} | Black Dwarfs: {} | Iron Stars: {} | 🔥 BD Ignitions: {}\n🕳️ Active BHs: {} | ⚡ Hawking Flashes: {} | Max T_H: {:.2e} K",
-                d.epoch.label(),
-                d.log10_years,
-                d.white_dwarf_count,
-                d.black_dwarf_count,
-                d.iron_star_count,
-                d.brown_dwarf_ignitions,
-                d.active_black_holes,
-                d.hawking_evaporations,
-                d.hottest_hawking_temp_k,
-            )
-        }
-        _ => return,
-    };
-    if let Ok(mut text) = header_q.single_mut()
-        && !text.0.contains("🌟 GLOBULAR CORE:")
-        && !text.0.contains("⚡ Hawking Flashes:")
-    {
-        text.0.push_str(&line);
+pub use super::cosmology_diagnostics::append_special_scenario_hud_telemetry;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::simulation::components::BodyType;
+
+    fn clear_cosmology_field_test_entities(
+        mut commands: Commands,
+        entities: Query<
+            Entity,
+            Or<(
+                With<CosmologicalSeedTelemetry>,
+                With<ProtogalacticOrbitStar>,
+            )>,
+        >,
+    ) {
+        despawn_cosmology_field_entities(&mut commands, entities.iter());
+    }
+
+    #[test]
+    fn cosmology_field_rebuild_cleanup_removes_seed_and_orbit_star_entities_only() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, clear_cosmology_field_test_entities);
+        let seed = app
+            .world_mut()
+            .spawn(CosmologicalSeedTelemetry {
+                node_id: 0,
+                seed_channel: SmhbSeedChannel::PopIIILightSeed,
+                birth_redshift: 20.0,
+                host_halo_mass_solar: 1.0e8,
+                lyman_werner_j21: 0.0,
+                hydrogen_column_density_cm2: 1.0e22,
+                is_little_red_dot: false,
+            })
+            .id();
+        let orbit_star = app
+            .world_mut()
+            .spawn(ProtogalacticOrbitStar {
+                host_node_id: 0,
+                semi_major_radius: 100.0,
+                inclination_rad: 0.0,
+                asc_node_rad: 0.0,
+                phase_rad: 0.0,
+                angular_speed_rad_per_sec: 0.1,
+            })
+            .id();
+        let unrelated = app
+            .world_mut()
+            .spawn(CelestialBody {
+                name: "Unrelated body".to_string(),
+                body_type: BodyType::TerrestrialPlanet,
+            })
+            .id();
+
+        app.update();
+
+        assert!(app.world().get_entity(seed).is_err());
+        assert!(app.world().get_entity(orbit_star).is_err());
+        assert!(app.world().get_entity(unrelated).is_ok());
     }
 }

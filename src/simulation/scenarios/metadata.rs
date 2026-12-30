@@ -12,7 +12,8 @@ impl ScenarioPreset {
             | ScenarioPreset::MolecularCloudCluster
             | ScenarioPreset::LittleRedDot
             | ScenarioPreset::HotJupiterMigration
-            | ScenarioPreset::BigBangCosmology => 0.0,
+            | ScenarioPreset::BigBangCosmology
+            | ScenarioPreset::FirstGalaxies => 0.0,
             ScenarioPreset::Trappist1System => 7.6e9,
             ScenarioPreset::AlphaCentauriTriple => 5.0e9,
             ScenarioPreset::DyingSunExodus => 1.05e10,
@@ -58,6 +59,7 @@ impl ScenarioPreset {
             ScenarioPreset::BinaryWhiteDwarfTypeIa => "Binary White Dwarf Merger (Type Ia)",
             ScenarioPreset::NeutronStarBlackHoleMerger => "NS–BH Tidal Merger (Kilonova + GRB)",
             ScenarioPreset::BigBangCosmology => "Big Bang, Inflation & Little Red Dots",
+            ScenarioPreset::FirstGalaxies => "First Galaxies (z = 6 → 1 Mergers)",
             ScenarioPreset::GlobularClusterCoreCollapse => "Globular Cluster Core Collapse",
             ScenarioPreset::DegenerateBlackHoleEra => "Degenerate & Black Hole Era",
         }
@@ -131,6 +133,9 @@ impl ScenarioPreset {
             ScenarioPreset::BigBangCosmology => {
                 "93 Gly ΛCDM Observable Universe from Slow-Roll Inflation (10⁻³⁶ s), BBN & Saha Recombination (z=1090 CMB flash) through 3D Cosmic Web collapse, Pop-III Dawn, and JWST Little Red Dots."
             }
+            ScenarioPreset::FirstGalaxies => {
+                "Direct sequel to the Big Bang (z = 6 → 1): three merging protogalactic SMBH & Little Red Dot quasar nuclei carrying rotating Pop-II/III starburst disks, tidal bridges, and collimated quasar outflows."
+            }
             ScenarioPreset::GlobularClusterCoreCollapse => {
                 "Dense 64-body 3D Plummer globular cluster undergoing gravothermal catastrophe: Chandrasekhar mass segregation, blue straggler mergers, hypervelocity runaway ejections, and central IMBH growth."
             }
@@ -165,6 +170,7 @@ impl ScenarioPreset {
             ScenarioPreset::BinaryWhiteDwarfTypeIa => "binary_wd_type_ia",
             ScenarioPreset::NeutronStarBlackHoleMerger => "ns_bh_merger",
             ScenarioPreset::BigBangCosmology => "big_bang_cosmology",
+            ScenarioPreset::FirstGalaxies => "first_galaxies",
             ScenarioPreset::GlobularClusterCoreCollapse => "globular_cluster",
             ScenarioPreset::DegenerateBlackHoleEra => "degenerate_black_hole_era",
         }
@@ -195,6 +201,7 @@ impl ScenarioPreset {
             ScenarioPreset::BinaryWhiteDwarfTypeIa => "WD Type Ia",
             ScenarioPreset::NeutronStarBlackHoleMerger => "NS–BH Merger",
             ScenarioPreset::BigBangCosmology => "Big Bang",
+            ScenarioPreset::FirstGalaxies => "First Galaxies",
             ScenarioPreset::GlobularClusterCoreCollapse => "Globular Cluster",
             ScenarioPreset::DegenerateBlackHoleEra => "Degenerate Era",
         }

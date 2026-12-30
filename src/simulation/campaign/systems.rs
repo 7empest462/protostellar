@@ -10,6 +10,23 @@ use crate::simulation::economy::ScienceData;
 use crate::simulation::probes::SpaceProbe;
 use crate::simulation::resources::*;
 
+type CampaignEffectVisualFilter = Or<(
+    With<crate::rendering::effects::ImpactPlumeVisual>,
+    With<crate::rendering::effects::ImpactFlashLight>,
+    With<crate::rendering::effects::FracturedCollisionShard>,
+    With<crate::rendering::effects::SynestiaVeilVisual>,
+    With<crate::rendering::effects::TdeStreamVisual>,
+    With<crate::rendering::effects::TdeShockCore>,
+    With<crate::rendering::effects::TdeFlareLight>,
+    With<crate::rendering::effects::RocheStreamVisual>,
+    With<crate::rendering::effects::SupernovaVisualShell>,
+    With<crate::rendering::effects::KilonovaVisualLayer>,
+    With<crate::rendering::effects::KilonovaLight>,
+    With<crate::rendering::effects::QuasarBlowoutLayer>,
+    With<crate::rendering::effects::QuasarBlowoutShard>,
+    With<crate::rendering::effects::QuasarBlowoutLight>,
+)>;
+
 #[derive(SystemParam)]
 pub struct CampaignLaunchReset<'w, 's> {
     probes: Query<'w, 's, Entity, With<SpaceProbe>>,
@@ -24,6 +41,7 @@ pub struct CampaignLaunchReset<'w, 's> {
             With<crate::rendering::effects::CivilizationVisualMarker>,
         )>,
     >,
+    effect_visuals: Query<'w, 's, Entity, CampaignEffectVisualFilter>,
     swarm_mesh_query: Query<
         'w,
         's,
@@ -32,6 +50,10 @@ pub struct CampaignLaunchReset<'w, 's> {
     >,
     camera_query: Query<'w, 's, &'static mut crate::rendering::camera::PanOrbitCamera>,
     supernova_pool: Option<ResMut<'w, crate::rendering::effects::supernova::SupernovaDebrisPool>>,
+    impact_shockwave_pool: Option<ResMut<'w, ImpactShockwavePool>>,
+    roche_debris_pool: Option<ResMut<'w, RocheDebrisPool>>,
+    impact_ejecta_pool: Option<ResMut<'w, ImpactEjectaPool>>,
+    fractured_shard_tracker: Option<ResMut<'w, crate::rendering::effects::FracturedShardTracker>>,
     tidal_pool: Option<ResMut<'w, TidalDisruptionPool>>,
     kilonova_pool: Option<ResMut<'w, crate::rendering::effects::kilonova::KilonovaPool>>,
     energy_monitor: Option<ResMut<'w, EnergyMonitor>>,
@@ -41,11 +63,38 @@ pub struct CampaignLaunchReset<'w, 's> {
     event_log: Option<ResMut<'w, crate::game::ui::types::CosmicEventLog>>,
     scenario_state: Option<ResMut<'w, crate::simulation::scenarios::ActiveScenarioState>>,
     observatory: Option<ResMut<'w, crate::simulation::observatory::ObservatoryState>>,
-    extra_resets: (
-        Option<ResMut<'w, crate::simulation::biology::CivilizationNetwork>>,
-        Option<ResMut<'w, crate::simulation::scenarios::ClusterEvolutionState>>,
-        Option<ResMut<'w, crate::simulation::scenarios::StellarNeighborhoodState>>,
-    ),
+    extra_resets: CampaignExtraResets<'w>,
+}
+
+type CampaignExtraResets<'w> = (
+    Option<ResMut<'w, crate::simulation::biology::CivilizationNetwork>>,
+    Option<ResMut<'w, crate::simulation::scenarios::ClusterEvolutionState>>,
+    Option<ResMut<'w, crate::simulation::scenarios::StellarNeighborhoodState>>,
+    Option<ResMut<'w, crate::simulation::cosmology::CosmologyState>>,
+    Option<Res<'w, crate::simulation::cosmology::CosmologyConfig>>,
+    Option<ResMut<'w, crate::simulation::cosmology::RecombinationHistory>>,
+);
+
+/// Bundled ECS queries and resources for v1.2.0 campaign missions (Chapters 6–8).
+#[derive(SystemParam)]
+pub struct CampaignV12EvalContext<'w, 's> {
+    cosmology_config: Option<Res<'w, crate::simulation::cosmology::CosmologyConfig>>,
+    cosmology_state: Option<Res<'w, crate::simulation::cosmology::CosmologyState>>,
+    theia_state: Option<Res<'w, crate::simulation::accretion::TheiaImpactState>>,
+    synestia_markers: Query<
+        'w,
+        's,
+        Entity,
+        Or<(
+            With<crate::rendering::effects::SynestiaVeilVisual>,
+            With<crate::rendering::effects::FracturedCollisionShard>,
+        )>,
+    >,
+    satellites: Query<'w, 's, (Entity, &'static CelestialBody, &'static SatelliteOf)>,
+    campaign_bodies: Query<'w, 's, (Entity, &'static CelestialBody)>,
+    roche_overflows: Query<'w, 's, &'static crate::simulation::accretion::RocheLobeOverflow>,
+    cataclysmics: Query<'w, 's, &'static crate::simulation::accretion::CataclysmicVariable>,
+    supernova_events: Option<Res<'w, Messages<SupernovaEvent>>>,
 }
 
 fn clear_campaign_world_and_pools(
@@ -58,6 +107,7 @@ fn clear_campaign_world_and_pools(
         .chain(reset.probes.iter())
         .chain(reset.waves.iter())
         .chain(reset.megastructures.iter())
+        .chain(reset.effect_visuals.iter())
     {
         if let Ok(mut cmd) = commands.get_entity(ent) {
             cmd.try_despawn();
@@ -65,6 +115,18 @@ fn clear_campaign_world_and_pools(
     }
     if let Some(pool) = reset.supernova_pool.as_deref_mut() {
         pool.clear();
+    }
+    if let Some(pool) = reset.impact_shockwave_pool.as_deref_mut() {
+        pool.shockwaves.clear();
+    }
+    if let Some(pool) = reset.roche_debris_pool.as_deref_mut() {
+        pool.streams.clear();
+    }
+    if let Some(pool) = reset.impact_ejecta_pool.as_deref_mut() {
+        *pool = ImpactEjectaPool::default();
+    }
+    if let Some(tracker) = reset.fractured_shard_tracker.as_deref_mut() {
+        *tracker = crate::rendering::effects::FracturedShardTracker::default();
     }
     if let Some(pool) = reset.tidal_pool.as_deref_mut() {
         *pool = TidalDisruptionPool::default();
@@ -123,9 +185,13 @@ fn sync_campaign_swarm_and_camera(
         crate::rendering::particle_swarm::reseed_particle_swarm(swarm, disk_params, config);
     }
     let frame_r = match mission_id {
+        CampaignMissionId::HabitableCosmos => 1_200.0,
         CampaignMissionId::Exodus => 32.0,
         CampaignMissionId::TheGrandTour | CampaignMissionId::SolarTwilight => 18.0,
-        CampaignMissionId::TheStellarForge | CampaignMissionId::GenesisWorld => 8.0,
+        CampaignMissionId::TheStellarForge
+        | CampaignMissionId::GenesisWorld
+        | CampaignMissionId::SynestiaForge => 8.0,
+        CampaignMissionId::BinaryNovaArchitect => 2.5,
     };
     if let Some(scenario) = reset.scenario_state.as_deref_mut() {
         scenario.scenario_time_years = 0.0;
@@ -134,13 +200,33 @@ fn sync_campaign_swarm_and_camera(
             CampaignMissionId::SolarTwilight => {
                 crate::simulation::scenarios::ScenarioPreset::DyingSunExodus
             }
+            CampaignMissionId::HabitableCosmos => {
+                crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+            }
             CampaignMissionId::Exodus
             | CampaignMissionId::TheGrandTour
             | CampaignMissionId::GenesisWorld
-            | CampaignMissionId::TheStellarForge => {
+            | CampaignMissionId::TheStellarForge
+            | CampaignMissionId::SynestiaForge
+            | CampaignMissionId::BinaryNovaArchitect => {
                 crate::simulation::scenarios::ScenarioPreset::SolarNebulaMmsn
             }
         };
+    }
+    if mission_id == CampaignMissionId::HabitableCosmos {
+        if let (Some(cosmo_state), Some(cosmo_cfg), Some(recomb)) = (
+            reset.extra_resets.3.as_deref_mut(),
+            reset.extra_resets.4.as_deref(),
+            reset.extra_resets.5.as_deref_mut(),
+        ) {
+            let _ = crate::simulation::scenarios::reset_cosmology_for_big_bang(
+                cosmo_state,
+                cosmo_cfg,
+                recomb,
+            );
+        }
+    } else if let Some(cosmo_state) = reset.extra_resets.3.as_deref_mut() {
+        cosmo_state.active = false;
     }
     if let Some(mut cam) = reset.camera_query.iter_mut().next() {
         cam.surface_horizon_mode = false;
@@ -189,6 +275,7 @@ pub fn handle_start_campaign_mission(
         time_warp.step_once = false;
 
         // Spawn mission world and synchronize disk particle swarm + camera framing
+        *disk_params = DiskParameters::default();
         let star_ent =
             spawn_campaign_mission(mission_id, &mut commands, &mut disk_params, &mut config);
         sync_campaign_swarm_and_camera(mission_id, star_ent, &disk_params, &mut config, &mut reset);
@@ -223,7 +310,6 @@ pub fn handle_start_campaign_mission(
 
 /// Evaluates active campaign mission objectives each frame against the live simulation state.
 #[allow(
-    clippy::type_complexity,
     clippy::too_many_arguments,
     reason = "Comprehensive campaign evaluation queries ECS"
 )]
@@ -255,6 +341,7 @@ pub fn evaluate_campaign_objectives(
         Option<&BiosphereState>,
     )>,
     probes_query: Query<(Entity, &CelestialBody, &SimPosition, &SpaceProbe)>,
+    v12_ctx: CampaignV12EvalContext<'_, '_>,
     mut complete_events: MessageWriter<CampaignMissionCompletedEvent>,
     mut fail_events: MessageWriter<CampaignMissionFailedEvent>,
     mut unlocked_techs: Option<ResMut<crate::simulation::economy::UnlockedTechs>>,
@@ -284,6 +371,15 @@ pub fn evaluate_campaign_objectives(
         }
         CampaignMissionId::SolarTwilight => {
             eval_solar_twilight(&mut campaign_state, &stars_query, &civ_query);
+        }
+        CampaignMissionId::HabitableCosmos => {
+            eval_habitable_cosmos(&mut campaign_state, &v12_ctx);
+        }
+        CampaignMissionId::SynestiaForge => {
+            eval_synestia_forge(&mut campaign_state, &v12_ctx);
+        }
+        CampaignMissionId::BinaryNovaArchitect => {
+            eval_binary_nova_architect(&mut campaign_state, &v12_ctx);
         }
     }
 
@@ -646,6 +742,104 @@ fn eval_solar_twilight(
             obj.current_value = 1.0;
             obj.is_completed = true;
         }
+    }
+}
+
+fn eval_habitable_cosmos(state: &mut CampaignState, ctx: &CampaignV12EvalContext<'_, '_>) {
+    let (omega_k, omega_b) = ctx
+        .cosmology_config
+        .as_deref()
+        .map_or((0.0, 0.049), |config| (config.omega_k(), config.omega_b));
+    let flat_fertile = omega_k.abs() <= 0.05 && (0.03..=0.08).contains(&omega_b);
+    let lrd_count = ctx.cosmology_state.as_deref().map_or(0, |s| s.lrd_count);
+
+    if let Some(obj) = state
+        .objectives
+        .iter_mut()
+        .find(|o| o.id == "cosmos_flatness")
+    {
+        obj.current_value = if flat_fertile { 1.0 } else { 0.0 };
+        obj.is_completed = flat_fertile;
+    }
+    if let Some(obj) = state.objectives.iter_mut().find(|o| o.id == "cosmos_lrd") {
+        obj.current_value = f64::from(lrd_count);
+        obj.is_completed = f64::from(lrd_count) >= obj.target_value;
+    }
+}
+
+fn eval_synestia_forge(state: &mut CampaignState, ctx: &CampaignV12EvalContext<'_, '_>) {
+    let proto_earth = ctx
+        .campaign_bodies
+        .iter()
+        .find(|(_, body)| body.name == "Proto-Earth" || body.name == "Earth")
+        .map(|(entity, _)| entity);
+    let has_impact = ctx.theia_state.as_deref().is_some_and(|t| t.moon_formed)
+        || ctx.synestia_markers.iter().next().is_some();
+    if let Some(obj) = state
+        .objectives
+        .iter_mut()
+        .find(|o| o.id == "synestia_impact")
+        && has_impact
+    {
+        obj.current_value = 1.0;
+        obj.is_completed = true;
+    }
+
+    let moon_count = proto_earth.map_or(0, |parent| {
+        ctx.satellites
+            .iter()
+            .filter(|(_, body, satellite)| {
+                satellite.parent == parent
+                    && (body.body_type == BodyType::Moon || body.name.contains("Moon"))
+            })
+            .count()
+    });
+    if let Some(obj) = state
+        .objectives
+        .iter_mut()
+        .find(|o| o.id == "synestia_moon")
+    {
+        obj.current_value = moon_count as f64;
+        if moon_count as f64 >= obj.target_value {
+            obj.is_completed = true;
+        }
+    }
+
+    if state.elapsed_mission_years > 1.0
+        && proto_earth.is_none()
+        && let Some(obj) = state
+            .objectives
+            .iter_mut()
+            .find(|o| o.id == "synestia_impact")
+    {
+        obj.is_failed = true;
+        state.failure_reason =
+            Some("Proto-Earth was lost before the Moon-forming impact.".to_string());
+    }
+}
+
+fn eval_binary_nova_architect(state: &mut CampaignState, ctx: &CampaignV12EvalContext<'_, '_>) {
+    let has_roche = ctx.roche_overflows.iter().next().is_some();
+    if let Some(obj) = state.objectives.iter_mut().find(|o| o.id == "binary_roche")
+        && has_roche
+    {
+        obj.current_value = 1.0;
+        obj.is_completed = true;
+    }
+
+    let has_eruption = ctx.cataclysmics.iter().any(|cv| cv.nova_count >= 1)
+        || ctx
+            .supernova_events
+            .as_deref()
+            .is_some_and(|m| !m.is_empty());
+    if let Some(obj) = state
+        .objectives
+        .iter_mut()
+        .find(|o| o.id == "binary_eruption")
+        && has_eruption
+    {
+        obj.current_value = 1.0;
+        obj.is_completed = true;
     }
 }
 

@@ -127,6 +127,69 @@ pub fn create_mission_objectives(mission: CampaignMissionId) -> Vec<MissionObjec
                 true,
             ),
         ],
+        CampaignMissionId::HabitableCosmos
+        | CampaignMissionId::SynestiaForge
+        | CampaignMissionId::BinaryNovaArchitect => create_v12_mission_objectives(mission),
+    }
+}
+
+fn create_v12_mission_objectives(mission: CampaignMissionId) -> Vec<MissionObjective> {
+    match mission {
+        CampaignMissionId::HabitableCosmos => vec![
+            MissionObjective::new(
+                "cosmos_flatness",
+                "Flat Fertile ΛCDM Geometry",
+                "Keep |Ω_k| ≤ 0.05 and baryon density 0.03 ≤ Ω_b ≤ 0.08 in the Cosmology Lab",
+                1.0,
+                "",
+                true,
+            ),
+            MissionObjective::new(
+                "cosmos_lrd",
+                "Nucleate Early Little Red Dots",
+                "Advance cosmic time through Cosmic Dawn until ≥ 4 JWST Little Red Dots form",
+                4.0,
+                "LRDs",
+                true,
+            ),
+        ],
+        CampaignMissionId::SynestiaForge => vec![
+            MissionObjective::new(
+                "synestia_impact",
+                "Giant Impact & Synestia",
+                "Trigger an oblique giant impact (synestia/debris disk) between Proto-Earth and Theia",
+                1.0,
+                "",
+                true,
+            ),
+            MissionObjective::new(
+                "synestia_moon",
+                "Bound Lunar Satellite",
+                "Coalesce and retain at least 1 gravitationally bound moon orbiting Proto-Earth",
+                1.0,
+                "Moon",
+                true,
+            ),
+        ],
+        CampaignMissionId::BinaryNovaArchitect => vec![
+            MissionObjective::new(
+                "binary_roche",
+                "Roche-Lobe Mass Transfer",
+                "Sustain active L1 Roche-lobe overflow from the Red Giant donor onto the White Dwarf",
+                1.0,
+                "",
+                true,
+            ),
+            MissionObjective::new(
+                "binary_eruption",
+                "Classical Nova or Type Ia",
+                "Trigger a Classical Nova thermonuclear flash or a Chandrasekhar 1.44 M☉ Type Ia detonation",
+                1.0,
+                "",
+                true,
+            ),
+        ],
+        _ => Vec::new(),
     }
 }
 
@@ -154,6 +217,16 @@ pub fn spawn_campaign_mission(
                 commands,
                 disk_params,
             ))
+        }
+        CampaignMissionId::HabitableCosmos => {
+            config.gas_density_scale = 0.0;
+            crate::simulation::scenarios::spawn_big_bang_cosmology_scenario(disk_params)
+        }
+        CampaignMissionId::SynestiaForge => {
+            Some(spawn_synestia_forge_mission(commands, disk_params, config))
+        }
+        CampaignMissionId::BinaryNovaArchitect => {
+            Some(spawn_binary_nova_mission(commands, disk_params, config))
         }
     }
 }
@@ -656,4 +729,125 @@ fn spawn_exodus_sanctuaries_and_arks(
             relative_speed: 0.0,
         },
     ));
+}
+
+fn spawn_synestia_forge_mission(
+    commands: &mut Commands,
+    disk_params: &mut DiskParameters,
+    config: &mut SimulationConfig,
+) -> Entity {
+    disk_params.disk_mass = 0.0;
+    config.gas_density_scale = 0.0;
+
+    let central_star = commands
+        .spawn((
+            CelestialBody {
+                name: "Young Sol".to_string(),
+                body_type: BodyType::YellowDwarf,
+            },
+            CentralStar,
+            Mass(1.0),
+            Radius(SOLAR_RADIUS_AU),
+            SimPosition(DVec3::ZERO),
+            SimVelocity(DVec3::ZERO),
+            SimAcceleration(DVec3::ZERO),
+            Temperature(5778.0),
+            Luminosity(0.75),
+            Composition::solar_gas(),
+            IgnitionState {
+                core_temperature: 1.5e7,
+                fusion_fraction: 1.0,
+                is_ignited: true,
+                shockwave_radius: 10.0,
+            },
+        ))
+        .id();
+
+    let mu = G_ASTRO * 1.0;
+    let r_earth = 1.0;
+    let v_earth = (mu / r_earth).sqrt();
+    commands.spawn((
+        CelestialBody {
+            name: "Proto-Earth".to_string(),
+            body_type: BodyType::TerrestrialPlanet,
+        },
+        Mass(0.90 * EARTH_MASS_SOLAR),
+        Radius(EARTH_RADIUS_AU * 0.96),
+        SimPosition(DVec3::new(r_earth, 0.0, 0.0)),
+        SimVelocity(DVec3::new(0.0, 0.0, v_earth)),
+        SimAcceleration(DVec3::ZERO),
+        Temperature(420.0),
+        Composition::rocky(),
+    ));
+
+    // Mars-sized impactor Theia on a co-orbital converging trajectory
+    let r_theia = 1.02;
+    let v_theia = (mu / r_theia).sqrt();
+    commands.spawn((
+        CelestialBody {
+            name: "Theia".to_string(),
+            body_type: BodyType::Protoplanet,
+        },
+        Mass(0.11 * EARTH_MASS_SOLAR),
+        Radius(EARTH_RADIUS_AU * 0.53),
+        SimPosition(DVec3::new(r_theia * 0.996, 0.0, -r_theia * 0.085)),
+        SimVelocity(DVec3::new(v_theia * 0.085, 0.0, v_theia * 0.996)),
+        SimAcceleration(DVec3::ZERO),
+        Temperature(340.0),
+        Composition::rocky(),
+    ));
+
+    central_star
+}
+
+fn spawn_binary_nova_mission(
+    commands: &mut Commands,
+    disk_params: &mut DiskParameters,
+    config: &mut SimulationConfig,
+) -> Entity {
+    disk_params.disk_mass = 0.0;
+    config.gas_density_scale = 0.0;
+
+    // Tight CO White Dwarf (1.15 M☉) + swollen Red Giant donor (1.30 M☉) at 0.28 AU separation
+    let m_wd = 1.15;
+    let m_rg = 1.30;
+    let m_tot = m_wd + m_rg;
+    let sep = 0.28;
+    let v_rel = (G_ASTRO * m_tot / sep).sqrt();
+
+    let wd_ent = commands
+        .spawn((
+            CelestialBody {
+                name: "Nova Forge White Dwarf (1.15 M☉)".to_string(),
+                body_type: BodyType::WhiteDwarf,
+            },
+            CentralStar,
+            Mass(m_wd),
+            Radius(EARTH_RADIUS_AU * 1.1),
+            SimPosition(DVec3::ZERO),
+            SimVelocity(DVec3::ZERO),
+            SimAcceleration(DVec3::ZERO),
+            Temperature(38_000.0),
+            Luminosity(0.05),
+            Composition::metal_rich(),
+            crate::simulation::accretion::CataclysmicVariable::default(),
+        ))
+        .id();
+
+    commands.spawn((
+        CelestialBody {
+            name: "Roche Donor Red Giant (1.30 M☉)".to_string(),
+            body_type: BodyType::RedGiant,
+        },
+        Mass(m_rg),
+        Radius(0.14),
+        SimPosition(DVec3::new(sep, 0.0, 0.0)),
+        SimVelocity(DVec3::new(0.0, 0.0, v_rel)),
+        SimAcceleration(DVec3::ZERO),
+        Temperature(3_600.0),
+        Luminosity(140.0),
+        Composition::solar_gas(),
+    ));
+
+    wd_ent
 }

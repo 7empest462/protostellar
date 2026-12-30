@@ -1,6 +1,15 @@
-# PROTOSTELLAR 🪐✨ `v1.1.0`
+# PROTOSTELLAR 🪐✨ `v1.2.0`
 
 **Protostellar** is a high-performance, scientifically grounded Solar System, Exoplanet & Early-Universe Cosmology Simulator built in Rust with [Bevy 0.20.1](https://bevyengine.org/) and `wgpu 30`. It combines rigorous astrophysical equations of motion with real-time procedural GPU shaders (19 WESL material pipelines + 8 raw `wgpu` compute/instanced WGSL pipelines) and a double-precision (`f64`) floating render origin for **True 1:1 physical proportions** across all zoom levels — from sub-kilometer surface rovers to 100,000+ particle protostellar disks, colliding spiral galaxies, and the 93 Gly Observable Universe.
+
+### ✨ Highlights in `v1.2.0`
+- **Interactive Cosmology Lab Diagnostics & Full-Sky CMB Map**: Switch the 36-bin live Cosmology Lab chart between **`x_e(z)` Recombination**, **`C_ℓ` CMB TT Angular Power Spectrum** (live acoustic peaks, curvature $\Omega_k$ shift, baryon loading, Silk damping & reionization suppression), and **`P(k)` Linear Matter Power Spectrum** (Eisenstein–Hu BAO wiggles + massive neutrino free-streaming suppression), plus a **`[🌡️ CMB: ON/OFF]`** full-sky Planck $\Delta T/T$ anisotropy shell overlay.
+- **First Galaxies ($z = 6 \to 1$) Scenario (25th Scenario)**: GPU-accelerated 120,000-particle merging protogalaxy scenario (`GN-z11` quasar/LRD core, `JADES-z6` starburst core, and `LRD-Gamma` dwarf halo) with tilted spiral disks, tidal gas bridges, bipolar quasar outflows, prograde inspiral dynamics, and unpinned protogalactic N-body physics.
+- **Live Roche-Lobe Binary Astrophysics & Observatory Graphical Bars**:
+  - Upgraded Roche-lobe overflow with Eddington-regulated **X-Ray Binary** luminosity & calibrated relativistic jet coupling, multi-donor summation, linear momentum conservation, **Classical Nova** helium-ash retention & flash decay, and zero-remnant **Chandrasekhar 1.44 $M_\odot$ Type Ia** white dwarf detonations.
+  - Replaced text-only Observatory plots with dual **36-bin native graphical bar charts** across Transit Light Curves (noise-aware $3\sigma$ dip detection), `0.6–14 µm` JWST Transmission Spectra (max-pooled to preserve narrow $\text{O}_2$/$\text{CO}_2$ lines), Radial Velocity, Astrometry, and Candidate SNR.
+- **Cinema Mode Catmull-Rom Camera Splines**: Record multi-keyframe camera fly-throughs (`+Key`, `Play/Stop`, `Loop`, `Clear`) or launch a 1-click 4-keyframe **Showcase** reveal orbit directly from the floating Cinema / Photo Mode toolbar.
+- **3 New Guided Campaign Chapters (8 Total)**: **Ch. 6 — Habitable Cosmos: Fine-Tuning ΛCDM**, **Ch. 7 — Synestia Forge: Moon-Forming Impact**, and **Ch. 8 — Binary Nova Architect: Roche Overflow**.
 
 ### ✨ Highlights in `v1.1.0`
 - **Big Bang & Early-Universe Cosmology Lab (HYREC-2 + AlterBBN 2.2)**: Real-time ΛCDM expansion in true 1:1 AU space from cosmic Inflation (`15 km`) through Big Bang Nucleosynthesis, BAO acoustic plasma, CMB Recombination ($z \approx 1089$), Dark Ages, Pop-III Cosmic Dawn, and JWST Little Red Dots ($z \approx 5.6$). Powered by an embedded **HYREC-2** C recombination solver, **AlterBBN 2.2** primordial nucleosynthesis, massive neutrino $\Sigma m_\nu$, tanh H/He III reionization, a **live 36-bin $\log_{10} x_e(z)$ ionization history chart** with active redshift cursor, interactive cosmological parameter controls, cosmic web highlight (`cosmology_web.wgsl`), and 3D Point-of-Interest fly-to beacons.
@@ -876,7 +885,7 @@ Pass `--skip-menu` to jump straight into the live sandbox without the title scre
 ```
 This builds `dist/Protostellar.app` (with bundled `assets/` and `Info.plist`) and a
 DMG named for the build machine's architecture. Pushing a version tag (for example,
-`git tag v1.1.0 && git push origin v1.1.0`) starts the macOS, Windows, and Linux
+`git tag v1.2.0 && git push origin v1.2.0`) starts the macOS, Windows, and Linux
 release builds in `.github/workflows/release.yml`.
 
 > **Note:** Always compile with `--release`! Protostellar's numerical integrators, GPU compute pipeline, and 100,000-particle swarms are heavily optimized for release builds, running locked at 120+ FPS on Apple Silicon M-series chips and modern dedicated GPUs.

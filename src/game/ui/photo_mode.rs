@@ -5,6 +5,7 @@
 //! Pause/Resume, and one-click **Capture Clean PNG** (which auto-hides the Photo Bar
 //! for 2 frames and saves a HUD-free PNG directly to `exports/captures/`).
 
+use std::fmt::Write as _;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -97,6 +98,8 @@ pub struct PhotoModeState {
     pub pending_png_capture: bool,
     /// Path of the most recently saved clean PNG screenshot, if any.
     pub last_capture_path: Option<String>,
+    /// Pending Cinema Mode camera spline command forwarded to `CameraSplineState`.
+    pub pending_spline_command: Option<crate::rendering::camera_spline::CinemaSplineCommand>,
     /// Tracks whether Cinema Mode was active on the previous frame so FOV resets cleanly on exit.
     pub was_cinema_active: bool,
 }
@@ -111,6 +114,7 @@ impl Default for PhotoModeState {
             capture_hide_frames: 0,
             pending_png_capture: false,
             last_capture_path: None,
+            pending_spline_command: None,
             was_cinema_active: false,
         }
     }
@@ -309,8 +313,47 @@ pub fn spawn_photo_mode_bar(commands: &mut Commands) {
                     Color::srgba(0.06, 0.22, 0.18, 0.94),
                     Color::srgb(0.45, 0.98, 0.80),
                 );
+                spawn_photo_spline_controls(row);
             });
         });
+}
+
+fn spawn_photo_spline_controls(row: &mut ChildSpawnerCommands) {
+    create_compact_button(
+        row,
+        UiButtonAction::CinemaSplineAddKeyframe,
+        "🎬 +Key",
+        Color::srgba(0.10, 0.16, 0.28, 0.92),
+        Color::srgb(0.58, 0.86, 1.0),
+    );
+    create_compact_button(
+        row,
+        UiButtonAction::CinemaSplineTogglePlay,
+        "▶ Play/Stop",
+        Color::srgba(0.08, 0.22, 0.14, 0.92),
+        Color::srgb(0.45, 0.96, 0.64),
+    );
+    create_compact_button(
+        row,
+        UiButtonAction::CinemaSplineToggleLoop,
+        "🔁 Loop",
+        Color::srgba(0.14, 0.12, 0.24, 0.92),
+        Color::srgb(0.78, 0.68, 1.0),
+    );
+    create_compact_button(
+        row,
+        UiButtonAction::CinemaSplineShowcasePreset,
+        "✨ Showcase",
+        Color::srgba(0.24, 0.14, 0.06, 0.94),
+        Color::srgb(1.0, 0.78, 0.36),
+    );
+    create_compact_button(
+        row,
+        UiButtonAction::CinemaSplineClear,
+        "✖ Clear",
+        Color::srgba(0.22, 0.08, 0.12, 0.90),
+        Color::srgb(1.0, 0.48, 0.54),
+    );
 }
 
 /// Handles Cinema / Photo Mode toolbar button clicks.
@@ -349,6 +392,26 @@ pub fn handle_photo_mode_button_action(
         UiButtonAction::PhotoModeCaptureCleanPng => {
             photo.request_clean_png_capture();
         }
+        UiButtonAction::CinemaSplineAddKeyframe => {
+            photo.pending_spline_command =
+                Some(crate::rendering::camera_spline::CinemaSplineCommand::AddKeyframe);
+        }
+        UiButtonAction::CinemaSplineTogglePlay => {
+            photo.pending_spline_command =
+                Some(crate::rendering::camera_spline::CinemaSplineCommand::TogglePlay);
+        }
+        UiButtonAction::CinemaSplineToggleLoop => {
+            photo.pending_spline_command =
+                Some(crate::rendering::camera_spline::CinemaSplineCommand::ToggleLoop);
+        }
+        UiButtonAction::CinemaSplineShowcasePreset => {
+            photo.pending_spline_command =
+                Some(crate::rendering::camera_spline::CinemaSplineCommand::LoadShowcasePreset);
+        }
+        UiButtonAction::CinemaSplineClear => {
+            photo.pending_spline_command =
+                Some(crate::rendering::camera_spline::CinemaSplineCommand::Clear);
+        }
         _ => return false,
     }
     true
@@ -362,6 +425,7 @@ pub fn handle_photo_mode_button_action(
 pub fn sync_photo_mode_camera_and_bar_system(
     mut commands: Commands,
     mut photo_mode: ResMut<PhotoModeState>,
+    mut opt_spline: Option<ResMut<crate::rendering::camera_spline::CameraSplineState>>,
     mut opt_optics: Option<ResMut<TelescopeOpticsState>>,
     hud_visibility: Res<HudVisibilityState>,
     time_warp: Res<TimeWarp>,
@@ -376,6 +440,11 @@ pub fn sync_photo_mode_camera_and_bar_system(
         (With<TelescopeOpticsBadgeText>, Without<PhotoModeStatusText>),
     >,
 ) {
+    if let Some(cmd) = photo_mode.pending_spline_command.take()
+        && let Some(ref mut spline) = opt_spline
+    {
+        spline.pending_command = Some(cmd);
+    }
     if let Some(ref mut optics) = opt_optics
         && optics.preset != photo_mode.optics_preset
     {
@@ -454,7 +523,13 @@ pub fn sync_photo_mode_camera_and_bar_system(
         );
     }
     if show_bar {
-        let summary = photo_mode.format_status(time_warp.is_paused);
+        let mut summary = photo_mode.format_status(time_warp.is_paused);
+        if let Some(spline) = opt_spline.as_deref()
+            && (!spline.keyframes.is_empty() || spline.is_playing)
+        {
+            let tag = if spline.is_playing { "PLAY" } else { "READY" };
+            let _ = write!(summary, "  |  🎬 {} keys [{tag}]", spline.keyframes.len());
+        }
         for mut txt in &mut status_q {
             set_text_if_changed(&mut txt, summary.clone());
         }

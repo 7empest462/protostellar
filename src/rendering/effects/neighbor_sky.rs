@@ -183,6 +183,7 @@ pub fn update_neighbor_sky_star_system(
         matches!(
             s.current_preset,
             crate::simulation::scenarios::ScenarioPreset::BigBangCosmology
+                | crate::simulation::scenarios::ScenarioPreset::FirstGalaxies
                 | crate::simulation::scenarios::ScenarioPreset::DegenerateBlackHoleEra
         )
     }) {
